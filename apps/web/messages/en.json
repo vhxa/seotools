@@ -389,7 +389,7 @@
       },
       "accepted": {
         "title": "Accepted findings ({count})",
-        "note": "These findings were observed and recorded as accepted.",
+        "note": "The crawl still sees these findings, and a rule says they are expected. They are not pending and not fixed: remove the rule and they count again.",
         "wasPending": "The crawl reported it as pending"
       },
       "notComparable": {
@@ -508,7 +508,7 @@
     },
     "accepted": {
       "title": "Accepted findings",
-      "help": "These findings were observed and recorded as accepted.",
+      "help": "The crawl still sees these findings, and a rule says they are expected. They are not pending and not fixed: remove the rule and they count again.",
       "viewAll": "View every URL with an accepted finding"
     }
   },
@@ -875,7 +875,7 @@
     "noPendingIssues": "Nothing pending on this URL.",
     "accepted": {
       "title": "Accepted findings ({count})",
-      "note": "These findings were observed and recorded as accepted.",
+      "note": "The crawl still sees these findings, and a rule says they are expected. They are not pending and not fixed: remove the rule and they count again.",
       "condition": "A rule states {condition}: {requirement}.",
       "expectation": "A rule expects this URL not to be indexable.",
       "origin": "A rule expects this URL not to be indexable, so what it points at or what links to it is not news.",
@@ -3859,7 +3859,7 @@
     "secondaryOnly": "{count, plural, one {# URL} other {# URLs}} on non-indexable pages",
     "accepted": {
       "title": "Accepted findings",
-      "help": "These findings were observed and recorded as accepted.",
+      "help": "The crawl still sees these findings, and a rule says they are expected. They are not pending and not fixed: remove the rule and they count again.",
       "viewAll": "View every URL with an accepted finding"
     },
     "filters": {

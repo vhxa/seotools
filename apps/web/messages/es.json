@@ -389,7 +389,7 @@
       },
       "accepted": {
         "title": "Hallazgos aceptados ({count})",
-        "note": "Estos hallazgos se detectaron y se registraron como aceptados.",
+        "note": "El rastreo sigue viendo estos hallazgos y una regla dice que son lo esperado. No están pendientes ni corregidos: si quitas la regla, vuelven a contar.",
         "wasPending": "El rastreo lo informó como pendiente"
       },
       "notComparable": {
@@ -508,7 +508,7 @@
     },
     "accepted": {
       "title": "Hallazgos aceptados",
-      "help": "Estos hallazgos se detectaron y se registraron como aceptados.",
+      "help": "El rastreo sigue viendo estos hallazgos y una regla dice que son lo esperado. No están pendientes ni corregidos: si quitas la regla, vuelven a contar.",
       "viewAll": "Ver todas las URLs con algún hallazgo aceptado"
     }
   },
@@ -875,7 +875,7 @@
     "noPendingIssues": "Nada pendiente en esta URL.",
     "accepted": {
       "title": "Hallazgos aceptados ({count})",
-      "note": "Estos hallazgos se detectaron y se registraron como aceptados.",
+      "note": "El rastreo sigue viendo estos hallazgos y una regla dice que son lo esperado. No están pendientes ni corregidos: si quitas la regla, vuelven a contar.",
       "condition": "Una regla indica {condition}: {requirement}.",
       "expectation": "Una regla espera que esta URL no sea indexable.",
       "origin": "Una regla espera que esta URL no sea indexable, así que lo que enlaza o a lo que apunta no aporta nada nuevo.",
@@ -3859,7 +3859,7 @@
     "secondaryOnly": "{count, plural, one {# URL} other {# URLs}} en páginas no indexables",
     "accepted": {
       "title": "Hallazgos aceptados",
-      "help": "Estos hallazgos se detectaron y se registraron como aceptados.",
+      "help": "El rastreo sigue viendo estos hallazgos y una regla dice que son lo esperado. No están pendientes ni corregidos: si quitas la regla, vuelven a contar.",
       "viewAll": "Ver todas las URL con un hallazgo aceptado"
     },
     "filters": {

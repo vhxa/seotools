@@ -1508,6 +1508,49 @@ describe('a rule shared between language directories', () => {
   })
 })
 
+// --- an analysis made while findings could be dismissed (0.9) --------------------------------------
+
+describe('an analysis made while findings could be dismissed', () => {
+  it('is analysed again without the dismissal: the finding is pending again', async () => {
+    const { id } = await crawl(shop())
+    expect(await findings(id, '/cart')).toContain('title-missing')
+    const current = (await db.crawls.get(id))!
+    const hash = hashOf('/cart')
+    // What 0.9 stored for a finding dismissed for the whole domain.
+    const dismissal = {
+      kind: 'dismissal',
+      state: 'dismissed',
+      scope: 'domain',
+      id: 'state-1',
+      setBy: null,
+      setAt: '2026-11-20T10:00:00.000Z',
+    } as unknown as { kind: 'dismissal' }
+    await db.crawls.saveAnalysis({
+      crawlId: id,
+      issues: [],
+      accepted: [
+        { urlHash: hash, issue: 'title-missing', acceptedBy: hash, acceptance: dismissal },
+      ],
+      pages: { issue: 0, warning: 0, opportunity: 0 },
+      withType: { issue: 0, warning: 0, opportunity: 0 },
+      catalog: 'old',
+      audit: {
+        snapshot: {
+          ...current.auditSnapshot!,
+          dismissals: [{ issue: 'title-missing', scope: 'domain', id: 'state-1' }],
+        } as NonNullable<typeof current.auditSnapshot>,
+        pages: { audited: 0, excluded: 0, indexable: 0, notIndexable: 0, unknownIndexability: 0 },
+        urls: [],
+      },
+    })
+    expect(await findings(id, '/cart')).not.toContain('title-missing')
+
+    expect(await reanalyseOutdatedCrawls({ db, log })).toBe(1)
+    expect(await findings(id, '/cart')).toContain('title-missing')
+    expect(await db.crawls.acceptedOf(id, [hash])).toEqual([])
+  })
+})
+
 // --- what an analysis made before the second semantics means ---------------------------------------
 
 describe('an analysis made before the default expectation', () => {

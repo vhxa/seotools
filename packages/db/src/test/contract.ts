@@ -3109,6 +3109,51 @@ export function describeDatabaseContract(
           expect(await db.crawls.issueCategoryCounts('missing')).toEqual([])
         })
 
+        it('reads an acceptance stored by a 0.9 dismissal as a legacy acceptance', async () => {
+          const domainId = await domain()
+          const { id } = await startCrawl(domainId)
+          const url = 'https://acme.com/legacy'
+          await db.crawls.addUrls(id, [newUrl(url)])
+          await db.crawls.recordResult({
+            crawlId: id,
+            urlHash: crawlUrlHash(url),
+            result: result('page'),
+          })
+          const hash = crawlUrlHash(url)
+          // The shape 0.9 wrote; 0.10 never writes it, but crawls analysed before keep it.
+          const stored = {
+            kind: 'dismissal',
+            state: 'dismissed',
+            scope: 'domain',
+            id: 'state-1',
+            setBy: null,
+            setAt: '2026-11-20T10:00:00.000Z',
+          } as unknown as { kind: 'dismissal' }
+          await saveIssues({
+            crawlId: id,
+            issues: [],
+            accepted: [
+              { urlHash: hash, issue: 'title-missing', acceptedBy: hash, acceptance: stored },
+            ],
+            pages: { issue: 0, warning: 0, opportunity: 0 },
+            withType: { issue: 0, warning: 0, opportunity: 0 },
+            catalog: 'v1',
+          })
+          expect(await db.crawls.acceptedOf(id, [hash])).toEqual([
+            {
+              urlHash: hash,
+              issue: 'title-missing',
+              acceptedBy: hash,
+              acceptance: { kind: 'dismissal' },
+            },
+          ])
+          expect(await db.crawls.acceptedCounts(id)).toEqual([{ issue: 'title-missing', pages: 1 }])
+          expect(await db.crawls.countListed({ crawlId: id, view: 'pages', accepted: 'all' })).toBe(
+            1,
+          )
+          expect(await db.crawls.issueCounts(id)).toEqual([])
+        })
+
         it('keeps what rules accept apart from what is pending, and lists it', async () => {
           const domainId = await domain()
           const { id } = await startCrawl(domainId)

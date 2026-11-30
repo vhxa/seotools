@@ -24,7 +24,9 @@ which moves the entries of `[Unreleased]` into the new version.
 
 - Finding states (in progress and dismissed) and their notes are removed. Dismissed findings
   become pending again after updating if the audit still detects them. To leave URLs out of the
-  audit, set a rule or URL exception in **Settings → Audit**.
+  audit, set a rule or URL exception in **Settings → Audit**. The findings CSV export loses its
+  decision note and "dismissed by/at" columns, and its "State" column is now "Disposition"
+  (pending, secondary or accepted).
 
 ### Upgrade notes
 
