@@ -98,5 +98,11 @@ test.describe('a member with a viewer grant on one domain', () => {
     expect(capacity?.status()).toBe(404)
     const system = await page.goto('/system')
     expect(system?.status()).toBe(404)
+    const backups = await page.goto('/system/backups')
+    expect(backups?.status()).toBe(404)
+    // Refused for who asks, before the id is even looked up: not the "file not available" answer.
+    const download = await page.request.get('/system/backups/any-id/download')
+    expect(download.status()).toBe(404)
+    expect(await download.text()).not.toContain('backup is not available')
   })
 })
