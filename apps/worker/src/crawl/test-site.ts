@@ -4,6 +4,12 @@ import type { FetchedResponse } from './fetcher'
 
 export const SITE = 'https://example.com'
 
+/**
+ * `requestsPerSecond` for a test crawl whose pacing no assertion reads: at 100 a second, the
+ * waits for a request slot were most of the time these suites took.
+ */
+export const UNPACED = 100_000
+
 export const SAFE_HEADERS = {
   'strict-transport-security': 'max-age=31536000',
   'content-security-policy': "default-src 'self'",

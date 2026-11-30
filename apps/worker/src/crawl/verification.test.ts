@@ -27,7 +27,7 @@ import {
   recheckSubject,
 } from './recheck'
 import { analyseResponse } from './response'
-import { SITE, page, sitemapOf, xml } from './test-site'
+import { SITE, page, sitemapOf, xml, UNPACED } from './test-site'
 import { runVerification, type VerificationOptions } from './verification'
 
 const log = createLogger('test', 'silent')
@@ -42,7 +42,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
   })
 })
 afterEach(async () => {
@@ -535,7 +535,7 @@ describe('what is requested', () => {
       timeoutMs: 4321,
       concurrency: 1,
       maxRetries: 2,
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
     })
     let busy = 0
     site[absolute('/good')] = () => (busy++ < 2 ? { statusCode: 504, headers: {} } : page('/good'))
@@ -557,7 +557,7 @@ describe('what is requested', () => {
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       maxRetries: 1,
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
     })
     site[absolute('/good')] = new FetchError('ECONNRESET', 'reset')
     const { fake, findingsOf } = await verify(['/good'], site)
@@ -632,7 +632,7 @@ describe('resuming, stopping and failing', () => {
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       concurrency: 1,
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
     })
     const paths = ['/broken', '/dup1', '/dup2', '/good']
     const verification = await recheck(paths)
@@ -707,7 +707,7 @@ describe('resuming, stopping and failing', () => {
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       concurrency: 1,
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
     })
     const verification = await recheck(['/broken', '/dup1', '/dup2', '/good'])
     let seen = 0

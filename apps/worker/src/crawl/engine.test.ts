@@ -19,7 +19,7 @@ import { htmlBaseline } from './html-baseline'
 import { fakeSite, html, moved, notFound } from './fake-site'
 import { FetchError, type FetchedResponse } from './fetcher'
 import { emptyResult } from './response'
-import { SITE, page, sitemapOf, xml } from './test-site'
+import { SITE, page, sitemapOf, xml, UNPACED } from './test-site'
 
 const log = createLogger('test', 'silent')
 
@@ -33,7 +33,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
   })
 })
 afterEach(async () => {
@@ -116,6 +116,10 @@ describe('paired answers', () => {
           },
         ]),
       ),
+    })
+    await db.crawls.saveSettings(domainId, {
+      ...(await db.crawls.settings(domainId)),
+      requestsPerSecond: 100,
     })
     const { crawl } = await crawlWith(site)
     expect(crawl.pairedSummary).toMatchObject({

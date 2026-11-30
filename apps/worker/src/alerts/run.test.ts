@@ -16,7 +16,7 @@ import { recomputeAudit } from '../crawl/audit-recompute'
 import { runCrawl } from '../crawl/engine'
 import { fakeSite, type Answer } from '../crawl/fake-site'
 import { reanalyseOutdatedCrawls } from '../crawl/reanalysis'
-import { SITE, page, sitemapOf, xml } from '../crawl/test-site'
+import { SITE, page, sitemapOf, xml, UNPACED } from '../crawl/test-site'
 import { createCrawlAlertsHandler } from '../handlers/crawl-alerts'
 import { JobDeferredError, PermanentJobError, type HandlerContext } from '../types'
 import { ANALYSIS_WAIT_MS, runCrawlAlerts } from './run'
@@ -37,7 +37,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
   })
   sent = []

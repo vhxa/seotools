@@ -27,7 +27,7 @@ import { CHECKS } from './issue-checks'
 import { SiteContextError, evaluateRecheck, recheckContext, recheckSubject } from './recheck'
 import { reanalyseOutdatedCrawls } from './reanalysis'
 import { analyseResponse } from './response'
-import { SITE, page, sitemapOf, xml } from './test-site'
+import { SITE, page, sitemapOf, xml, UNPACED } from './test-site'
 
 /**
  * What rules ask of the four conditions of a URL (`noindex`, `nofollow`, `robots`, `sitemap`): each
@@ -48,7 +48,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
   })
 })

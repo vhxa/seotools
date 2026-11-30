@@ -20,7 +20,7 @@ import { runCrawl } from './engine'
 import { fakeSite, moved, type Answer } from './fake-site'
 import { FetchError } from './fetcher'
 import { reanalyseOutdatedCrawls } from './reanalysis'
-import { SITE, page, sitemapOf, xml } from './test-site'
+import { SITE, page, sitemapOf, xml, UNPACED } from './test-site'
 
 const log = createLogger('test', 'silent')
 
@@ -34,7 +34,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
   })
 })

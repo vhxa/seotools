@@ -7,7 +7,7 @@ import { JobInterruptedError } from '../types'
 import { runCrawl, type CrawlEngineOptions } from './engine'
 import { fakeSite, type Answer } from './fake-site'
 import { renderedOutcome } from './render-fixture'
-import { SITE, page, xml, sitemapOf } from './test-site'
+import { SITE, page, xml, sitemapOf, UNPACED } from './test-site'
 import { analyseCrawl, currentAuditConfig } from './analysis'
 import { loadSite } from './site-audit'
 import { presenceOf } from './conditions'
@@ -41,7 +41,7 @@ beforeEach(async () => {
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
     renderingMode: 'headless',
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
     retainCrawls: null,
   })
