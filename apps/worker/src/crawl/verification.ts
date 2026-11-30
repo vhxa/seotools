@@ -11,6 +11,7 @@ import {
   type VerificationStatus,
 } from '@seotools/core'
 import type { Database, NewVerificationUrl } from '@seotools/db'
+import { EXTRACTION_VERSION } from '@seotools/core/crawl/extraction'
 import { JobDeferredError, JobInterruptedError } from '../types'
 import { currentAuditConfig } from './analysis'
 import type { CrawlEngineOptions } from './engine'
@@ -214,6 +215,7 @@ export async function runVerification(
       if (refused !== null) {
         // Nothing was requested, so nothing was checked: say so rather than conclude from nothing.
         const outcome: VerificationOutcome = {
+          extractionVersion: EXTRACTION_VERSION,
           audit: NOTHING_CHECKED(),
           findings: [],
           unchecked: [...URL_SCOPED_ISSUES],
@@ -264,7 +266,7 @@ export async function runVerification(
         urlHash: item.urlHash,
         answer: stored,
         auditVersion: config.version,
-        outcome: preview ? { ...outcome, preview } : outcome,
+        outcome: { ...outcome, extractionVersion: EXTRACTION_VERSION, ...(preview && { preview }) },
       })
       // Cancelled while this was in flight: the result is dropped and the rest is not requested.
       if (!saved) markCancelled()

@@ -311,6 +311,7 @@
     }
   },
   "Verification": {
+    "extractionChanged": "Seotools ha cambiado cómo lee las páginas y los archivos del rastreo. No se han podido verificar los cambios en los hallazgos que dependen de esa lectura.",
     "starting": "Iniciando…",
     "recheckUrl": "Volver a comprobar esta URL",
     "bulk": {

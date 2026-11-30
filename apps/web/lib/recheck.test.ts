@@ -156,6 +156,33 @@ describe('viewRecheck', () => {
     })
   })
 
+  it.each([
+    { extractionVersions: undefined, extractionVersion: 2 },
+    { extractionVersions: [2], extractionVersion: undefined },
+    { extractionVersions: [1, 2], extractionVersion: 2 },
+  ])('leaves extraction-dependent recheck changes unknown with versions %j', (versions) => {
+    const view = viewRecheck({
+      ...input,
+      crawl: { ...crawl, extractionVersions: versions.extractionVersions },
+      crawlIssues: ['title-too-long', 'h1-missing', 'missing-security-header'],
+      verified: verified({
+        outcome: {
+          ...verified().outcome!,
+          ...(versions.extractionVersion && { extractionVersion: versions.extractionVersion }),
+          findings: [{ issue: 'h1-missing' }, { issue: 'title-too-short' }, { issue: 'http-url' }],
+        },
+      }),
+    })
+    expect(view?.comparison).toEqual({
+      fixed: ['missing-security-header'],
+      remaining: [],
+      nowAccepted: [],
+      appeared: ['http-url'],
+      unobserved: ['title-too-long', 'title-too-short', 'h1-missing'],
+      pendingFullCrawl: [],
+    })
+  })
+
   it('treats a recheck made before accepted findings were kept as saying nothing of them', () => {
     const view = viewRecheck({ ...input, crawlIssues: ['noindex'] })
     expect(view?.verified.outcome?.accepted).toBeUndefined()

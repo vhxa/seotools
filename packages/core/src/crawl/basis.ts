@@ -331,6 +331,9 @@ export const ISSUE_BASIS: Record<PageIssueId, IssueBasis> = {
 export const issueBasisOf = (issue: string): IssueBasis | undefined =>
   Object.hasOwn(ISSUE_BASIS, issue) ? ISSUE_BASIS[issue as PageIssueId] : undefined
 
+/** Whether a finding may change when the same responses are extracted differently. */
+export const readsExtractedInput = (issue: string): boolean => issueBasisOf(issue) !== 'response'
+
 export const RENDERED_GRAPH_ISSUES = Object.keys(ISSUE_BASIS).filter(
   (id) => ISSUE_BASIS[id as PageIssueId] === 'graph',
 ) as PageIssueId[]

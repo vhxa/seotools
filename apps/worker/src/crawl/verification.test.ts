@@ -184,6 +184,7 @@ describe('what a recheck can settle', () => {
         }))
         .sort(byIssue)
       expect([...(url.outcome?.findings ?? [])].sort(byIssue), url.url).toEqual(expected)
+      expect(url.outcome?.extractionVersion, url.url).toBe(2)
       expect(url.outcome?.unchecked, url.url).toEqual([])
     }
     // The crawl did find things that are not a recheck's to say, so the comparison above is not empty.

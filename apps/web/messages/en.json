@@ -311,6 +311,7 @@
     }
   },
   "Verification": {
+    "extractionChanged": "Seotools changed how it reads pages and crawl files. Findings that depend on those readings are unverified.",
     "starting": "Starting…",
     "recheckUrl": "Recheck this URL",
     "bulk": {
