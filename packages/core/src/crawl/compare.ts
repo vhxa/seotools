@@ -740,8 +740,6 @@ export function classifyFinding(
     return change('unverified', reportedBy, ['audit'])
 
   // Policy decisions remain identifiable even when the observation mode also changed.
-  if (a.presence === 'present' && b.presence === 'unknown' && b.reason === 'dismissed')
-    return change('dismissed', 'base')
   if (a.presence === 'present' && b.presence === 'unknown' && b.reason === 'excluded')
     return change('excluded', 'base')
   if (b.presence === 'present' && a.presence === 'unknown' && a.reason === 'excluded')
