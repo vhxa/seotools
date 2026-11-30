@@ -63,9 +63,16 @@ export async function SearchConsoleCard({ result }: { result?: string }) {
           </p>
         )}
         <div className="grid gap-2">
-          <Label htmlFor="gsc-redirect">{t('redirectUri')}</Label>
-          <div className="flex flex-wrap gap-2">
-            <Input className="min-w-0 flex-1" id="gsc-redirect" value={redirectUri} readOnly />
+          <p id="gsc-redirect-label" className="text-sm font-medium">
+            {t('redirectUri')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <code
+              aria-labelledby="gsc-redirect-label"
+              className="min-w-0 flex-1 rounded-md border px-3 py-2 text-xs break-all"
+            >
+              {redirectUri}
+            </code>
             <CopyValueButton value={redirectUri} label={t('copy')} copied={t('copied')} />
           </div>
         </div>

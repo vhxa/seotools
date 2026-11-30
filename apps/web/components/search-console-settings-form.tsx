@@ -69,6 +69,7 @@ export function SearchConsoleSettingsForm({
             value={selection}
             onChange={(event) => select(event.target.value)}
             disabled={!canEdit || options.size === 0}
+            aria-describedby={selection.includes('://') ? 'gsc-prefix' : undefined}
           >
             <option value="">{t('noProperty')}</option>
             {[...options].map((value) => (
@@ -77,6 +78,11 @@ export function SearchConsoleSettingsForm({
               </option>
             ))}
           </select>
+          {selection.includes('://') && (
+            <p id="gsc-prefix" className="text-xs break-all text-muted-foreground">
+              {t('prefixOption', { prefix: selection })}
+            </p>
+          )}
         </div>
         <NumericSlider
           name="budget"
