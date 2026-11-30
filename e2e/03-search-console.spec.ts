@@ -66,11 +66,12 @@ test('an editor can configure Search Console but cannot call the admin callback'
     await expect(page.getByRole('slider')).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Load eligible properties' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save Search Console settings' })).toBeVisible()
-    expect(
-      (
-        await page.request.get('/api/integrations/google/callback?state=unknown&code=fixture')
-      ).status(),
-    ).toBe(404)
+    const denied = await page.request.get(
+      '/api/integrations/google/callback?state=unknown&code=fixture',
+      { maxRedirects: 0 },
+    )
+    expect(denied.status()).toBe(307)
+    expect(denied.headers().location).toBe('/no-access')
   } finally {
     await context.close()
   }

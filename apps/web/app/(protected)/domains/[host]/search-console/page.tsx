@@ -95,7 +95,9 @@ export default async function SearchConsolePage({
   const previous = snapshot ? daily.filter((row) => row.day <= snapshot.previousEnd) : []
   const metrics = summarizeSearchMetrics(current)
   const reference =
-    previous.length === 28 && current.length === 28 ? summarizeSearchMetrics(previous) : null
+    !snapshot?.truncated && previous.length === 28 && current.length === 28
+      ? summarizeSearchMetrics(previous)
+      : null
   const dates = snapshot
     ? t('windowSource', { start: snapshot.currentStart, end: snapshot.finalDay })
     : t('noSnapshot')
