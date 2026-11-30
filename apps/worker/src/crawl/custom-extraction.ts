@@ -47,7 +47,7 @@ export function extractCustom(
   const extracted: Extracted = {}
   try {
     const handler = new DomHandler()
-    parseActiveHtml(html, handler, shadowTemplateOffsets)
+    parseActiveHtml(html, handler, { shadowTemplateOffsets, includeTemplateElements: true })
     const document = handler.root
     for (const extractor of extractors) {
       try {

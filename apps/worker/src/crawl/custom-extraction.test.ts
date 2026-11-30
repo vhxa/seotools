@@ -34,6 +34,17 @@ describe('extractCustom', () => {
     ).toEqual({ main: ['Live content'], span: ['content'] })
   })
 
+  it('retains the template element in selectors without exposing its fragment', () => {
+    const html =
+      '<main><span>First</span><template><span>Inert</span></template><span>Last</span></main>'
+    expect(
+      extractCustom(html, [
+        { key: 'adjacent', name: 'Adjacent spans', selector: 'span + span', attribute: null },
+        { key: 'last', name: 'After template', selector: 'template + span', attribute: null },
+      ]),
+    ).toEqual({ last: ['Last'] })
+  })
+
   it('does nothing without extractors and survives a selector that cannot run', () => {
     expect(extractCustom(html, [])).toEqual({})
     expect(

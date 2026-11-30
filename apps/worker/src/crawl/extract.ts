@@ -451,7 +451,7 @@ export function extractHtml(
         }
       },
     },
-    shadowTemplateOffsets,
+    { shadowTemplateOffsets },
   )
 
   if (robots.length > 0) result.metaRobots = robots.join(', ')

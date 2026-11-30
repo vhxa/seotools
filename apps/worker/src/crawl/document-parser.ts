@@ -5,8 +5,12 @@ import { Parser, type Handler } from 'htmlparser2'
 export function parseActiveHtml(
   html: string,
   handler: Partial<Handler>,
-  shadowTemplateOffsets?: readonly number[],
+  options: {
+    shadowTemplateOffsets?: readonly number[]
+    includeTemplateElements?: boolean
+  } = {},
 ) {
+  const { shadowTemplateOffsets, includeTemplateElements } = options
   const shadowOffsets = shadowTemplateOffsets && new Set(shadowTemplateOffsets)
   const templates: boolean[] = []
   const inertScopes: Map<string, number>[] = []
@@ -28,6 +32,8 @@ export function parseActiveHtml(
     onopentag(name, attributes, implied) {
       const scope = inertScopes.at(-1)
       if (name === 'template') {
+        // CSS selectors still see the template element and its place among siblings.
+        if (includeTemplateElements && !scope) handler.onopentag?.(name, attributes, implied)
         const inert = !!scope || !shadowOffsets?.has(parser.startIndex)
         templates.push(inert)
         if (inert) inertScopes.push(new Map())
@@ -42,6 +48,7 @@ export function parseActiveHtml(
       const scope = inertScopes.at(-1)
       if (name === 'template') {
         if (templates.pop()) inertScopes.pop()
+        if (includeTemplateElements && inertScopes.length === 0) handler.onclosetag?.(name, implied)
       } else if (scope) {
         const tag = name.toLowerCase()
         const count = scope.get(tag) ?? 0
