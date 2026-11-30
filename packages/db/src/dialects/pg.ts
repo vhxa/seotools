@@ -1106,7 +1106,7 @@ export function createPgDatabase(options: {
         return 'saved'
       })
     },
-    async due(before, limit) {
+    async due(before, limit, after) {
       const due = await db
         .select({ domainId: searchConsoleLinks.domainId })
         .from(searchConsoleLinks)
@@ -1114,6 +1114,7 @@ export function createPgDatabase(options: {
         .where(
           and(
             isNull(domains.archivedAt),
+            after ? gt(searchConsoleLinks.domainId, after) : undefined,
             or(isNull(searchConsoleLinks.lastAttempt), lt(searchConsoleLinks.lastAttempt, before)),
           ),
         )

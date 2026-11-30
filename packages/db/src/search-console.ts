@@ -105,7 +105,7 @@ export interface SearchConsoleRepository {
     budget: number,
     now?: Date,
   ): Promise<'saved' | 'missing'>
-  due(before: Date, limit: number): Promise<string[]>
+  due(before: Date, limit: number, after?: string): Promise<string[]>
   queue(
     domainId: string,
     minimumAgeMs: number,

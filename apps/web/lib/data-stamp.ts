@@ -40,6 +40,7 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
       crawl.status,
       crawl.finishedAt?.getTime() ?? null,
       crawl.auditVersion,
+      crawl.analysisToken ?? null,
       crawl.issueCatalog,
       crawl.runBuilds,
       crawl.analysisBuild,

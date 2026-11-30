@@ -51,11 +51,17 @@ export async function queueDueSearchConsole(
   now = new Date(),
 ) {
   if (paused || (await settings.status()).state !== 'connected') return
-  const domains = await db.searchConsole.due(new Date(now.getTime() - 20 * HOUR), 1000)
-  for (const id of domains) {
-    await db.searchConsole.queue(id, 20 * HOUR, now).catch((error: unknown) => {
-      if (!(error instanceof DomainArchivedError)) throw error
-    })
+  const before = new Date(now.getTime() - 20 * HOUR)
+  let after: string | undefined
+  for (;;) {
+    const domains = await db.searchConsole.due(before, BATCH, after)
+    for (const id of domains) {
+      await db.searchConsole.queue(id, 20 * HOUR, now).catch((error: unknown) => {
+        if (!(error instanceof DomainArchivedError)) throw error
+      })
+    }
+    if (domains.length < BATCH) return
+    after = domains.at(-1)
   }
 }
 

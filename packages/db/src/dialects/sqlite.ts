@@ -1107,7 +1107,7 @@ export function createSqliteDatabase(options: {
         { behavior: 'immediate' },
       )
     },
-    async due(before, limit) {
+    async due(before, limit, after) {
       const due = db
         .select({ domainId: searchConsoleLinks.domainId })
         .from(searchConsoleLinks)
@@ -1115,6 +1115,7 @@ export function createSqliteDatabase(options: {
         .where(
           and(
             isNull(domains.archivedAt),
+            after ? gt(searchConsoleLinks.domainId, after) : undefined,
             or(isNull(searchConsoleLinks.lastAttempt), lt(searchConsoleLinks.lastAttempt, before)),
           ),
         )
