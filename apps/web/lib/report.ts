@@ -11,7 +11,16 @@ import {
 import { dashboardTiles, trendBasisOf, type BasisChange, type DashboardTile } from './dashboard'
 import { homePriorities } from './domain-home'
 import { issueChangeBlock, orderIssueCounts, pairBasisChanges } from './pages-issues'
+import { detailHref, parseDetailQuery } from './pages-query'
 import { isRenderedCrawl } from './rendering'
+
+/**
+ * Where an issue of the report leads inside the app: its URLs in the crawl the report summarises,
+ * even once a newer crawl has finished.
+ */
+export function reportIssueHref(host: string, crawlId: string, issue: PageIssueId): string {
+  return detailHref(host, parseDetailQuery({}), { issue, crawl: crawlId })
+}
 
 /** Issue types in the "Fix first" list of a report. */
 export const REPORT_FIX_FIRST = 15
@@ -88,6 +97,8 @@ export interface ReportData {
   host: string
   generatedAt: Date
   crawl: {
+    /** For links inside the app only: the body never shows it, and a shared link has none. */
+    id: string
     finishedAt: Date
     rendered: boolean
     /** It stopped at its URL limit: the figures do not cover the whole site. */
@@ -146,6 +157,7 @@ export async function loadReport(
   const report: ReportData = {
     ...base,
     crawl: {
+      id: latest.id,
       finishedAt: latest.finishedAt ?? latest.createdAt,
       rendered: isRenderedCrawl(latest),
       incomplete: latest.status === 'incomplete',

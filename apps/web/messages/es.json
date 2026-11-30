@@ -4660,7 +4660,8 @@
       "revokeDescription": "Deja de funcionar al momento para todos los que lo tengan. No se puede deshacer: para volver a compartir el informe, crea un enlace nuevo.",
       "revokeConfirm": "Revocar",
       "invalid": "Elige una caducidad y un idioma de la lista.",
-      "notRevoked": "Este enlace ya estaba revocado o ya no existe."
+      "notRevoked": "Este enlace ya estaba revocado o ya no existe.",
+      "archived": "Este dominio está archivado: no se pueden crear enlaces nuevos y los existentes no muestran nada hasta que se restaure. Aún puedes revocarlos."
     },
     "unavailable": {
       "metaTitle": "Informe no disponible",

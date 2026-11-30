@@ -6,8 +6,7 @@ import { ReportLinks } from '@/components/report/report-links'
 import type { Locale } from '@/i18n/locale'
 import { getBuildInfo } from '@/lib/build-info'
 import { getDb } from '@/lib/db'
-import { detailHref, parseDetailQuery } from '@/lib/pages-query'
-import { loadReport } from '@/lib/report'
+import { loadReport, reportIssueHref } from '@/lib/report'
 import { requireDomain } from '@/lib/workspace'
 
 export const dynamic = 'force-dynamic'
@@ -35,7 +34,6 @@ export default async function ReportPage({ params }: { params: Promise<{ host: s
     loadReport(db, domain, { build: getBuildInfo(), now }),
     canEdit ? db.reportLinks.list(domain.id) : [],
   ])
-  const query = parseDetailQuery({})
 
   return (
     <main className="grid gap-8" data-report>
@@ -46,11 +44,14 @@ export default async function ReportPage({ params }: { params: Promise<{ host: s
       <ReportBody
         data={data}
         locale={locale}
-        issueHref={(issue) => detailHref(domain.host, query, { issue })}
+        issueHref={
+          data.crawl ? (issue) => reportIssueHref(domain.host, data.crawl!.id, issue) : undefined
+        }
       />
       {canEdit && (
         <ReportLinks
           host={domain.host}
+          archived={domain.archivedAt !== null}
           links={links.map((link) => ({
             id: link.id,
             label: reportLinkLabel(link),

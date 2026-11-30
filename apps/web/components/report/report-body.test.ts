@@ -21,12 +21,14 @@ vi.mock('next-intl/server', () => ({
 }))
 
 const SECRET = 'zz_secret_tracking_param'
+const CRAWL_ID = '3f0c9a52-8a1e-4c3e-9f5b-0d3f1e7a9b21'
 
 function data(changes: BasisChange[]): ReportData {
   return {
     host: 'client.example',
     generatedAt: new Date('2026-11-30T10:00:00Z'),
     crawl: {
+      id: CRAWL_ID,
       finishedAt: new Date('2026-11-30T09:00:00Z'),
       rendered: false,
       incomplete: false,
@@ -71,8 +73,9 @@ describe('the report body of a shared link', () => {
       )
       // Setting names only, which say nothing of what was configured.
       expect(html).toContain(locale === 'en' ? 'maximum depth' : 'profundidad')
-      // Nothing links into the app.
+      // Nothing links into the app, and no internal id is printed.
       expect(html).not.toContain('href=')
+      expect(html).not.toContain(CRAWL_ID)
     },
   )
 })

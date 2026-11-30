@@ -4660,7 +4660,8 @@
       "revokeDescription": "It stops working at once for everyone who has it. This cannot be undone: to share the report again, create a new link.",
       "revokeConfirm": "Revoke",
       "invalid": "Choose an expiry and a language from the list.",
-      "notRevoked": "This link was already revoked or no longer exists."
+      "notRevoked": "This link was already revoked or no longer exists.",
+      "archived": "This domain is archived: no new link can be created, and its links show nothing until it is restored. You can still revoke them."
     },
     "unavailable": {
       "metaTitle": "Report not available",

@@ -5,7 +5,8 @@ import { createTestDatabase } from '@seotools/db/test'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { dashboardTiles } from './dashboard'
 import { issueChangeBlock } from './pages-issues'
-import { REPORT_EXAMPLES, loadReport, reportChanges } from './report'
+import { parseDetailQuery } from './pages-query'
+import { REPORT_EXAMPLES, loadReport, reportChanges, reportIssueHref } from './report'
 
 const build: BuildInfo = { version: '1.0.0', channel: 'development', commit: null }
 
@@ -376,5 +377,15 @@ describe('reportChanges', () => {
       [{ issue: 'noindex', pages: 3 }],
     )
     expect(result).toMatchObject({ kind: 'compared', rows: [], unknown: { issues: 1, cut: true } })
+  })
+})
+
+describe('reportIssueHref', () => {
+  it('opens the URLs of the crawl the report summarises', () => {
+    const id = '3f0c9a52-8a1e-4c3e-9f5b-0d3f1e7a9b21'
+    const href = reportIssueHref('example.com', id, 'noindex')
+    expect(href.startsWith('/domains/example.com/urls?')).toBe(true)
+    const query = parseDetailQuery(Object.fromEntries(new URL(href, 'http://x').searchParams))
+    expect(query).toMatchObject({ crawl: id, issue: 'noindex' })
   })
 })

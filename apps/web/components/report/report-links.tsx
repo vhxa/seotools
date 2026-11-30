@@ -59,7 +59,16 @@ const NATIVE_SELECT =
   'h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30'
 
 /** The links that show this domain's report without an account: make one, see them, revoke one. */
-export function ReportLinks({ host, links }: { host: string; links: ReportLinkRow[] }) {
+export function ReportLinks({
+  host,
+  links,
+  archived,
+}: {
+  host: string
+  links: ReportLinkRow[]
+  /** An archived domain gets no new link; its links can still be revoked. */
+  archived: boolean
+}) {
   const t = useTranslations('Report.share')
   const format = useFormatter()
   const canEdit = useCanEdit()
@@ -77,18 +86,22 @@ export function ReportLinks({ host, links }: { host: string; links: ReportLinkRo
           <h2 id="report-links" className="text-base font-medium">
             {t('title')}
           </h2>
-          <p className="max-w-prose text-sm text-muted-foreground">{t('description')}</p>
+          <p className="max-w-prose text-sm text-muted-foreground">
+            {t(archived ? 'archived' : 'description')}
+          </p>
         </div>
-        <Button
-          variant="outline"
-          onClick={() => {
-            setAttempt((value) => value + 1)
-            setCreating(true)
-          }}
-        >
-          <Link2Icon />
-          {t('create')}
-        </Button>
+        {!archived && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setAttempt((value) => value + 1)
+              setCreating(true)
+            }}
+          >
+            <Link2Icon />
+            {t('create')}
+          </Button>
+        )}
       </div>
       {links.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('empty')}</p>
@@ -146,7 +159,7 @@ export function ReportLinks({ host, links }: { host: string; links: ReportLinkRo
         </Card>
       )}
 
-      <Dialog open={creating} onOpenChange={setCreating}>
+      <Dialog open={creating && !archived} onOpenChange={setCreating}>
         <DialogContent className="sm:max-w-lg">
           <CreateLinkForm key={attempt} host={host} onDone={() => setCreating(false)} />
         </DialogContent>
