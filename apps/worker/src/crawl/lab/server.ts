@@ -40,9 +40,9 @@ export async function serveLab(site: LabDeclaration) {
 
   const server = createServer((request, response) => {
     const { route, slowMs } = send(request.url ?? '/')
-    const accepted = String(request.headers['accept-encoding'] ?? '')
-    const compression =
-      route.compression && accepted.includes(route.compression) ? route.compression : undefined
+    // Whatever the request accepts: should the crawler stop asking for a compression, these pages
+    // must not quietly arrive plain and pass.
+    const { compression } = route
     const body = compression
       ? (compression === 'gzip' ? gzipSync : deflateSync)(route.body)
       : route.body

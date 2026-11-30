@@ -48,24 +48,46 @@ function killGroup(child: ChildProcess) {
 }
 
 /**
- * Puppeteer closes its browser from JavaScript handlers, which never run when the test process is
- * killed outright (SIGKILL, a worker stopped by force, a crash): the browser stayed running, owned
- * by init. A shell reads a pipe only this process holds, and when that pipe closes, however the
- * process ended, it kills the browser's process group.
+ * Runs `script` once this process is gone, however it ended: a shell reads a pipe only this process
+ * holds, and goes on when that pipe closes. Exit and signal handlers, which Puppeteer and a test's
+ * `finally` rely on, never run when a process is killed outright (SIGKILL, which Vitest sends a
+ * worker that has not stopped 500 ms after SIGTERM, or a crash). POSIX only. Returns the way to
+ * call it off, for when there is nothing left to clean up.
  */
-function watch(child: ChildProcess) {
-  if (process.platform === 'win32' || !child.pid) return
+function onceThisProcessEnds(script: string, ...args: string[]): () => void {
+  if (process.platform === 'win32') return () => {}
   const watchdog = spawn(
     '/bin/sh',
-    ['-c', 'cat >/dev/null; kill -9 -"$0" 2>/dev/null', String(child.pid)],
+    ['-c', `cat >/dev/null; ${script}`, ...args],
     // Its own group, so that a Ctrl-C in the terminal does not end it before it has acted.
     { detached: true, stdio: ['pipe', 'ignore', 'ignore'] },
   )
   watchdog.unref()
   if (watchdog.stdin instanceof Socket) watchdog.stdin.unref()
-  // Nothing left to kill: the pid could be another process's by the time this one ends.
-  child.once('exit', () => watchdog.kill('SIGKILL'))
+  return () => {
+    watchdog.kill('SIGKILL')
+  }
 }
+
+/** Without this the browser stayed running, owned by init, with its process group. */
+function watch(child: ChildProcess) {
+  if (!child.pid) return
+  const callOff = onceThisProcessEnds('kill -9 -"$0" 2>/dev/null', String(child.pid))
+  // Nothing left to kill: the pid could be another process's by the time this one ends.
+  child.once('exit', callOff)
+}
+
+/**
+ * For a test that runs browsers in Docker: removes the network `network` and the containers named
+ * `<network>-…` if the test process ends first. Call it before creating them, and call what it
+ * returns once the test has removed them itself.
+ */
+export const removeDockerBrowsersOnceThisProcessEnds = (docker: string, network: string) =>
+  onceThisProcessEnds(
+    'for c in $("$0" ps -aq --filter "name=^$1-"); do "$0" rm -f "$c"; done; "$0" network rm "$1"',
+    docker,
+    network,
+  )
 
 async function end(browser: Browser) {
   const child = browser.process()!
