@@ -1,6 +1,8 @@
 import { PAGE_ISSUE_IDS } from '@seotools/core/crawl/issues'
 import { describe, expect, it } from 'vitest'
 import {
+  orderIssueCounts,
+  parseIssueOrder,
   rankIssueCounts,
   sharedIncomparable,
   summariseIssues,
@@ -36,6 +38,59 @@ describe('rankIssueCounts', () => {
         { issue: 'no-response', pages: 1 },
       ]),
     ).toEqual([{ issue: 'no-response', pages: 1 }])
+  })
+})
+
+describe('orderIssueCounts', () => {
+  const counts = [
+    { issue: 'title-too-long', pages: 40 },
+    { issue: 'no-response', pages: 2 },
+    { issue: 'nofollow', pages: 90 },
+    { issue: 'noindex', pages: 2 },
+    { issue: 'title-too-short', pages: 40 },
+    { issue: 'retired-check', pages: 500 },
+  ]
+
+  it('orders by importance exactly as the Issues page always did', () => {
+    expect(orderIssueCounts(counts, 'importance')).toEqual(rankIssueCounts(counts))
+  })
+
+  it('orders by pages affected, then importance and type, then id', () => {
+    expect(orderIssueCounts(counts, 'pages').map((row) => row.issue)).toEqual([
+      'nofollow',
+      // 40 each, both low-importance opportunities of the same type: the id decides.
+      'title-too-long',
+      'title-too-short',
+      // 2 each: the more important first.
+      'no-response',
+      'noindex',
+    ])
+  })
+
+  it('gives the same order whatever order the counts come in', () => {
+    for (const order of ['importance', 'pages'] as const) {
+      const once = orderIssueCounts(counts, order)
+      expect(orderIssueCounts([...counts].reverse(), order)).toEqual(once)
+      expect(
+        orderIssueCounts(
+          [2, 5, 0, 4, 1, 3].map((i) => counts[i]!),
+          order,
+        ),
+      ).toEqual(once)
+    }
+  })
+
+  it('keeps each row as given, with its own fields', () => {
+    const rows = orderIssueCounts([{ issue: 'noindex', pages: 3, secondary: 4 }], 'pages')
+    expect(rows).toEqual([{ issue: 'noindex', pages: 3, secondary: 4 }])
+  })
+
+  it('reads anything but a known order as the default', () => {
+    expect(parseIssueOrder('pages')).toBe('pages')
+    expect(parseIssueOrder('importance')).toBe('importance')
+    for (const value of [undefined, '', 'clicks', 'PAGES', ['pages']]) {
+      expect(parseIssueOrder(value)).toBe('importance')
+    }
   })
 })
 

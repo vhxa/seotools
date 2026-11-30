@@ -94,9 +94,7 @@ export function describeReportLinks(
         days: 90,
         now: new Date(now.getTime() + 1000),
       })
-      expect(await db.reportLinks.revoke({ domainId: 'other', id: fresh.link.id, now })).toBe(
-        false,
-      )
+      expect(await db.reportLinks.revoke({ domainId: 'other', id: fresh.link.id, now })).toBe(false)
       expect(await openReportLink(db, fresh.token, now)).not.toBeNull()
       expect(await db.reportLinks.revoke({ domainId, id: fresh.link.id, now })).toBe(true)
       expect(await db.reportLinks.revoke({ domainId, id: fresh.link.id, now })).toBe(false)

@@ -53,6 +53,51 @@ export function trendFigures(crawl: Counted): TrendFigures | null {
     : null
 }
 
+/** The figures at the top of a domain's dashboard, in order, and of its report. */
+export const DASHBOARD_TILES = [
+  'crawled',
+  'indexable',
+  'issues',
+  'warnings',
+  'opportunities',
+] as const
+export type DashboardTileKey = (typeof DASHBOARD_TILES)[number]
+
+export interface DashboardTile {
+  key: DashboardTileKey
+  /** `null`: not known for this crawl (not checked, or analysed before it was kept). */
+  value: number | null
+  /** Why a missing value is missing: the crawl was not checked for issues, or it predates it. */
+  hint: 'notChecked' | 'notAvailable' | null
+}
+
+/**
+ * The dashboard's figures for a crawl (`null`: no crawl). The one definition of them: the
+ * dashboard and the report both read them from here.
+ */
+export function dashboardTiles(
+  crawl: (Counted & Pick<Crawl, 'pagesCount'>) | null,
+): DashboardTile[] {
+  const figures = crawl ? trendFigures(crawl) : null
+  const values: Record<DashboardTileKey, number | null> = {
+    crawled: crawl ? crawl.pagesCount : null,
+    indexable: figures?.indexable ?? null,
+    issues: figures?.issues ?? null,
+    warnings: figures?.warnings ?? null,
+    opportunities: figures?.opportunities ?? null,
+  }
+  return DASHBOARD_TILES.map((key) => ({
+    key,
+    value: values[key],
+    hint:
+      crawl && !figures && key !== 'crawled'
+        ? 'notChecked'
+        : values[key] === null && key !== 'crawled'
+          ? 'notAvailable'
+          : null,
+  }))
+}
+
 type Based = Partial<Pick<Crawl, 'extractionVersions'>> &
   Pick<
     Crawl,

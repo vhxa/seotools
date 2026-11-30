@@ -3877,7 +3877,8 @@
       "search": "Issue name",
       "apply": "Apply",
       "allTypes": "All types",
-      "allGroups": "All groups"
+      "allGroups": "All groups",
+      "order": "Order"
     },
     "site": {
       "title": "Site",
@@ -3898,7 +3899,13 @@
       "cut": "Too many URLs changed to count them here: open the comparison to see them."
     },
     "summary": "Summary",
-    "summaryHint": "{count, plural, one {# URL affected} other {# URLs affected}}"
+    "summaryHint": "{count, plural, one {# URL affected} other {# URLs affected}}",
+    "order": {
+      "importance": "Importance",
+      "pages": "Pages affected",
+      "pagesTitle": "By pages affected",
+      "empty": "Nothing matches these filters."
+    }
   },
   "Capacity": {
     "title": "Capacity",

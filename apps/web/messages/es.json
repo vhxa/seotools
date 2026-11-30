@@ -3877,7 +3877,8 @@
       "search": "Nombre del hallazgo",
       "apply": "Aplicar",
       "allTypes": "Todos los tipos",
-      "allGroups": "Todos los grupos"
+      "allGroups": "Todos los grupos",
+      "order": "Orden"
     },
     "site": {
       "title": "Sitio",
@@ -3898,7 +3899,13 @@
       "cut": "Han cambiado demasiadas URL para contarlas aquí: abre la comparación para verlas."
     },
     "summary": "Resumen",
-    "summaryHint": "{count, plural, one {# URL afectada} other {# URLs afectadas}}"
+    "summaryHint": "{count, plural, one {# URL afectada} other {# URLs afectadas}}",
+    "order": {
+      "importance": "Importancia",
+      "pages": "Páginas afectadas",
+      "pagesTitle": "Por páginas afectadas",
+      "empty": "Nada coincide con estos filtros."
+    }
   },
   "Capacity": {
     "title": "Capacidad",

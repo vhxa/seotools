@@ -1145,13 +1145,13 @@ export function createPgDatabase(options: {
   const reportLinkRows = async (where: SQL | undefined) =>
     (
       await db
-      .select({
-        ...getTableColumns(schema.reportLinks),
-        creatorName: schema.user.name,
-      })
-      .from(schema.reportLinks)
-      .leftJoin(schema.user, eq(schema.user.id, schema.reportLinks.createdBy))
-      .where(where)
+        .select({
+          ...getTableColumns(schema.reportLinks),
+          creatorName: schema.user.name,
+        })
+        .from(schema.reportLinks)
+        .leftJoin(schema.user, eq(schema.user.id, schema.reportLinks.createdBy))
+        .where(where)
         .orderBy(desc(schema.reportLinks.createdAt), desc(schema.reportLinks.id))
     ).map(toReportLink)
 
@@ -5354,14 +5354,14 @@ export function createPgDatabase(options: {
     reportLinks: {
       async create(input) {
         await db.insert(schema.reportLinks).values({
-            id: input.id,
-            domainId: input.domainId,
-            tokenHash: input.tokenHash,
-            locale: input.locale,
-            createdBy: input.createdBy,
-            createdAt: input.now ?? new Date(),
-            expiresAt: input.expiresAt,
-          })
+          id: input.id,
+          domainId: input.domainId,
+          tokenHash: input.tokenHash,
+          locale: input.locale,
+          createdBy: input.createdBy,
+          createdAt: input.now ?? new Date(),
+          expiresAt: input.expiresAt,
+        })
         const [link] = await reportLinkRows(eq(schema.reportLinks.id, input.id))
         return link!
       },

@@ -1,5 +1,4 @@
 import { Incidents } from '@/components/incidents'
-import { issuePairReasons } from '@seotools/core/crawl/compare'
 import { auditResultsState } from '@seotools/core/crawl/audit'
 import { ANY_ACCEPTED } from '@seotools/core/crawl/acceptance'
 import {
@@ -24,7 +23,15 @@ import { Input } from '@/components/ui/input'
 import { siteFindings } from '@/lib/crawl-files'
 import { compareHref, parseCompareQuery } from '@/lib/compare-query'
 import { getDb } from '@/lib/db'
-import { rankIssueCounts, sharedIncomparable } from '@/lib/pages-issues'
+import {
+  ISSUE_ORDERS,
+  issueChangeBlock,
+  orderIssueCounts,
+  parseIssueOrder,
+  rankIssueCounts,
+  sharedIncomparable,
+  type IssueCount,
+} from '@/lib/pages-issues'
 import { isRenderedCrawl } from '@/lib/rendering'
 import { detailHref, parseDetailQuery } from '@/lib/pages-query'
 import { requireDomain } from '@/lib/workspace'
@@ -70,6 +77,7 @@ export default async function IssuesPage({
   const type = first(raw.type) ?? ''
   const group = ISSUE_GROUPS.find((item) => item.id === first(raw.group))
   const search = (first(raw.q) ?? '').trim().slice(0, 200)
+  const order = parseIssueOrder(first(raw.order))
   const [names, filesText, compareText, format, files, settings, comparison] = await Promise.all([
     getTranslations('PageIssues'),
     getTranslations('CrawlFiles'),
@@ -117,18 +125,66 @@ export default async function IssuesPage({
   // is never dropped: a row with its own reasons keeps its label, whatever the others say.
   const incomparable = (issue: PageIssueId): string[] | null => {
     if (!comparison?.base) return null
-    if (comparison.cut) return [t('changes.cut')]
-    const own = comparison.byIssue.get(issue)
-    const pair = issuePairReasons(comparison.notes, issue)
-    if (comparison.findings && pair.length === 0 && !own?.unverified) return null
-    const reasons = own?.reasons.length ? own.reasons : pair
-    return reasons.map((reason) => compareText(`reasons.${reason}`))
+    const block = issueChangeBlock(comparison, issue)
+    if (!block) return null
+    if (block.cut) return [t('changes.cut')]
+    return block.reasons.map((reason) => compareText(`reasons.${reason}`))
   }
   const reasonsByIssue = new Map(issues.map(({ issue }) => [issue, incomparable(issue)] as const))
   // One notice when no row can be compared and all say the same; otherwise only the rows that
   // cannot keep a label.
   const sharedReasons = sharedIncomparable([...reasonsByIssue.values()])
   const query = parseDetailQuery({})
+  // Only called once a crawl with results is there.
+  const rowsOf = (found: IssueCount[], crawl: NonNullable<typeof latest>) => (
+    <IssueRows
+      extra={(issue, pages) => (
+        <>
+          {(crawl.pagesAudit?.audited ?? 0) >= 20 &&
+            pages >= (crawl.pagesAudit?.audited ?? 0) * 0.9 && (
+              <span className="rounded border px-1 text-xs" title={t('template.help')}>
+                {t('template.label')}
+              </span>
+            )}
+          {comparison?.base &&
+            (() => {
+              const reasons = reasonsByIssue.get(issue)
+              if (reasons) {
+                return sharedReasons ? null : (
+                  <span className="text-xs tabular-nums" title={reasons.join(' ')}>
+                    {t('changes.unavailable')}
+                  </span>
+                )
+              }
+              return (
+                <span className="text-xs tabular-nums">
+                  {(['fresh', 'resolved'] as const).map((kind) => (
+                    <Link
+                      key={kind}
+                      className="mx-1 underline"
+                      href={compareHref(domain.host, parseCompareQuery({}), {
+                        from: comparison.base!.id,
+                        to: crawl.id,
+                        issue,
+                        change: kind === 'fresh' ? 'gained' : 'lost',
+                      })}
+                    >
+                      {t(`changes.${kind}`, {
+                        count: comparison.byIssue.get(issue)?.[kind] ?? 0,
+                      })}
+                    </Link>
+                  ))}
+                </span>
+              )
+            })()}
+        </>
+      )}
+      rows={found}
+      hrefOf={(issue) => detailHref(domain.host, query, { issue })}
+      countLabel={(pages) => t('urls', { count: pages })}
+      secondaryLabel={(pages, alone) => t(alone ? 'secondaryOnly' : 'secondary', { count: pages })}
+    />
+  )
 
   return (
     <main className="grid gap-8">
@@ -252,6 +308,18 @@ export default async function IssuesPage({
             </option>
           ))}
         </select>
+        <select
+          aria-label={t('filters.order')}
+          className={NATIVE_SELECT}
+          name="order"
+          defaultValue={order}
+        >
+          {ISSUE_ORDERS.map((value) => (
+            <option key={value} value={value}>
+              {t(`order.${value}`)}
+            </option>
+          ))}
+        </select>
         <Button type="submit" variant="outline">
           {t('filters.apply')}
         </Button>
@@ -278,90 +346,52 @@ export default async function IssuesPage({
               )}
             </div>
           )}
-          {ISSUE_IMPORTANCES.map((importance) => {
-            // What only non-indexable pages have goes after what is pending, keeping the rank.
-            const found = issues
-              .filter(({ issue }) => PAGE_ISSUES[issue].importance === importance)
-              .sort((a, b) => Number(a.pages === 0) - Number(b.pages === 0))
-            return (
-              <section
-                key={importance}
-                aria-labelledby={`importance-${importance}`}
-                className="grid gap-3"
-              >
-                <h2
-                  id={`importance-${importance}`}
-                  className="flex items-center text-base font-medium"
+          {order === 'pages' && (
+            <section aria-labelledby="by-pages" className="grid gap-3">
+              <h2 id="by-pages" className="text-base font-medium">
+                {t('order.pagesTitle')}
+              </h2>
+              {issues.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t('order.empty')}</p>
+              ) : (
+                rowsOf(orderIssueCounts(issues, 'pages'), latest)
+              )}
+            </section>
+          )}
+          {order === 'importance' &&
+            ISSUE_IMPORTANCES.map((importance) => {
+              // What only non-indexable pages have goes after what is pending, keeping the rank.
+              const found = issues
+                .filter(({ issue }) => PAGE_ISSUES[issue].importance === importance)
+                .sort((a, b) => Number(a.pages === 0) - Number(b.pages === 0))
+              return (
+                <section
+                  key={importance}
+                  aria-labelledby={`importance-${importance}`}
+                  className="grid gap-3"
                 >
-                  {t(`importance.${importance}`)}
-                  {importance === 'high' && (
-                    <InfoHelp label={t('importanceLabel')}>
-                      {tCatalog('importanceHelp')}{' '}
-                      {(['issue', 'warning', 'opportunity'] as const)
-                        .map((type) => tCatalog(`typeHelp.${type}`))
-                        .join(' ')}
-                    </InfoHelp>
-                  )}
-                </h2>
-                {found.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">{t('empty')}</p>
-                ) : (
-                  <IssueRows
-                    extra={(issue, pages) => (
-                      <>
-                        {(latest.pagesAudit?.audited ?? 0) >= 20 &&
-                          pages >= (latest.pagesAudit?.audited ?? 0) * 0.9 && (
-                            <span
-                              className="rounded border px-1 text-xs"
-                              title={t('template.help')}
-                            >
-                              {t('template.label')}
-                            </span>
-                          )}
-                        {comparison?.base &&
-                          (() => {
-                            const reasons = reasonsByIssue.get(issue)
-                            if (reasons) {
-                              return sharedReasons ? null : (
-                                <span className="text-xs tabular-nums" title={reasons.join(' ')}>
-                                  {t('changes.unavailable')}
-                                </span>
-                              )
-                            }
-                            return (
-                              <span className="text-xs tabular-nums">
-                                {(['fresh', 'resolved'] as const).map((kind) => (
-                                  <Link
-                                    key={kind}
-                                    className="mx-1 underline"
-                                    href={compareHref(domain.host, parseCompareQuery({}), {
-                                      from: comparison.base!.id,
-                                      to: latest.id,
-                                      issue,
-                                      change: kind === 'fresh' ? 'gained' : 'lost',
-                                    })}
-                                  >
-                                    {t(`changes.${kind}`, {
-                                      count: comparison.byIssue.get(issue)?.[kind] ?? 0,
-                                    })}
-                                  </Link>
-                                ))}
-                              </span>
-                            )
-                          })()}
-                      </>
+                  <h2
+                    id={`importance-${importance}`}
+                    className="flex items-center text-base font-medium"
+                  >
+                    {t(`importance.${importance}`)}
+                    {importance === 'high' && (
+                      <InfoHelp label={t('importanceLabel')}>
+                        {tCatalog('importanceHelp')}{' '}
+                        {(['issue', 'warning', 'opportunity'] as const)
+                          .map((type) => tCatalog(`typeHelp.${type}`))
+                          .join(' ')}
+                      </InfoHelp>
                     )}
-                    rows={found}
-                    hrefOf={(issue) => detailHref(domain.host, query, { issue })}
-                    countLabel={(pages) => t('urls', { count: pages })}
-                    secondaryLabel={(pages, alone) =>
-                      t(alone ? 'secondaryOnly' : 'secondary', { count: pages })
-                    }
-                  />
-                )}
-              </section>
-            )
-          })}
+                  </h2>
+                  {found.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{t('empty')}</p>
+                  ) : (
+                    rowsOf(found, latest)
+                  )}
+                </section>
+              )
+            })}
           {!isRenderedCrawl(latest) &&
             !type &&
             !search &&
