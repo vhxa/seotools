@@ -723,6 +723,12 @@ export function classifyFinding(
     reasons: UnknownReason[] = [],
   ): FindingChange => ({ issue, kind, reportedBy, reasons })
 
+  // An audit participation decision is independent of how the finding was observed.
+  if (a.presence === 'present' && b.presence === 'unknown' && b.reason === 'excluded')
+    return change('excluded', 'base')
+  if (b.presence === 'present' && a.presence === 'unknown' && a.reason === 'excluded')
+    return change('audited', 'target')
+
   const reported = (evidence: Evidence) =>
     evidence.url?.participation !== 'excluded' && evidence.url?.issues.has(issue)
   const baseReported = reported(input.base)
@@ -739,11 +745,6 @@ export function classifyFinding(
   )
     return change('unverified', reportedBy, ['audit'])
 
-  // Policy decisions remain identifiable even when the observation mode also changed.
-  if (a.presence === 'present' && b.presence === 'unknown' && b.reason === 'excluded')
-    return change('excluded', 'base')
-  if (b.presence === 'present' && a.presence === 'unknown' && a.reason === 'excluded')
-    return change('audited', 'target')
   if (basisChanged(issue, input.base.crawl, input.target.crawl) && (baseReported || targetReported))
     return change('unverified', reportedBy, ['basis'])
   if (a.presence === 'unknown' && b.presence === 'unknown') {

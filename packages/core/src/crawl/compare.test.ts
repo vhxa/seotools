@@ -1281,3 +1281,26 @@ it.each([
   }
   expect(issuePairReasons(['basis', 'extractionVersion'], issue)).toEqual(['extractionVersion'])
 })
+
+it.each([false, true])(
+  'recognizes exclusion and re-inclusion across extraction versions (legacy dismissal: %s)',
+  (dismissed) => {
+    const issue = 'title-missing'
+    const excluded = (extractionVersions: number[]) =>
+      seen(
+        [],
+        { participation: 'excluded', legacyDismissals: new Set(dismissed ? [issue] : []) },
+        facts({ extractionVersions }),
+      )
+    expect(classifyFinding(issue, { base: seen([issue]), target: excluded([2]) })).toMatchObject({
+      kind: 'excluded',
+      reasons: [],
+    })
+    expect(
+      classifyFinding(issue, {
+        base: excluded([1]),
+        target: seen([issue], {}, facts({ extractionVersions: [2] })),
+      }),
+    ).toMatchObject({ kind: 'audited', reasons: [] })
+  },
+)
