@@ -143,42 +143,56 @@ export default async function SearchConsolePage({
 
       {snapshot ? (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {METRICS.map((key) => (
-              <Stat
-                key={key}
-                label={t(`metrics.${key}`)}
-                value={
-                  metrics && (metrics.impressions || (key !== 'ctr' && key !== 'position'))
-                    ? showValue(key, metrics[key])
-                    : '—'
-                }
-                change={
-                  reference &&
-                  metrics &&
-                  reference.impressions > 0 &&
-                  metrics.impressions > 0 && (
-                    <span className="text-xs text-muted-foreground">
-                      {t('vsPrevious', {
-                        change:
-                          key === 'ctr'
-                            ? t('percentagePoints', {
-                                value: format.number((metrics.ctr - reference.ctr) * 100, {
+          <section className="grid min-w-0 gap-3" aria-labelledby="gsc-totals">
+            {/* Daily totals are Google's figures for the whole property: a domain property also
+            counts the other subdomains, which may be domains of their own here. */}
+            <h2 id="gsc-totals" className="text-base font-medium break-all">
+              {t(
+                snapshot.property.startsWith('sc-domain:')
+                  ? 'wholeDomainProperty'
+                  : 'wholeProperty',
+                {
+                  property: snapshot.property,
+                },
+              )}
+            </h2>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {METRICS.map((key) => (
+                <Stat
+                  key={key}
+                  label={t(`metrics.${key}`)}
+                  value={
+                    metrics && (metrics.impressions || (key !== 'ctr' && key !== 'position'))
+                      ? showValue(key, metrics[key])
+                      : '—'
+                  }
+                  change={
+                    reference &&
+                    metrics &&
+                    reference.impressions > 0 &&
+                    metrics.impressions > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        {t('vsPrevious', {
+                          change:
+                            key === 'ctr'
+                              ? t('percentagePoints', {
+                                  value: format.number((metrics.ctr - reference.ctr) * 100, {
+                                    signDisplay: 'exceptZero',
+                                    maximumFractionDigits: 2,
+                                  }),
+                                })
+                              : format.number(metrics[key] - reference[key], {
                                   signDisplay: 'exceptZero',
-                                  maximumFractionDigits: 2,
+                                  maximumFractionDigits: 1,
                                 }),
-                              })
-                            : format.number(metrics[key] - reference[key], {
-                                signDisplay: 'exceptZero',
-                                maximumFractionDigits: 1,
-                              }),
-                      })}
-                    </span>
-                  )
-                }
-              />
-            ))}
-          </div>
+                        })}
+                      </span>
+                    )
+                  }
+                />
+              ))}
+            </div>
+          </section>
           <Card>
             <CardHeader>
               <CardTitle>{t('dailyTrend')}</CardTitle>

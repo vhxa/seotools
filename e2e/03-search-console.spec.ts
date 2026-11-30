@@ -11,6 +11,17 @@ test('shows final Search Console data, crawl checks and the URL drawer', async (
   await page.goto(`${domain}/search-console`)
   await expect(page.getByRole('heading', { name: 'Google Search Console', level: 1 })).toBeVisible()
   await expect(page.getByText('28 days to 2026-03-19', { exact: false })).toBeVisible()
+  await expect(
+    page.getByRole('heading', {
+      name: `Whole property sc-domain:${HOST} · includes other subdomains`,
+      level: 2,
+    }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('leave out page rows from other hosts (2). The totals and the daily chart', {
+      exact: false,
+    }),
+  ).toBeVisible()
   await expect(page.locator('#risk').getByText('Redirect')).toBeVisible()
   await expect(
     page.locator('#canonical').getByText(`Google selected https://${HOST}/`),

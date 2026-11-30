@@ -10,7 +10,10 @@ export default function Loading() {
   return (
     <SkeletonPage>
       <TitleSkeleton />
-      <StatCardsSkeleton count={4} columns="grid-cols-2 lg:grid-cols-4" />
+      <section className="grid gap-3">
+        <SectionTitleSkeleton />
+        <StatCardsSkeleton count={4} columns="grid-cols-2 lg:grid-cols-4" />
+      </section>
       <BlockCardSkeleton height="h-44" />
       <section className="grid gap-3">
         <SectionTitleSkeleton />
