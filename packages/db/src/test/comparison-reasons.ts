@@ -772,6 +772,21 @@ export function describeComparisonReasons(
         expect(rows.get(path)?.reason, path).toBe('unknown')
     })
 
+    it('leaves a sitemap discovered in differently decoded robots text unexplained', async () => {
+      const robots = '/robots.txt'
+      const sitemap = '/caf%C3%A9.xml'
+      const { rows } = await explained(
+        { '/': {}, [robots]: { source: 'robots', kind: 'file' } },
+        {
+          '/': {},
+          [robots]: { source: 'robots', kind: 'file', links: [{ to: sitemap, kind: 'sitemap' }] },
+          [sitemap]: { source: 'sitemap-file', kind: 'file' },
+        },
+        { target: { extractionVersion: 2 } },
+      )
+      expect(rows.get(sitemap)?.reason).toBe('unknown')
+    })
+
     it("says the site answered differently only with WP3's witness of the discovering link", async () => {
       // The later crawl read /blog without /page/3, and its repeat had it: the site varied.
       const { rows } = await explained(

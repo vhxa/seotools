@@ -1257,3 +1257,27 @@ it('keeps non-response findings unverified across extraction changes or mixed cr
     }),
   ).toMatchObject({ kind: 'new' })
 })
+
+it.each([
+  'robots-blocked',
+  'robots-block-required-missing',
+  'sitemap-required-missing',
+  'sitemap-forbidden-present',
+  'sitemap-too-big',
+  'sitemap-broken',
+  'sitemap-redirect',
+  'indexed-not-in-sitemap',
+])('guards %s against extraction changes without changing its rendering basis', (issue) => {
+  const before = seen([])
+  const after = seen([issue], {}, facts({ extractionVersions: [2] }))
+  for (const [base, target] of [
+    [before, after],
+    [after, before],
+  ] as const) {
+    expect(classifyFinding(issue, { base, target })).toMatchObject({
+      kind: 'unverified',
+      reasons: ['extractionVersion'],
+    })
+  }
+  expect(issuePairReasons(['basis', 'extractionVersion'], issue)).toEqual(['extractionVersion'])
+})

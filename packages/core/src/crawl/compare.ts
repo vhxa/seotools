@@ -1,5 +1,5 @@
 import { sameExtraction } from './extraction'
-import { issueBasisOf } from './basis'
+import { issueBasisOf, readsExtractedInput } from './basis'
 /**
  * Reading several retained full crawls of a domain side by side: what each one saw of a URL, what
  * changed between two of them, and which of those changes the evidence lets us call by name.
@@ -965,9 +965,9 @@ export function findingChangesBetween(
 /** Pair-wide limits on an issue summary; URL-specific limits still come from classification. */
 export function issuePairReasons(notes: readonly PairNoteCode[], issue: string): UnknownReason[] {
   return notes.flatMap((note): UnknownReason[] => {
+    if (note === 'basis') return issueBasisOf(issue) === 'response' ? [] : [note]
+    if (note === 'extractionVersion') return readsExtractedInput(issue) ? [note] : []
     // Changed identity can coalesce URLs and alter both page-local and site-wide findings.
-    if (note === 'basis' || note === 'extractionVersion')
-      return issueBasisOf(issue) === 'response' ? [] : [note]
     if (note === 'ignoredParameters') return ['audit']
     if ((note === 'audit' || note === 'incomplete') && isPageLocalIssue(issue)) return []
     return [note === 'legacy' ? 'participation' : note]
@@ -979,10 +979,7 @@ function extractionChanged(
   a: Pick<CrawlFacts, 'extractionVersions'>,
   b: Pick<CrawlFacts, 'extractionVersions'>,
 ) {
-  return (
-    issueBasisOf(issue) !== 'response' &&
-    !sameExtraction(a.extractionVersions, b.extractionVersions)
-  )
+  return readsExtractedInput(issue) && !sameExtraction(a.extractionVersions, b.extractionVersions)
 }
 
 function basisChanged(

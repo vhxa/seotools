@@ -3134,7 +3134,7 @@
         "both": "Both crawls stopped at their URL limit."
       },
       "findings": {
-        "extractionVersion": "Seotools changed how it reads pages. Only findings about the server’s response can be compared.",
+        "extractionVersion": "Seotools changed how it reads pages and crawl files. Findings that depend on those readings are unverified.",
         "usual": "Findings compare as usual.",
         "basis": "Only findings about the server's answer compare: one crawl read the HTML and the other the rendered page.",
         "unanalysed": "Findings cannot be compared: a crawl was not analysed.",

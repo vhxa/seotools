@@ -3134,7 +3134,7 @@
         "both": "Ambos rastreos se detuvieron en su límite de URLs."
       },
       "findings": {
-        "extractionVersion": "Seotools cambió la forma de leer las páginas. Solo se pueden comparar los hallazgos sobre la respuesta del servidor.",
+        "extractionVersion": "Seotools ha cambiado cómo lee las páginas y los archivos del rastreo. No se han podido verificar los cambios en los hallazgos que dependen de esa lectura.",
         "usual": "Los hallazgos se comparan con normalidad.",
         "basis": "Solo se comparan los hallazgos sobre la respuesta del servidor: un rastreo leyó el HTML y el otro la página renderizada.",
         "unanalysed": "Los hallazgos no se pueden comparar: un rastreo no se analizó.",

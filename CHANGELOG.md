@@ -30,8 +30,9 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ### Changed
 
-- The first crawl after updating marks document and link findings as unverified against the previous
-  crawl because seotools changed how it reads pages. The overview trend also breaks there.
+- Comparisons across the extraction change leave findings that depend on pages, links or decoded
+  robots.txt unverified. This applies to crawl comparisons and URL rechecks. The overview trend
+  also breaks across that change.
 
 ### Fixed
 

@@ -279,6 +279,43 @@ describe('what a recheck can settle', () => {
     expect((await db.crawls.get(crawl.id))?.robots?.[SITE]?.body).toContain('Disallow: /good')
   })
 
+  it('does not report a recheck change when the same robots bytes decode differently', async () => {
+    const path = '/caf%C3%A9'
+    const robots = {
+      statusCode: 200,
+      headers: { 'content-type': 'text/plain; charset=windows-1252' },
+      body: Buffer.from('\uFEFFUser-agent: *\nDisallow: /café'),
+    }
+    const site = {
+      ...website(),
+      [absolute('/')]: page('/', { links: `<a href="${path}">Café</a>` }),
+      [absolute(path)]: page(path),
+      [absolute('/robots.txt')]: robots,
+    }
+    // Recreate the original crawl's stored text using the legacy header-first decoder.
+    const legacy = new TextDecoder('windows-1252').decode(robots.body)
+    const crawl = await fullCrawl({
+      ...site,
+      [absolute('/robots.txt')]: {
+        ...robots,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+        body: Buffer.from(legacy),
+      },
+    })
+    expect(crawl.robots?.[SITE]?.body).toBe(legacy)
+    expect(await crawlFindings(crawl.id, path)).not.toContain('robots-blocked')
+    const { findingsOf } = await verify([path], site)
+    const findings = findingsOf(path)
+    expect(findings).toContain('robots-blocked')
+    const result = compareWithCrawl({
+      extractionChanged: true,
+      crawl: await crawlFindings(crawl.id, path),
+      recheck: findings,
+    })
+    expect(result.appeared).not.toContain('robots-blocked')
+    expect(result.unobserved).toContain('robots-blocked')
+  })
+
   it('records a failed request as what the URL answered', async () => {
     const site = website()
     await fullCrawl(site)
