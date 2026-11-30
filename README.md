@@ -291,7 +291,8 @@ pnpm dev          # applies migrations, then runs web (:3000) and worker with ho
 | `pnpm build`                                                | Build everything (Next standalone + worker bundle) |
 | `pnpm lint` / `pnpm typecheck`                              | ESLint / TypeScript                                |
 | `pnpm format` / `pnpm format:check`                         | Prettier                                           |
-| `pnpm test`                                                 | Vitest                                             |
+| `pnpm test`                                                 | Vitest, without the browser tests                  |
+| `pnpm test:integration`                                     | The browser tests (need Playwright's Chromium)     |
 | `pnpm --filter @seotools/db generate --name <what_changed>` | Generate Drizzle migrations for **both** dialects  |
 | `pnpm db:check`                                             | Verify the migration files are consistent          |
 | `pnpm release:check`                                        | Package versions and `CHANGELOG.md` agree          |

@@ -46,7 +46,7 @@ TEST_POSTGRES_URL=postgres://postgres:test@localhost:5432/seotools \
 pnpm test
 ```
 
-These tests **wipe the tables** of the database they point to. Use a throwaway database, never your dev data. Each dialect's `reset` (`sqlite.test.ts`, `postgres.test.ts`) lists the tables by hand: add every new table to both.
+These tests **wipe the tables** of the database they point to. Use a throwaway database, never your dev data. Each dialect's `reset` (`sqlite.test.ts`, `postgres.test.ts`) lists the tables by hand: add every new table to both. They run while other test files do, so any other PostgreSQL test creates a database of its own on that server (`createScratchDatabase`, `@seotools/db/test`).
 
 A change to the database layer is not done until the contract passes on both dialects.
 

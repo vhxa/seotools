@@ -86,10 +86,11 @@ docker build .                      # the image CI publishes (amd64 + arm64)
 
 ## Testing
 
-Vitest only, run from the repo root (it groups `packages/*` and `apps/*` as projects). Test files live next to the code as `*.test.ts`; there is no `__tests__/` folder. There are no frontend component, API integration or CLI suites. The only E2E suite is the Playwright smoke suite in `e2e/AGENTS.md`.
+Vitest only, run from the repo root (it groups `packages/*` and `apps/*` as projects). Test files live next to the code as `*.test.ts`; there is no `__tests__/` folder. A test that needs a real browser or Docker is named `*.integration.test.ts`: `pnpm test` and `pnpm test:watch` leave those out. There are no frontend component, API integration or CLI suites. The only E2E suite is the Playwright smoke suite in `e2e/AGENTS.md`.
 
 ```bash
-pnpm test                            # all projects, once
+pnpm test                            # all projects, once, without *.integration.test.ts
+pnpm test:integration                # only *.integration.test.ts, one file at a time (about 15 min)
 pnpm test:watch
 pnpm exec vitest run packages/db     # one workspace
 pnpm exec vitest run -t "admin"      # filter by test name
@@ -103,10 +104,15 @@ pnpm typecheck   # tsc in every workspace (web runs `next typegen` first)
 
 ### Pre-PR checklist
 
-This is exactly what CI (`.github/workflows/ci.yml`) runs. All of it must pass:
+This is exactly what CI (`.github/workflows/ci.yml`) runs, in three parallel jobs. All of it must pass:
 
 ```bash
+# job `check`, which also has a PostgreSQL service in TEST_POSTGRES_URL
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm db:check && pnpm release:check && pnpm test && pnpm build
+
+pnpm exec playwright install chromium   # once, for the two jobs below; their browser tests skip without it
+pnpm test:integration                   # job `browser`
+pnpm build && pnpm test:e2e             # job `e2e`
 ```
 
 `docker.yml` also builds the image on every PR (it only publishes development builds from `main` and releases from `v*.*.*` tags).
