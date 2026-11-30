@@ -72,7 +72,10 @@ export async function saveSearchConsolePropertyAction(
   }
   const { searchConsole } = await getDb()
   try {
-    if (property && !(await propertiesOf(domain.host)).includes(property)) {
+    // Only a newly chosen property is checked with Google: changing the budget of the linked one,
+    // or unlinking it, needs no request and works while the account is disconnected.
+    const linked = (await searchConsole.link(domain.id))?.property
+    if (property && property !== linked && !(await propertiesOf(domain.host)).includes(property)) {
       return { result: 'forbidden' }
     }
     const result = await searchConsole.configure(domain.id, property || null, Number(rawBudget))
