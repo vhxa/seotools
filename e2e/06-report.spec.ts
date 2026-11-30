@@ -104,7 +104,8 @@ test.describe('the report, as an editor', () => {
     await page.emulateMedia({ media: 'print' })
     await expect(field).toBeHidden()
     await expect(dialog).toBeHidden()
-    await expect(page.getByRole('heading', { name: `SEO report: ${HOST}`, level: 1 })).toBeVisible()
+    // The modal leaves the page aria-hidden, so it is found by its markup, not its role.
+    await expect(page.locator('h1', { hasText: `SEO report: ${HOST}` })).toBeVisible()
     await page.emulateMedia({ media: 'screen' })
     await expect(field).toBeVisible()
     await dialog.getByRole('button', { name: 'Done' }).click()
