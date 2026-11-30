@@ -51,6 +51,8 @@ Raspberry Pi to a VPS.
   and optional `ads.txt`, `security.txt`, feeds, OpenSearch and IndexNow. From robots.txt, compare
   homepage responses to published bot User-Agent strings on demand; simulated requests cannot
   prove whether real bots can access the site.
+- **Google Search Console** brings in final search performance and URL Inspection data, with
+  comparisons against the latest full crawl. See the [setup guide](docs/search-console.md).
 - **Core Web Vitals** from Google CrUX (field) and PageSpeed Insights (lab), with trends and URL
   findings. Paused, archived, disabled or keyless runs collect nothing and are not caught up later.
 - **Opt-in email alerts** for changes between crawls and Core Web Vitals regressions after full
