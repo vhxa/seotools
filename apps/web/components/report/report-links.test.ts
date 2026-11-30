@@ -1,5 +1,5 @@
 import { NextIntlClientProvider } from 'next-intl'
-import { createElement } from 'react'
+import { createElement, type ComponentProps } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 import { DomainAccessProvider } from '@/components/domain-access'
@@ -23,17 +23,22 @@ const link: ReportLinkRow = {
   status: 'active',
 }
 
+// Children go as arguments (`react/no-children-prop`); the props types ask for them anyway.
+const intl = { locale: 'en', messages: en, timeZone: 'UTC' } as unknown as ComponentProps<
+  typeof NextIntlClientProvider
+>
+
 const render = (archived: boolean, canEdit = true) =>
   renderToStaticMarkup(
-    createElement(NextIntlClientProvider, {
-      locale: 'en',
-      messages: en,
-      timeZone: 'UTC',
-      children: createElement(DomainAccessProvider, {
-        canEdit,
-        children: createElement(ReportLinks, { host: 'example.com', links: [link], archived }),
-      }),
-    }),
+    createElement(
+      NextIntlClientProvider,
+      intl,
+      createElement(
+        DomainAccessProvider,
+        { canEdit } as ComponentProps<typeof DomainAccessProvider>,
+        createElement(ReportLinks, { host: 'example.com', links: [link], archived }),
+      ),
+    ),
   )
 
 describe('the shared links of a report', () => {

@@ -8,7 +8,12 @@ import {
   type Database,
   type Domain,
 } from '@seotools/db'
-import { dashboardTiles, trendBasisOf, type BasisChange, type DashboardTile } from './dashboard'
+import {
+  dashboardTiles,
+  type trendBasisOf,
+  type BasisChange,
+  type DashboardTile,
+} from './dashboard'
 import { homePriorities } from './domain-home'
 import { issueChangeBlock, orderIssueCounts, pairBasisChanges } from './pages-issues'
 import { detailHref, parseDetailQuery } from './pages-query'
