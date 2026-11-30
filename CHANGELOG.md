@@ -43,6 +43,9 @@ which moves the entries of `[Unreleased]` into the new version.
   for an index page also matches its directory as it does in Google's matcher.
 - HTML and rendered crawls ignore references and page facts inside inert templates.
 - Finding evidence samples are stable across different discovery orders.
+- A click on the URLs table while the page was still loading could do nothing: the issues panel
+  opened late and moved the rows under the pointer. The page now keeps its layout from the start.
+  A folded issues panel opens once more after updating; fold it again to keep it that way.
 - The overview identifies pages cut at the HTML body limit. Those crawls leave orphan, click depth
   and incoming link findings unknown wherever a missing link could change the result.
 - SQLite-to-PostgreSQL copies collect planner statistics before returning, so the first queries can

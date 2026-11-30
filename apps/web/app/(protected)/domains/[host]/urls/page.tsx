@@ -3,6 +3,7 @@ import { isPageIssueId } from '@seotools/core/crawl/issues'
 import type { RenderState } from '@seotools/core/crawl/render-state'
 import type { CrawlUrl, CrawlUrlAudit, CrawlUrlIssue } from '@seotools/db'
 import { FilterIcon } from 'lucide-react'
+import { cookies } from 'next/headers'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { getFormatter, getTranslations } from 'next-intl/server'
@@ -25,6 +26,7 @@ import { Card, CardDescription, CardHeader } from '@/components/ui/card'
 import { ruleRefsOf } from '@/lib/audit-rules'
 import { auditTabHref } from '@/lib/audit-tabs'
 import { browsableCrawls, selectCrawl } from '@/lib/crawl-history'
+import { ISSUES_PANEL_COOKIE, isIssuesPanelFolded } from '@/lib/issues-panel'
 import { automaticFileChecks } from '@/lib/automatic-checks'
 import { getDb } from '@/lib/db'
 import {
@@ -321,6 +323,7 @@ export default async function PagesDetailsPage({
               query={{ ...query, page }}
               analysed={browsable.pagesByWorstIssue !== null}
               rendered={isRenderedCrawl(browsable)}
+              panelFolded={isIssuesPanelFolded((await cookies()).get(ISSUES_PANEL_COOKIE)?.value)}
               views={
                 <TooltipProvider delay={1200} timeout={800}>
                   <nav

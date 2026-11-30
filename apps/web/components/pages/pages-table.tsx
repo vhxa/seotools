@@ -102,6 +102,7 @@ import { HEADER_SLOT_ID, SECONDARY_SLOT_ID } from '@/lib/sidebar-nav'
 import { findingCounters } from '@/lib/finding-counters'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useLocalStorage } from '@/hooks/use-local-storage'
+import { useIssuesPanel } from '@/hooks/use-issues-panel'
 import type { RuleRef } from '@/lib/audit-rules'
 import { formatBytes } from '@/lib/format'
 import { detailHref, nextSort, type DetailQuery } from '@/lib/pages-query'
@@ -217,8 +218,6 @@ const HIDEABLE = [
 ]
 const STORAGE_KEY = 'seotools:pages-columns'
 const WIDTHS_KEY = 'seotools:pages-widths'
-/** Whether the issues panel beside the table is folded away (`'folded'`) or open (unset). */
-const PANEL_KEY = 'seotools:pages-issues-panel'
 const DEFAULT_WIDTHS: Record<string, number> = {
   url: 180,
   status: 80,
@@ -591,6 +590,7 @@ export function PagesTable({
   issues,
   views,
   tools,
+  panelFolded,
 }: {
   /** The views of the crawl (pages, resources, errors…), at the left of the toolbar. */
   views: ReactNode
@@ -607,6 +607,8 @@ export function PagesTable({
   analysed: boolean
   /** The crawl rendered its pages: only then is there a rendering column. */
   rendered: boolean
+  /** The request said the issues panel is folded away (`ISSUES_PANEL_COOKIE`). */
+  panelFolded: boolean
 }) {
   const t = useTranslations('PagesDetails')
   const tCommon = useTranslations('Common')
@@ -618,37 +620,14 @@ export function PagesTable({
   const router = useRouter()
   const [recheckError, setRecheckError] = useState<string | null>(null)
   const [stored, saveColumns] = useLocalStorage(STORAGE_KEY)
-  const [panelState, savePanel] = useLocalStorage(PANEL_KEY)
-  const panelOpen = panelState !== 'folded'
-  // The side panel's slot belongs to the shell: this opens or folds it (its width animates) and
-  // leaves it shut when the page goes. The first state of the page is set without animating.
-  useEffect(() => {
-    const slot = document.getElementById(SECONDARY_SLOT_ID)
-    if (!slot) return
-    const first = slot.dataset.state === undefined
-    if (first) slot.dataset.instant = ''
-    slot.dataset.state = panelOpen ? 'open' : 'closed'
-    slot.inert = !panelOpen
-    if (!first) return
-    let inner = 0
-    const outer = requestAnimationFrame(() => {
-      inner = requestAnimationFrame(() => delete slot.dataset.instant)
-    })
-    return () => {
-      cancelAnimationFrame(outer)
-      cancelAnimationFrame(inner)
-    }
-  }, [panelOpen])
-  useEffect(
-    () => () => {
-      const slot = document.getElementById(SECONDARY_SLOT_ID)
-      if (!slot) return
-      slot.dataset.instant = ''
-      delete slot.dataset.state
-      slot.inert = false
-    },
-    [],
-  )
+  const [folded, saveFolded] = useIssuesPanel(panelFolded)
+  const panelOpen = !folded
+  // The panel's width animates only when the button is pressed, never when the page arrives.
+  const [panelToggled, setPanelToggled] = useState(false)
+  const foldPanel = (next: boolean) => {
+    setPanelToggled(true)
+    saveFolded(next)
+  }
   const columnVisibility = useMemo(() => parseVisibility(stored), [stored])
   const detail: IssueDetailKind | undefined =
     query.issue && isPageIssueId(query.issue) ? PAGE_ISSUES[query.issue].detail : undefined
@@ -815,7 +794,7 @@ export function PagesTable({
                 aria-pressed={panelOpen}
                 aria-label={t(panelOpen ? 'issuesPanel.hide' : 'issuesPanel.show')}
                 title={t(panelOpen ? 'issuesPanel.hide' : 'issuesPanel.show')}
-                onClick={() => savePanel(panelOpen ? 'folded' : null)}
+                onClick={() => foldPanel(panelOpen)}
               >
                 <PanelRightIcon />
               </Button>
@@ -861,7 +840,7 @@ export function PagesTable({
                 onClick={() => {
                   saveColumns(null)
                   saveWidths(null)
-                  savePanel(null)
+                  foldPanel(false)
                 }}
               >
                 {t('columnsMenu.reset')}
@@ -1028,8 +1007,18 @@ export function PagesTable({
           </ResultsTable>
         </div>
       </div>
+      {/* The server renders this, so the shell gives the panel its room in the first paint. Its
+          content only arrives with the scripts: were the width to wait for them too, the table
+          would move under the pointer and a click made meanwhile would be lost. */}
+      <span
+        hidden
+        data-secondary-panel={panelOpen ? 'open' : 'closed'}
+        data-animate={panelToggled || undefined}
+      />
       <ShellSlot id={SECONDARY_SLOT_ID}>
-        <div className="h-full w-80">{issues}</div>
+        <div className="h-full w-80" inert={!panelOpen}>
+          {issues}
+        </div>
       </ShellSlot>
       <AuditDialog
         host={host}
