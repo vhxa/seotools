@@ -1,6 +1,7 @@
 import { getSessionCookie } from 'better-auth/cookies'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getEnv } from './lib/env'
+import { isPublicPath, isSharedReportPath } from './lib/public-paths'
 import {
   SHARED_REPORT_HEADERS,
   SHARED_REPORT_REQUEST,
@@ -9,15 +10,6 @@ import {
   createNonce,
   servedOverHttps,
 } from './lib/security-headers'
-
-/**
- * Reachable without a session: signing in, the first-run setup, the password links and shared
- * reports (`/r/<token>`: the token is the authorization, checked by the page).
- */
-const PUBLIC_PATHS = /^\/(login|setup|forgot-password|set-password|r)(\/|$)/
-
-/** A shared report: never indexed, archived or cached, and its address never sent on as referrer. */
-const SHARED_REPORT = /^\/r(\/|$)/
 
 /**
  * A domain's icon carries a stricter policy of its own (`favicon-response.ts`): it is bytes from a
@@ -35,7 +27,8 @@ const OWN_POLICY = /^\/domains\/[^/]+\/favicon$/
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
-  if (!PUBLIC_PATHS.test(pathname) && !getSessionCookie(request)) {
+  // Signing in, the setup, the password links and shared reports (`lib/public-paths.ts`).
+  if (!isPublicPath(pathname) && !getSessionCookie(request)) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
@@ -46,10 +39,10 @@ export function proxy(request: NextRequest) {
     : withPolicy(request, {
         https,
         dev: env.NODE_ENV === 'development',
-        sharedReport: SHARED_REPORT.test(pathname),
+        sharedReport: isSharedReportPath(pathname),
       })
   if (https) response.headers.set('Strict-Transport-Security', STRICT_TRANSPORT_SECURITY)
-  if (SHARED_REPORT.test(pathname)) {
+  if (isSharedReportPath(pathname)) {
     for (const { key, value } of SHARED_REPORT_HEADERS) response.headers.set(key, value)
   }
   return response

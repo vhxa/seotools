@@ -162,6 +162,11 @@ test.describe('the report, as an editor', () => {
     const unknown = await shared.goto(`/r/${'A'.repeat(43)}`)
     expect(unknown?.status()).toBe(404)
     expect(await shared.locator('main').innerText()).toBe(revokedText)
+    // Only `/r/<token>` is public: anything else under it asks to sign in.
+    await shared.goto('/r/a/b')
+    await expect(shared).toHaveURL(/\/login/)
+    await shared.goto('/r')
+    await expect(shared).toHaveURL(/\/login/)
     const malformed = await shared.goto('/r/not-a-token')
     expect(malformed?.status()).toBe(404)
     expect(await shared.locator('main').innerText()).toBe(revokedText)

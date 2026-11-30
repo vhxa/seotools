@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { isPublicPath, isSharedReportPath } from './public-paths'
 
 /**
  * That no way in misses its check. There is no end-to-end suite, and an action or a route that forgets
@@ -106,7 +107,7 @@ describe('pages and routes outside the signed-in area', () => {
   /**
    * Reachable without a session on purpose, each authorised some other way. Anything else outside
    * `(protected)` must check the session itself. A new public page is a decision: add it here with
-   * what authorises it, and to `PUBLIC_PATHS` in `proxy.ts`.
+   * what authorises it, and to `isPublicPath` (`lib/public-paths.ts`).
    */
   const PUBLIC = new Map([
     ['login/page.tsx', 'signing in'],
@@ -137,10 +138,36 @@ describe('pages and routes outside the signed-in area', () => {
     for (const file of PUBLIC.keys()) expect(outside, file).toContain(file)
   })
 
-  it('are the paths the proxy lets through without a session', () => {
+  it('are the paths the proxy lets through without a session, and nothing more', () => {
+    for (const path of [
+      '/login',
+      '/setup',
+      '/forgot-password',
+      '/set-password',
+      '/set-password/abc',
+      '/r/AbC_-0123456789abcdefghijklmnopqrstuvwxyzABCD',
+      '/r/x',
+    ])
+      expect(isPublicPath(path), path).toBe(true)
+    for (const path of [
+      '/',
+      '/r',
+      '/r/',
+      '/r//',
+      '/r/a/b',
+      '/r/a/',
+      '/rx',
+      '/report',
+      '/domains/example.com/report',
+      '/system',
+      '/loginx',
+    ])
+      expect(isPublicPath(path), path).toBe(false)
+    expect(isSharedReportPath('/r/token')).toBe(true)
+    expect(isSharedReportPath('/r/token/more')).toBe(false)
+    // The proxy decides with these functions, not a copy of them.
     const proxy = readFileSync(join(APP, '..', 'proxy.ts'), 'utf8')
-    const paths = proxy.match(/const PUBLIC_PATHS = \/\^\\\/\(([^)]*)\)/)?.[1]?.split('|')
-    expect(paths).toEqual(['login', 'setup', 'forgot-password', 'set-password', 'r'])
+    expect(proxy).toContain('!isPublicPath(pathname) && !getSessionCookie(request)')
   })
 })
 

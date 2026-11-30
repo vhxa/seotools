@@ -57,7 +57,7 @@ const config: NextConfig = {
     return [
       { source: '/:path*', headers: [...STATIC_SECURITY_HEADERS] },
       // Last, so it wins for a shared report (`proxy.ts` sets the same).
-      { source: '/r/:path*', headers: [...SHARED_REPORT_HEADERS] },
+      { source: '/r/:token', headers: [...SHARED_REPORT_HEADERS] },
     ]
   },
   // Old addresses keep working (links in emails already sent, bookmarks): companies moved under
