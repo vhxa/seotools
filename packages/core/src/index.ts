@@ -26,3 +26,4 @@ export * from './crawl/basis'
 
 export * from './search-console'
 export * from './search-console-settings'
+export * from './search-console-data'
