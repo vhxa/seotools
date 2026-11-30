@@ -1335,32 +1335,47 @@ export function createSqliteDatabase(options: {
           .get() ?? null
       )
     },
-    async pages(id, window, limit, offset, byTraffic) {
+    async pages(id, window, limit, after) {
+      return db
+        .select()
+        .from(searchConsolePages)
+        .where(
+          and(
+            eq(searchConsolePages.snapshotId, id),
+            eq(searchConsolePages.window, window),
+            after ? gt(searchConsolePages.urlHash, after) : undefined,
+          ),
+        )
+        .orderBy(asc(searchConsolePages.urlHash))
+        .limit(limit)
+        .all()
+    },
+    async pagesByTraffic(id, window, limit, offset) {
       return db
         .select()
         .from(searchConsolePages)
         .where(and(eq(searchConsolePages.snapshotId, id), eq(searchConsolePages.window, window)))
         .orderBy(
-          ...(byTraffic
-            ? [
-                desc(searchConsolePages.clicks),
-                desc(searchConsolePages.impressions),
-                desc(searchConsolePages.urlHash),
-              ]
-            : [asc(searchConsolePages.urlHash)]),
+          desc(searchConsolePages.clicks),
+          desc(searchConsolePages.impressions),
+          desc(searchConsolePages.urlHash),
         )
         .limit(limit)
         .offset(offset)
         .all()
     },
-    async inspections(domainId, limit, offset) {
+    async inspections(domainId, limit, after) {
       const rows = db
         .select()
         .from(searchConsoleInspections)
-        .where(eq(searchConsoleInspections.domainId, domainId))
+        .where(
+          and(
+            eq(searchConsoleInspections.domainId, domainId),
+            after ? gt(searchConsoleInspections.urlHash, after) : undefined,
+          ),
+        )
         .orderBy(asc(searchConsoleInspections.urlHash))
         .limit(limit)
-        .offset(offset)
         .all()
       return rows.map(mapInspection)
     },

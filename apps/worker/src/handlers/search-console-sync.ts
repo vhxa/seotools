@@ -91,7 +91,7 @@ function snapshotOf(
 async function* inspectionCandidates(db: Database, domainId: string, snapshotId: string) {
   for (const row of await db.priorityUrls.list(domainId)) yield row.url
   for (let offset = 0; ; offset += BATCH) {
-    const rows = await db.searchConsole.pages(snapshotId, 0, BATCH, offset, true)
+    const rows = await db.searchConsole.pagesByTraffic(snapshotId, 0, BATCH, offset)
     for (const row of rows) yield row.url
     if (rows.length < BATCH) break
   }

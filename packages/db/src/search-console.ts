@@ -117,14 +117,26 @@ export interface SearchConsoleRepository {
   daily(domainId: string, start: string, end: string): Promise<SearchConsoleDaily[]>
   latestSnapshot(domainId: string): Promise<SearchConsoleSnapshot | null>
   snapshot(domainId: string, id: string): Promise<SearchConsoleSnapshot | null>
+  /** A window's rows in URL hash order after `after` (keyset paging: rows written meanwhile never shift a page). */
   pages(
     id: string,
     window: 0 | 1,
     limit: number,
-    offset: number,
-    byTraffic?: boolean,
+    after?: string | null,
   ): Promise<SearchConsolePage[]>
-  inspections(domainId: string, limit: number, offset: number): Promise<SearchConsoleInspection[]>
+  /** A window's rows by clicks, then impressions: the inspection order. Snapshots never change. */
+  pagesByTraffic(
+    id: string,
+    window: 0 | 1,
+    limit: number,
+    offset: number,
+  ): Promise<SearchConsolePage[]>
+  /** Inspections in URL hash order after `after`, like `pages`: the worker writes while pages read. */
+  inspections(
+    domainId: string,
+    limit: number,
+    after?: string | null,
+  ): Promise<SearchConsoleInspection[]>
   inspectedHashes(domainId: string, hashes: string[]): Promise<string[]>
   inspection(domainId: string, hash: string): Promise<SearchConsoleInspection | null>
   pagesAtPath(

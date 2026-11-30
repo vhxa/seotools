@@ -205,8 +205,11 @@ export async function searchConsoleChecks({
   let firstInspection: Date | null = null
   let lastInspection: Date | null = null
   if (snapshot) {
-    for (let offset = 0; ; offset += BATCH) {
-      const rows = await db.searchConsole.pages(snapshot.id, 0, BATCH, offset)
+    // Keyset paging: a published snapshot never changes, but reading it by offset would cost the
+    // whole prefix on every batch.
+    for (let after: string | null = null; ;) {
+      const rows = await db.searchConsole.pages(snapshot.id, 0, BATCH, after)
+      after = rows.at(-1)?.urlHash ?? null
       const evidence = await crawlEvidence(db, crawl, host, rows)
       const covered = await db.searchConsole.inspectedHashes(
         domainId,
@@ -240,8 +243,11 @@ export async function searchConsoleChecks({
     }
   }
 
-  for (let offset = 0; ; offset += BATCH) {
-    const rows = await db.searchConsole.inspections(domainId, BATCH, offset)
+  // Keyset paging: the worker saves inspections while this reads them. An inspection written
+  // before the cursor is left for the next read; one after it is read once. None is read twice.
+  for (let after: string | null = null; ;) {
+    const rows = await db.searchConsole.inspections(domainId, BATCH, after)
+    after = rows.at(-1)?.urlHash ?? null
     const evidence = await crawlEvidence(db, crawl, host, rows)
     for (const { url, inspectedAt, result } of rows) {
       const observed = find(evidence, url)

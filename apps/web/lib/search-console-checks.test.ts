@@ -267,3 +267,58 @@ it('returns no drawer block when its domain has no linked property', async () =>
   await db.searchConsole.configure(domainId, null, 0)
   expect(await urlSearchConsole(db, crawl, host, origin + '/orphan')).toBeNull()
 })
+
+it('reads every inspection once while the worker saves new ones between batches', async () => {
+  const snapshot = await publish()
+  const lease = { domainId, property, workerId, runKey: searchConsoleRunKey({ createdAt: time }) }
+  const inspect = (path: string) =>
+    db.searchConsole.write(lease, {
+      inspection: {
+        ...metricsPage(path),
+        inspectedAt: time,
+        result: { googleCanonical: `${origin}/chosen`, userCanonical: origin + path },
+      },
+    })
+  // More than one batch of inspections, each a canonical disagreement.
+  for (let index = 0; index < 300; index++) await inspect(`/batch-${index}`)
+  const before = await searchConsoleChecks({
+    db,
+    crawl,
+    snapshot,
+    domainId,
+    host,
+    page: 1,
+    pageSize: 10,
+  })
+  const reads: (string | null | undefined)[] = []
+  const racing: Database = {
+    ...db,
+    searchConsole: {
+      ...db.searchConsole,
+      async inspections(id, limit, after) {
+        const rows = await db.searchConsole.inspections(id, limit, after)
+        reads.push(after)
+        if (reads.length === 1) {
+          // A sync saves an inspection that sorts before the end of the batch just read.
+          const cursor = rows.at(-1)!.urlHash
+          let index = 0
+          while (crawlUrlHash(`${origin}/late-${index}`) >= cursor) index++
+          await inspect(`/late-${index}`)
+        }
+        return rows
+      },
+    },
+  }
+  const during = await searchConsoleChecks({
+    db: racing,
+    crawl,
+    snapshot,
+    domainId,
+    host,
+    page: 1,
+    pageSize: 10,
+  })
+  expect(reads.length).toBeGreaterThan(1)
+  expect(during?.inspections).toBe(before?.inspections)
+  expect(during?.checks.canonical.count).toBe(before?.checks.canonical.count)
+})

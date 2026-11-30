@@ -20,6 +20,7 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
     capacity,
     hardware,
     searchConsole,
+    searchSnapshot,
     google,
     searchJob,
   ] = await Promise.all([
@@ -31,6 +32,7 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
     db.settings.get(CAPACITY_KEY),
     db.settings.get(CAPACITY_HARDWARE_KEY),
     db.searchConsole.link(domainId),
+    db.searchConsole.latestSnapshot(domainId),
     db.settings.get(SEARCH_CONSOLE_CONFIG),
     db.jobs.get(searchConsoleSyncJobId(domainId)),
   ])
@@ -51,7 +53,15 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
     explanations,
     capacity?.value,
     hardware?.value,
-    searchConsole?.updatedAt.getTime(),
+    // What a sync changes on the pages, as each step ends: never `updatedAt`, which every saved
+    // inspection moves, so open pages would be drawn again every poll while a sync runs.
+    searchConsole && [
+      searchConsole.property,
+      searchConsole.budget,
+      searchConsole.outcome,
+      searchConsole.lastSuccess?.getTime() ?? null,
+    ],
+    searchSnapshot?.id ?? null,
     searchJob?.status,
     google ? createHash('sha256').update(google.value).digest('hex') : null,
   ])
