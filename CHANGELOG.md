@@ -20,6 +20,25 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ## [Unreleased]
 
+### Added
+
+- An **Order** control on the Issues page: by importance (the default, as before) or by pages
+  affected.
+- A **Report** page for each domain: the latest full crawl's figures (as on the dashboard), what
+  changed since the previous full crawl (only what both crawls could observe), up to 15 issue types
+  to fix first with example URLs, and the origin's Core Web Vitals. It prints, or saves as PDF, from
+  the browser, without the app around it.
+- **Shared report links**: editors can give a client a link (`/r/<token>`) that shows the report
+  without an account, in English or Spanish, for 7, 30 or 90 days, see how often it was opened and
+  revoke it. Only a hash of the token is stored; see [docs/reports.md](docs/reports.md).
+
+### Upgrade notes
+
+- Migration `0045_report_links` adds the `report_links` table. Going back to an earlier image needs
+  the backup taken before updating.
+- A shared link is reachable without signing in: if the app is behind a proxy that only lets
+  signed-in traffic through, allow `/r/` for the links to work.
+
 ## [0.10.0] - 2026-11-30
 
 ### Breaking

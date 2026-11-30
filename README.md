@@ -35,6 +35,9 @@ Raspberry Pi to a VPS.
   content…) per domain.
 - **Findings and changes**: filter findings, spot template-wide problems, inspect current site files
   and crawl differences, and see who references broken or redirected targets.
+- **Fix list and client report**: order the issues by importance or by pages affected, and print
+  the latest full crawl as a report (or save it as PDF) with what to fix first. Editors can share
+  it through a link that expires and can be revoked ([what a link shows](docs/reports.md)).
 - **Links and parameters**: inspect each link's text, element and part of the page, how the crawler
   found each URL, and where query parameters enter the site. Ignore selected parameter names or
   prefixes from the next crawl; review volatile/canonical suggestions, separately marked tracking

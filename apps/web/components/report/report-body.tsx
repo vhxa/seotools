@@ -64,6 +64,12 @@ export async function ReportBody({
   const number = (value: number | null) => (value === null ? '—' : format.number(value))
   const list = (items: string[]) => format.list(items)
   const { crawl, changes } = data
+  // "Missing" means nothing without its category: named as in lists without one around them.
+  const qualified = (issue: PageIssueId) =>
+    tCatalog('qualified', {
+      category: tCatalog(`categories.${PAGE_ISSUES[issue].category}`),
+      name: tIssues(`${issue}.name`),
+    })
 
   return (
     <div className="grid gap-8" lang={locale}>
@@ -170,7 +176,7 @@ export async function ReportBody({
                             {changes.rows.map((row) => (
                               <TableRow key={row.issue} className="break-inside-avoid">
                                 <TableCell className="whitespace-normal">
-                                  {tIssues(`${row.issue}.name`)}
+                                  {qualified(row.issue)}
                                 </TableCell>
                                 <TableCell className="text-right tabular-nums">
                                   {format.number(row.fresh)}
@@ -225,7 +231,7 @@ export async function ReportBody({
                     {data.fixFirst.map((item, index) => {
                       const definition = PAGE_ISSUES[item.issue]
                       const style = ISSUE_TYPE_STYLES[definition.type]
-                      const name = tIssues(`${item.issue}.name`)
+                      const name = qualified(item.issue)
                       return (
                         <li key={item.issue} className="break-inside-avoid">
                           <Card size="sm" className="border">
@@ -378,7 +384,7 @@ function VitalValue({
     <span>
       {format(value)}
       {state !== 'no-data' && (
-        <span className="ml-2 text-xs text-muted-foreground">{stateLabel(state)}</span>
+        <span className="block text-xs text-muted-foreground">{stateLabel(state)}</span>
       )}
     </span>
   )
