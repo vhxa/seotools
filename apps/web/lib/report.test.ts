@@ -1,0 +1,299 @@
+import { EMPTY_AUDIT_SNAPSHOT, crawlUrlHash, type BuildInfo } from '@seotools/core'
+import { ISSUE_CATALOG_VERSION, SEO_CONTENT_ISSUES } from '@seotools/core/crawl/issues'
+import { createCompany, type Crawl, type CrawlComparison, type Database } from '@seotools/db'
+import { createTestDatabase } from '@seotools/db/test'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { dashboardTiles } from './dashboard'
+import { REPORT_EXAMPLES, loadReport, reportChanges } from './report'
+
+const build: BuildInfo = { version: '1.0.0', channel: 'development', commit: null }
+
+interface Page {
+  path: string
+  issues?: string[]
+  accepted?: string[]
+  indexability?: 'indexable' | 'not-indexable'
+}
+
+/** A full crawl of the domain, finished and analysed with these findings. */
+async function analysedCrawl(db: Database, domainId: string, pages: Page[]) {
+  const crawl = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
+  if (!crawl) throw new Error('crawl did not start')
+  const url = (page: Page) => `https://report.test${page.path}`
+  await db.crawls.addUrls(
+    crawl.id,
+    pages.map((page, index) => ({
+      seq: index + 1,
+      url: url(page),
+      urlHash: crawlUrlHash(url(page)),
+      scope: 'internal' as const,
+      source: index === 0 ? ('seed' as const) : ('link' as const),
+      depth: index === 0 ? 0 : 1,
+    })),
+  )
+  for (const page of pages) {
+    await db.crawls.recordResult({
+      crawlId: crawl.id,
+      urlHash: crawlUrlHash(url(page)),
+      result: {
+        kind: 'page',
+        statusCode: 200,
+        contentType: 'text/html',
+        redirectTo: null,
+        title: 'Title',
+        metaRobots: null,
+        xRobotsTag: null,
+        canonical: null,
+        responseTimeMs: 1,
+        bytes: 1,
+        error: null,
+        data: null,
+      },
+    })
+  }
+  await db.crawls.finish(crawl.id, { status: 'completed' })
+  const indexable = pages.filter((page) => page.indexability !== 'not-indexable').length
+  await db.crawls.saveAnalysis({
+    crawlId: crawl.id,
+    issues: pages.flatMap((page) =>
+      (page.issues ?? []).map((issue) => ({ urlHash: crawlUrlHash(url(page)), issue })),
+    ),
+    accepted: pages.flatMap((page) =>
+      (page.accepted ?? []).map((issue) => ({
+        urlHash: crawlUrlHash(url(page)),
+        issue,
+        acceptedBy: crawlUrlHash(url(page)),
+        acceptance: { kind: 'expectation' as const, rule: null },
+      })),
+    ),
+    pages: { issue: 2, warning: 1, opportunity: 0 },
+    withType: { issue: 3, warning: 1, opportunity: 1 },
+    catalog: ISSUE_CATALOG_VERSION,
+    audit: {
+      snapshot: EMPTY_AUDIT_SNAPSHOT,
+      pages: {
+        audited: pages.length,
+        excluded: 0,
+        indexable,
+        notIndexable: pages.length - indexable,
+        unknownIndexability: 0,
+      },
+      urls: pages.map((page) => ({
+        urlHash: crawlUrlHash(url(page)),
+        participation: 'audited' as const,
+        participationRule: null,
+        intent: 'indexable' as const,
+        intentRule: null,
+        conditions: {},
+        indexability: page.indexability ?? 'indexable',
+        blockers: page.indexability === 'not-indexable' ? (['noindex'] as const) : [],
+      })),
+    },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  return crawl.id
+}
+
+let db: Database
+let domainId: string
+beforeEach(async () => {
+  db = await createTestDatabase()
+  const created = await createCompany(db, { name: 'Report Client', domain: 'report.test' })
+  if (!created.ok) throw new Error('setup failed')
+  domainId = created.domain.id
+})
+afterEach(async () => db.close())
+
+const domain = () => ({ id: domainId, host: 'report.test' })
+// An SEO content issue: secondary (never pending) on a page that is not indexable.
+const SEO_ISSUE = 'title-too-long'
+
+describe('loadReport', () => {
+  it('says there is no crawl, with no figures', async () => {
+    const report = await loadReport(db, domain(), { build })
+    expect(report).toMatchObject({ state: 'noCrawl', crawl: null, fixFirst: null, changes: null })
+    expect(report.tiles.every((tile) => tile.value === null)).toBe(true)
+  })
+
+  it('shows exactly the dashboard’s figures for the same crawl', async () => {
+    await analysedCrawl(db, domainId, [
+      { path: '/', issues: ['noindex'], indexability: 'not-indexable' },
+      { path: '/a', issues: [SEO_ISSUE] },
+    ])
+    const latest = (await db.crawls.latestWithResults(domainId, 'full'))!
+    const report = await loadReport(db, domain(), { build })
+    expect(report.tiles).toEqual(dashboardTiles(latest))
+    expect(report.tiles.map((tile) => [tile.key, tile.value])).toEqual([
+      ['crawled', latest.pagesCount],
+      ['indexable', 1],
+      ['issues', 3],
+      ['warnings', 1],
+      ['opportunities', 1],
+    ])
+    expect(report.crawl).toMatchObject({ rendered: false, incomplete: false })
+  })
+
+  it('lists what to fix first by importance, with the Issues page’s counts and pending examples', async () => {
+    expect(SEO_CONTENT_ISSUES.has(SEO_ISSUE)).toBe(true)
+    const pages: Page[] = [
+      // Secondary here: not indexable, so never an example of something to fix.
+      { path: '/', issues: [SEO_ISSUE, 'noindex'], indexability: 'not-indexable' },
+      ...Array.from({ length: 7 }, (_, index) => ({
+        path: `/p${index}`,
+        issues: [SEO_ISSUE],
+        accepted: index < 2 ? ['nofollow'] : [],
+      })),
+    ]
+    const crawlId = await analysedCrawl(db, domainId, pages)
+    const report = await loadReport(db, domain(), { build })
+    expect(report.state).toBe('current')
+    const counts = await db.crawls.issueCounts(crawlId)
+    expect(report.fixFirst?.map((item) => [item.issue, item.pages])).toEqual([
+      ['noindex', counts.find((row) => row.issue === 'noindex')!.pages],
+      [SEO_ISSUE, counts.find((row) => row.issue === SEO_ISSUE)!.pages],
+    ])
+    expect(report.fixFirst?.[1]?.pages).toBe(7)
+    const examples = report.fixFirst?.[1]?.examples ?? []
+    expect(examples).toHaveLength(REPORT_EXAMPLES)
+    expect(examples).not.toContain('https://report.test/')
+    expect(report.fixFirst?.[0]?.examples).toEqual(['https://report.test/'])
+    // Accepted findings are only counted, once.
+    expect(report.accepted).toBe(2)
+    expect(report.fixFirst?.some((item) => item.issue === 'nofollow')).toBe(false)
+  })
+
+  it('compares with the previous full crawl the way the Issues page does', async () => {
+    await analysedCrawl(db, domainId, [{ path: '/', issues: [] }])
+    await analysedCrawl(db, domainId, [{ path: '/', issues: [SEO_ISSUE] }])
+    const report = await loadReport(db, domain(), { build })
+    expect(report.changes).toMatchObject({
+      kind: 'compared',
+      rows: [{ issue: SEO_ISSUE, fresh: 1, back: 0, resolved: 0 }],
+      unknown: { issues: 0 },
+    })
+  })
+
+  it('shows no list of findings while the analysis is behind the rules', async () => {
+    await analysedCrawl(db, domainId, [{ path: '/', issues: ['noindex'] }])
+    await db.audit.setThresholds({ domainId, thresholds: { titleMax: 80 } })
+    const report = await loadReport(db, domain(), { build })
+    expect(report.state).toBe('stale')
+    expect(report.fixFirst).toBeNull()
+    // The figures stay: they are the crawl's, as on the dashboard.
+    expect(report.tiles.find((tile) => tile.key === 'issues')?.value).toBe(3)
+  })
+})
+
+/** A crawl as `reportChanges` reads it. */
+function crawl(id: string, overrides: Partial<Crawl> = {}): Crawl {
+  return {
+    id,
+    finishedAt: new Date('2026-11-01T00:00:00Z'),
+    createdAt: new Date('2026-11-01T00:00:00Z'),
+    discoverySettings: null,
+    rendering: null,
+    ignoredParameters: null,
+    issueCatalog: ISSUE_CATALOG_VERSION,
+    auditSnapshot: null,
+    auditVersion: null,
+    pagesByWorstIssue: null,
+    ...overrides,
+  } as Crawl
+}
+
+function comparison(overrides: Partial<CrawlComparison>): CrawlComparison {
+  return {
+    base: crawl('base'),
+    state: 'compared',
+    urls: {
+      added: 0,
+      missing: 0,
+      configuration: 0,
+      status: 0,
+      title: 0,
+      canonical: 0,
+      gained: 0,
+      lost: 0,
+      robots: 0,
+    },
+    findings: {
+      fresh: 0,
+      back: 0,
+      resolved: 0,
+      unverified: 0,
+      accepted: 0,
+      excluded: 0,
+      audited: 0,
+    },
+    important: [],
+    byIssue: new Map(),
+    notes: [],
+    cut: false,
+    explained: true,
+    ...overrides,
+  }
+}
+
+const tally = (fresh: number, resolved: number, unverified = 0, reasons: string[] = []) =>
+  ({ fresh, back: 0, resolved, unverified, reasons }) as never
+
+describe('reportChanges', () => {
+  it('has nothing to say without a previous crawl', () => {
+    expect(reportChanges(crawl('t'), comparison({ base: null }), [])).toEqual({ kind: 'none' })
+  })
+
+  it('shows no difference between crawls that did not measure the same thing', () => {
+    const html = { mode: 'html' as const, waitMs: 0, omittedHosts: [] }
+    const rendered = { ...html, mode: 'rendered' as const }
+    const result = reportChanges(
+      crawl('t', { rendering: rendered as Crawl['rendering'] }),
+      comparison({
+        base: crawl('base', { rendering: html as Crawl['rendering'] }),
+        byIssue: new Map([['noindex', tally(5, 3)]]),
+      }),
+      [{ issue: 'noindex', pages: 5 }],
+    )
+    expect(result).toMatchObject({ kind: 'notComparable' })
+    expect(result).not.toHaveProperty('rows')
+    expect(JSON.stringify(result)).not.toContain('"fresh"')
+  })
+
+  it('says findings cannot be compared, with the reasons, when the pair cannot', () => {
+    expect(
+      reportChanges(crawl('t'), comparison({ findings: null, notes: ['unanalysed'] }), []),
+    ).toMatchObject({ kind: 'findingsUnknown', reasons: ['unanalysed'] })
+  })
+
+  it('counts only issues whose changes are known; unverified ones are never new or resolved', () => {
+    const result = reportChanges(
+      crawl('t'),
+      comparison({
+        byIssue: new Map([
+          ['title-too-long', tally(2, 1)],
+          ['noindex', tally(4, 0, 1, ['audit'])],
+          ['h1-missing', tally(0, 0)],
+        ]),
+      }),
+      [
+        { issue: 'title-too-long', pages: 3 },
+        { issue: 'noindex', pages: 4 },
+        { issue: 'retired-check', pages: 1 },
+      ],
+    )
+    expect(result).toEqual({
+      kind: 'compared',
+      baseAt: new Date('2026-11-01T00:00:00Z'),
+      rows: [{ issue: 'title-too-long', fresh: 2, back: 0, resolved: 1 }],
+      unknown: { issues: 1, cut: false, reasons: ['audit'] },
+    })
+  })
+
+  it('counts nothing of a comparison cut at its limit', () => {
+    const result = reportChanges(
+      crawl('t'),
+      comparison({ cut: true, byIssue: new Map([['noindex', tally(3, 0)]]) }),
+      [{ issue: 'noindex', pages: 3 }],
+    )
+    expect(result).toMatchObject({ kind: 'compared', rows: [], unknown: { issues: 1, cut: true } })
+  })
+})
