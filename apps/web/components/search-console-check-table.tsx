@@ -96,43 +96,48 @@ export async function SearchConsoleCheckTable({
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <Table className="table-fixed">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-[45%]">{t('url')}</TableHead>
-              <TableHead className="whitespace-normal">{t(`evidence.${check}`)}</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length ? (
-              rows.map((row) => {
-                const address = displayUrl(row.url, host)
-                return (
-                  <TableRow key={row.url}>
-                    <TableCell className="align-top break-all whitespace-normal" title={row.url}>
-                      {'hash' in row && row.hash ? (
-                        <Link href={`/domains/${host}/urls?url=${row.hash}`} className="underline">
-                          {address}
-                        </Link>
-                      ) : (
-                        address
-                      )}
-                    </TableCell>
-                    <TableCell className="align-top break-words whitespace-normal">
-                      {infoOf(row)}
-                    </TableCell>
-                  </TableRow>
-                )
-              })
-            ) : (
+        <div className="overflow-hidden rounded-lg border">
+          <Table className="table-fixed">
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={2} className="whitespace-normal text-muted-foreground">
-                  {t(count ? 'emptyPage' : 'noObservedMatches')}
-                </TableCell>
+                <TableHead className="w-[45%]">{t('url')}</TableHead>
+                <TableHead className="whitespace-normal">{t(`evidence.${check}`)}</TableHead>
               </TableRow>
-            )}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {rows.length ? (
+                rows.map((row) => {
+                  const address = displayUrl(row.url, host)
+                  return (
+                    <TableRow key={row.url}>
+                      <TableCell className="align-top break-all whitespace-normal" title={row.url}>
+                        {'hash' in row && row.hash ? (
+                          <Link
+                            href={`/domains/${host}/urls?url=${row.hash}`}
+                            className="underline"
+                          >
+                            {address}
+                          </Link>
+                        ) : (
+                          address
+                        )}
+                      </TableCell>
+                      <TableCell className="align-top break-words whitespace-normal">
+                        {infoOf(row)}
+                      </TableCell>
+                    </TableRow>
+                  )
+                })
+              ) : (
+                <TableRow>
+                  <TableCell colSpan={2} className="whitespace-normal text-muted-foreground">
+                    {t(count ? 'emptyPage' : 'noObservedMatches')}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
         {(page > 1 || count > pageSize) && (
           <Pagination
             page={page}

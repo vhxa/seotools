@@ -160,7 +160,7 @@ test('the structure page adds the crawl up by directory and opens each one throu
   const tree = page.getByRole('region', { name: /^Directories/ })
   // The root holds every page, the one that is gone is an error, and /products/ has two pages.
   const root = tree.getByRole('row').filter({ hasText: /^\// }).first()
-  await expect(root.getByRole('link', { name: '5', exact: true })).toBeVisible()
+  await expect(root.getByRole('link', { name: '6', exact: true })).toBeVisible()
   const products = tree.getByRole('row').filter({ hasText: 'products/' })
   await expect(products.getByRole('link', { name: 'products/' })).toBeVisible()
 

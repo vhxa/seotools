@@ -29,7 +29,7 @@ test('shows final Search Console data, crawl checks and the URL drawer', async (
   await expect(page.getByText('No property linked', { exact: true })).toBeVisible()
 })
 
-test('an editor can see linked settings and load properties while the admin callback stays private', async ({
+test('an editor can configure Search Console but cannot call the admin callback', async ({
   browser,
 }) => {
   const editor = {

@@ -46,7 +46,7 @@ export async function SearchConsoleCard({ result }: { result?: string }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <p className="text-sm" role="status">
+        <p className="text-sm">
           {status.state === 'connected'
             ? t('connectedAs', { email: status.email ?? '' })
             : status.state === 'reconnect'
