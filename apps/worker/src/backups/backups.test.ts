@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import {
   chmodSync,
   copyFileSync,
@@ -45,7 +46,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createBackupHandler } from '../handlers/backup-create'
 import { createRunner } from '../runner'
 import { JobInterruptedError, PermanentJobError, type HandlerContext } from '../types'
-import { copyDatabase, type CopyDatabase } from './copy'
+import { copyCommand, copyDatabase, type CopyDatabase } from './copy'
 import { createBackup, pruneBackups } from './create'
 import { runBackupSchedule } from './schedule'
 
@@ -383,6 +384,79 @@ describe('createBackup', () => {
     })
     expect(files()).toEqual([])
   })
+})
+
+describe('the copy of a worker that was killed outright', () => {
+  /**
+   * A stand-in for the worker: it starts the copy as `copyDatabase` does and then SIGKILLs itself,
+   * which gives it no chance to stop anything.
+   */
+  const KILLED_WORKER = `
+    const { spawn } = require('node:child_process')
+    const { statSync, writeSync } = require('node:fs')
+    const [command, destination, when] = process.argv.slice(1)
+    const { args, stdio } = JSON.parse(command)
+    const child = spawn(process.execPath, args, { stdio })
+    writeSync(1, String(child.pid))
+    const started = Date.now()
+    while (when === 'while-copying' && statSync(destination).size === 0) {
+      if (Date.now() - started > 20000) process.exit(1)
+    }
+    process.kill(process.pid, 'SIGKILL')
+  `
+  const isRunning = (pid: number) => {
+    try {
+      process.kill(pid, 0)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  it.each(['at-once', 'while-copying'])(
+    'ends by itself and removes its unfinished file (the worker dies %s)',
+    async (when) => {
+      sql(location.databaseFile, (database) => {
+        database.exec('create table filler (data blob)')
+        const insert = database.prepare('insert into filler values (randomblob(4000))')
+        database.transaction(() => {
+          for (let i = 0; i < 12_000; i++) insert.run()
+        })()
+      })
+      const destination = join(root, 'orphan.db')
+      writeFileSync(destination, '')
+
+      const worker = spawnSync(
+        process.execPath,
+        [
+          '-e',
+          KILLED_WORKER,
+          JSON.stringify(copyCommand(location.databaseFile, destination)),
+          destination,
+          when,
+        ],
+        // The copy has pipes of its own: only the stand-in's output is waited for.
+        { encoding: 'utf8', timeout: 30_000 },
+      )
+      expect(worker.signal).toBe('SIGKILL')
+      const copy = Number(worker.stdout)
+      expect(copy).toBeGreaterThan(0)
+
+      const until = Date.now() + 20_000
+      while (isRunning(copy) && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      expect(isRunning(copy)).toBe(false)
+      // Left to run to the end, it would have left the whole copy there.
+      for (const suffix of ['', '-journal', '-wal', '-shm']) {
+        expect(existsSync(`${destination}${suffix}`), suffix).toBe(false)
+      }
+      sql(location.databaseFile, (database) => {
+        expect(database.prepare('select count(*) from filler').pluck().get()).toBe(12_000)
+      })
+    },
+    60_000,
+  )
 })
 
 describe('restoring a backup', () => {
