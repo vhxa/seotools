@@ -15,13 +15,7 @@ import {
 } from '@seotools/core'
 import type { CrawlUrl, CrawlUrlResult } from '@seotools/db'
 import { conditionStatesOf } from './conditions'
-import {
-  CHECKS,
-  applyFindingDismissals,
-  applyAuditPolicyKeeping,
-  dependentUnknowns,
-  type Finding,
-} from './issue-checks'
+import { CHECKS, applyAuditPolicyKeeping, dependentUnknowns, type Finding } from './issue-checks'
 import { SiteContextError } from './site-context'
 import { auditUrl, type AuditedUrl, type RobotsFile, type Site } from './site-audit'
 
@@ -251,7 +245,7 @@ export function evaluateRecheck(input: RecheckedUrl, context: RecheckContext): V
   }
   if (context.renderedBase) url.documentObservation = 'unobserved'
   const policy = applyAuditPolicyKeeping(url, found)
-  const { found: kept, accepted } = applyFindingDismissals(url, site, policy.kept, policy.accepted)
+  const { kept, accepted } = policy
   return {
     audit: {
       participation: url.participation,

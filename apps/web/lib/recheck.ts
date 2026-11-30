@@ -78,6 +78,8 @@ export function viewRecheck(input: {
   crawledAt: Date | null
   /** The issues the crawl found at this URL. */
   crawlIssues: readonly string[]
+  /** Legacy acceptances cannot establish that a finding was absent in the full crawl. */
+  legacyAccepted?: readonly string[]
   /** The version of the audit configuration in force now. */
   configVersion: number
 }): RecheckView | null {
@@ -99,7 +101,7 @@ export function viewRecheck(input: {
           recheck: verified.outcome.findings.map((finding) => finding.issue),
           unchecked: verified.outcome.unchecked,
           accepted: (verified.outcome.accepted ?? []).map((finding) => finding.issue),
-          unobserved: crawl.auditSnapshot?.unobserved ?? [],
+          unobserved: [...(crawl.auditSnapshot?.unobserved ?? []), ...(input.legacyAccepted ?? [])],
         })
       : null,
     notComparable: comparable ? null : analysed ? 'rules-changed' : 'not-analysed',

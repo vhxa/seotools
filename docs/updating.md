@@ -108,6 +108,12 @@ updating. A bind mount used only to read a backup at `/backup` is separate from 
 
 ## What an update does
 
+When updating from 0.9 to 0.10, the migration removes saved finding decisions and their notes.
+The worker analyses retained crawls again from stored observations. Previously dismissed findings
+count again where the audit still detects them. To exclude a URL or a group of URLs, use a rule
+or a URL exception in **Settings → Audit**. Returning to 0.9 requires restoring the backup made
+before the update.
+
 - **The container is replaced.** Everything inside it is lost except what is stored outside: the
   `/data` volume (SQLite, the default) or your PostgreSQL server. seotools keeps nothing
   else.
