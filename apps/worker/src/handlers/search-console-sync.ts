@@ -52,11 +52,14 @@ export async function queueDueSearchConsole(
 ) {
   if (paused || (await settings.status()).state !== 'connected') return
   const before = new Date(now.getTime() - 20 * HOUR)
+  // A sync that failed on the connection is due again an hour after it ran, once reconnected.
+  const connectionBefore = new Date(now.getTime() - HOUR)
   let after: string | undefined
   for (;;) {
-    const domains = await db.searchConsole.due(before, BATCH, after)
+    const domains = await db.searchConsole.due(before, BATCH, after, connectionBefore)
     for (const id of domains) {
-      await db.searchConsole.queue(id, 20 * HOUR, now).catch((error: unknown) => {
+      // `due` applied the age; this only refuses a sync that started since (like Sync now's hour).
+      await db.searchConsole.queue(id, HOUR, now).catch((error: unknown) => {
         if (!(error instanceof DomainArchivedError)) throw error
       })
     }

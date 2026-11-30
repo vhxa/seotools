@@ -94,6 +94,30 @@ export function describeSearchConsole(getDb: () => Database) {
     expect((await db.jobs.get(jobId))?.status).toBe('pending')
   })
 
+  it('makes a sync that failed on the Google connection due again sooner than a day', async () => {
+    const db = getDb()
+    const result = await createCompany(db, { name: 'Retry', domain: 'retry.example.com' })
+    if (!result.ok) throw new Error('test domain')
+    const { id } = result.domain
+    const { now, lease, workerId } = await searchConsoleFixture(
+      db,
+      id,
+      'https://retry.example.com/',
+    )
+    await db.jobs.claim({ workerId, now, limit: 1, types: ['search-console.sync'] })
+    await db.searchConsole.write(lease, { link: { lastAttempt: now, outcome: 'success' } })
+    const later = now.getTime() + 2 * 3600_000
+    const dayBefore = new Date(later - 20 * 3600_000)
+    const hourBefore = new Date(later - 3600_000)
+    expect(await db.searchConsole.due(dayBefore, 500, undefined, hourBefore)).not.toContain(id)
+    await db.searchConsole.write(lease, { link: { outcome: 'reconnect' } })
+    expect(await db.searchConsole.due(dayBefore, 500)).not.toContain(id)
+    expect(await db.searchConsole.due(dayBefore, 500, undefined, hourBefore)).toContain(id)
+    expect(
+      await db.searchConsole.due(dayBefore, 500, undefined, new Date(now.getTime() - 1)),
+    ).not.toContain(id)
+  })
+
   describe('Search Console OAuth settings', () => {
     it('only exchanges the stored revision once', async () => {
       const { settings } = getDb()

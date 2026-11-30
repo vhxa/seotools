@@ -9,6 +9,12 @@ import {
 
 const DUE_BATCH = 100
 
+/**
+ * How often due schedules, favicon, crawl file and Search Console checks are looked for. Nothing is
+ * to the second: each loop's `due` query decides, so a missed or failed tick costs 30 seconds.
+ */
+export const SCHEDULER_INTERVAL_MS = 30_000
+
 /** `null` when the domain was archived after the schedule was picked: nothing ran, nothing to record. */
 async function fire(db: Database, schedule: CrawlSchedule): Promise<CrawlScheduleOutcome | null> {
   if (schedule.type === 'priority') {

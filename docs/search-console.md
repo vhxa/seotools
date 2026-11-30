@@ -27,7 +27,8 @@ and [Search Console property types](https://support.google.com/webmasters/answer
 
 ## Data and quotas
 
-- The worker syncs linked domains daily. Editors can also queue a sync once an hour. When
+- The worker syncs linked domains daily. Editors can also queue a sync once an hour. A sync that
+  failed because the Google connection broke runs again within an hour of reconnecting. When
   `SEOTOOLS_PAUSE_AUTOMATION=true`, the worker makes no Search Console requests. Archived domains
   retain their readings and do not sync.
 - Daily totals use the whole Google property. The 28-day page data and previous window use the

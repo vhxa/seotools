@@ -1,6 +1,7 @@
 import { inspectionSchema, searchConsoleSyncJobId } from '@seotools/core'
 import {
   readSearchConsoleProgress,
+  SEARCH_CONSOLE_CONNECTION_OUTCOMES,
   searchConsoleJob,
   type SearchConsoleLease,
   type SearchConsoleRepository,
@@ -1107,7 +1108,7 @@ export function createSqliteDatabase(options: {
         { behavior: 'immediate' },
       )
     },
-    async due(before, limit, after) {
+    async due(before, limit, after, connectionBefore) {
       const due = db
         .select({ domainId: searchConsoleLinks.domainId })
         .from(searchConsoleLinks)
@@ -1116,7 +1117,16 @@ export function createSqliteDatabase(options: {
           and(
             isNull(domains.archivedAt),
             after ? gt(searchConsoleLinks.domainId, after) : undefined,
-            or(isNull(searchConsoleLinks.lastAttempt), lt(searchConsoleLinks.lastAttempt, before)),
+            or(
+              isNull(searchConsoleLinks.lastAttempt),
+              lt(searchConsoleLinks.lastAttempt, before),
+              connectionBefore
+                ? and(
+                    inArray(searchConsoleLinks.outcome, [...SEARCH_CONSOLE_CONNECTION_OUTCOMES]),
+                    lt(searchConsoleLinks.lastAttempt, connectionBefore),
+                  )
+                : undefined,
+            ),
           ),
         )
         .orderBy(asc(searchConsoleLinks.domainId))

@@ -7,6 +7,11 @@ import {
 } from '@seotools/core'
 
 export type SearchConsoleOutcome = SearchConsoleFailure | 'success' | 'no-data' | 'inspection-quota'
+/** Outcomes that say nothing about the property: the installation's Google connection failed. */
+export const SEARCH_CONSOLE_CONNECTION_OUTCOMES = [
+  'reconnect',
+  'not-connected',
+] as const satisfies readonly SearchConsoleOutcome[]
 export interface SearchConsoleProgress {
   step: 'latest' | 'daily' | 'current' | 'previous' | 'inspection'
   snapshotId: string
@@ -105,7 +110,12 @@ export interface SearchConsoleRepository {
     budget: number,
     now?: Date,
   ): Promise<'saved' | 'missing'>
-  due(before: Date, limit: number, after?: string): Promise<string[]>
+  /**
+   * Linked, non-archived domains whose last attempt is older than `before`, or, when given, whose
+   * last attempt failed on the Google connection (`SEARCH_CONSOLE_CONNECTION_OUTCOMES`) and is
+   * older than `connectionBefore`: once an administrator reconnects they need not wait a day.
+   */
+  due(before: Date, limit: number, after?: string, connectionBefore?: Date): Promise<string[]>
   queue(
     domainId: string,
     minimumAgeMs: number,

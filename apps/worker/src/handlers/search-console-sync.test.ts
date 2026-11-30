@@ -9,10 +9,11 @@ import {
 } from '@seotools/core'
 import { createCompany } from '@seotools/db'
 import { createTestDatabase, type Database } from '@seotools/db/test'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { runCrawl } from '../crawl/engine'
 import { fakeSite } from '../crawl/fake-site'
 import { page, SITE, sitemapOf, UNPACED } from '../crawl/test-site'
+import { SCHEDULER_INTERVAL_MS } from '../scheduler'
 import { JobInterruptedError } from '../types'
 import { createSearchConsoleSyncHandler, queueDueSearchConsole } from './search-console-sync'
 
@@ -66,14 +67,24 @@ type AnalyticsRequest = {
 type Hook = (stage: string) => Response | undefined
 
 function fixture(
-  options: { hook?: Hook; pages?: string[]; budget?: number; empty?: boolean } = {},
+  options: {
+    hook?: Hook
+    pages?: string[]
+    budget?: number
+    empty?: boolean
+    /** Answers token refreshes instead of a new access token when it returns a response. */
+    refresh?: () => Response | undefined
+  } = {},
 ) {
   const calls: string[] = []
   const inspected: string[] = []
   const times: number[] = []
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input))
-    if (url.hostname === 'oauth2.googleapis.com') return tokenResponse()
+    if (url.hostname === 'oauth2.googleapis.com') {
+      const refreshing = String(init?.body).includes('grant_type=refresh_token')
+      return (refreshing && options.refresh?.()) || tokenResponse()
+    }
     let stage: string
     let response: () => Response
     if (url.pathname === '/webmasters/v3/sites') {
@@ -298,4 +309,73 @@ it('neither schedules nor requests Google when paused or the domain is archived'
   await queueDueSearchConsole({ db, settings: f.settings, paused: false }, now())
   await f.handler()(job, ctx())
   expect(f.fetcher).not.toHaveBeenCalled()
+})
+
+const HOUR = 3600_000
+
+/** Runs the domain's queued sync to its end, as the Search Console lane would. */
+async function runQueued(f: ReturnType<typeof fixture>) {
+  const job = await claim()
+  await f.handler()(job, ctx())
+  await db.jobs.complete({ id: job.id, workerId: job.lockedBy! })
+}
+
+/** Ticks as the worker does, every `SCHEDULER_INTERVAL_MS`, until a sync is queued. */
+async function tickUntilQueued(f: ReturnType<typeof fixture>, limitMs: number) {
+  for (const start = clock; clock - start <= limitMs; clock += SCHEDULER_INTERVAL_MS) {
+    await queueDueSearchConsole({ db, settings: f.settings, paused: false }, now())
+    if ((await db.jobs.get(searchConsoleSyncJobId(domainId)))?.status === 'pending') return clock
+  }
+  return null
+}
+
+it('queues the next sync within one tick of it being due after a Sync now', async () => {
+  const f = fixture()
+  await f.connect()
+  const daily = clock
+  await runQueued(f)
+  clock = daily + 5 * HOUR
+  expect(await db.searchConsole.queue(domainId, HOUR, now())).toBe('queued')
+  const manual = clock
+  await runQueued(f)
+  // A loop that ran once a day found the sync 19 hours old at daily + 24 h and waited a day more.
+  clock = daily + 24 * HOUR
+  const queued = await tickUntilQueued(f, 2 * HOUR)
+  expect(queued).not.toBeNull()
+  expect(queued! - manual).toBeGreaterThan(20 * HOUR)
+  expect(queued! - manual).toBeLessThanOrEqual(20 * HOUR + SCHEDULER_INTERVAL_MS)
+})
+
+it('syncs again within an hour of a connection failure once an administrator reconnects', async () => {
+  // Access tokens expire by the system clock: follow the test's clock so the cached one runs out.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  onTestFinished(() => void vi.useRealTimers())
+  vi.setSystemTime(clock)
+  let rejected = false
+  const f = fixture({
+    refresh: () =>
+      rejected ? Response.json({ error: 'invalid_grant' }, { status: 400 }) : undefined,
+  })
+  await f.connect()
+  await runQueued(f)
+  clock += 21 * HOUR
+  vi.setSystemTime(clock)
+  rejected = true
+  expect(await tickUntilQueued(f, 0)).toBe(clock)
+  const failed = clock
+  await runQueued(f)
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('reconnect')
+  expect((await f.settings.status()).state).toBe('reconnect')
+  // Nothing is queued while the connection is broken.
+  clock = failed + 10 * 60_000
+  expect(await tickUntilQueued(f, 5 * 60_000)).toBeNull()
+  rejected = false
+  clock = failed + 20 * 60_000
+  await f.connect()
+  const queued = await tickUntilQueued(f, 2 * HOUR)
+  expect(queued).not.toBeNull()
+  expect(queued! - failed).toBeGreaterThan(HOUR)
+  expect(queued! - failed).toBeLessThanOrEqual(HOUR + SCHEDULER_INTERVAL_MS)
+  await runQueued(f)
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('success')
 })

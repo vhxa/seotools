@@ -43,11 +43,9 @@ import { createMailSendHandler } from './handlers/mail-send'
 import { createUrlVerifyHandler } from './handlers/url-verify'
 import { startRenderRuntime } from './render/runtime'
 import { createRunner } from './runner'
-import { runDueSchedules } from './scheduler'
+import { runDueSchedules, SCHEDULER_INTERVAL_MS } from './scheduler'
 import { createUpdateChecker } from './updates/update-checker'
 
-/** How often due schedules, favicon and crawl file checks are looked for. Nothing is to the second. */
-const SCHEDULER_INTERVAL_MS = 30_000
 /** How often the record of sent email is trimmed. */
 const PRUNE_INTERVAL_MS = 60 * 60_000
 /** Finished jobs are only a trace; completed ones go after 30 days, failed ones (to diagnose) after 90. */
@@ -201,7 +199,9 @@ async function main() {
     searchConsoleRunner.start()
     void tickSearchConsole()
   }
-  const searchConsoleTimer = paused ? undefined : setInterval(tickSearchConsole, 24 * 60 * 60_000)
+  const searchConsoleTimer = paused
+    ? undefined
+    : setInterval(tickSearchConsole, SCHEDULER_INTERVAL_MS)
   const capacityTimer = setInterval(() => {
     void refreshCapacity()
       .then(() => {
