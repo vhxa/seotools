@@ -5,7 +5,7 @@ import { googleCallbackUri, searchConsoleSettings } from '@/lib/search-console'
 import { requireAdmin } from '@/lib/session'
 
 export async function GET(request: Request) {
-  const session = await requireAdmin()
+  const session = await requireAdmin('no-access')
   const result = await (
     await searchConsoleSettings()
   ).callback(

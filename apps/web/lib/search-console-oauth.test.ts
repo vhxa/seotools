@@ -22,8 +22,8 @@ beforeEach(() => {
 it.each(['anonymous', 'member'])(
   'never exchanges a code when the %s request fails authorization',
   async (role) => {
-    requireAdmin.mockRejectedValue(new Error(role === 'member' ? '404' : '/login'))
-    await expect(GET(request)).rejects.toThrow(role === 'member' ? '404' : '/login')
+    requireAdmin.mockRejectedValue(new Error(role === 'member' ? '/no-access' : '/login'))
+    await expect(GET(request)).rejects.toThrow(role === 'member' ? '/no-access' : '/login')
     expect(callback).not.toHaveBeenCalled()
   },
 )
@@ -32,6 +32,7 @@ it('binds exchange to the administrator’s session, then redirects without the 
   requireAdmin.mockResolvedValue({ session: { id: 'session' }, user: { id: 'admin' } })
   callback.mockResolvedValue('connected')
   const response = await GET(request)
+  expect(requireAdmin).toHaveBeenCalledWith('no-access')
   expect(callback).toHaveBeenCalledWith(
     new URLSearchParams('state=test&code=fixture'),
     'https://tools.example.test/api/integrations/google/callback',

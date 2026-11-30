@@ -83,7 +83,7 @@ describe('server actions', () => {
 describe('pages and routes', () => {
   it('requires an administrator in the Google OAuth callback', () => {
     const path = join(APP, 'api', 'integrations', 'google', 'callback', 'route.ts')
-    expect(readFileSync(path, 'utf8')).toContain('requireAdmin()')
+    expect(readFileSync(path, 'utf8')).toContain("requireAdmin('no-access')")
   })
 
   const all = filesUnder(PROTECTED).filter((path) => /(page\.tsx|route\.ts)$/.test(path))
