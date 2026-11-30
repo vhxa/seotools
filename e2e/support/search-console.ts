@@ -7,7 +7,7 @@ import {
   searchConsoleBaseHash,
   settingsKeyFrom,
 } from '@seotools/core'
-import { searchConsoleRunKey, type Database } from '@seotools/db'
+import { searchConsoleRunKey, type Database, type SearchConsoleWrite } from '@seotools/db'
 import { AUTH_SECRET, BASE_URL, HOST } from './env'
 
 const ID = 'fixture-client'
@@ -71,11 +71,15 @@ export async function seedSearchConsoleData(db: Database, domainId: string) {
   const day = '2026-03-19'
   const property = `sc-domain:${HOST}`
   const workerId = 'search-console-seed'
-  const lease = { domainId, property, workerId, runKey: searchConsoleRunKey({ createdAt: now }) }
   const [job] = await db.searchConsole
     .configure(domainId, property, 200, now)
     .then(() => db.jobs.claim({ workerId, now, limit: 1, types: ['search-console.sync'] }))
   if (!job) throw new Error('fixture Search Console job is missing')
+  const lease = { domainId, property, workerId, runKey: searchConsoleRunKey(job) }
+  const store = async (change: SearchConsoleWrite) => {
+    if (!(await db.searchConsole.write(lease, change)))
+      throw new Error('could not write Search Console fixture')
+  }
   const snapshot = {
     id: 'e2e-search-console',
     domainId,
@@ -117,7 +121,7 @@ export async function seedSearchConsoleData(db: Database, domainId: string) {
     page('/search-only', 0, 60),
     page('/products', 24, 234),
   ]
-  await db.searchConsole.write(lease, {
+  await store({
     daily: days,
     snapshot,
     page: {
@@ -128,7 +132,7 @@ export async function seedSearchConsoleData(db: Database, domainId: string) {
       truncated: false,
     },
   })
-  await db.searchConsole.write(lease, {
+  await store({
     page: {
       id: snapshot.id,
       window: 1,
@@ -148,7 +152,7 @@ export async function seedSearchConsoleData(db: Database, domainId: string) {
     },
     publish: snapshot.id,
   })
-  await db.searchConsole.write(lease, {
+  await store({
     inspection: {
       ...page('/products', 24, 234),
       inspectedAt: now,

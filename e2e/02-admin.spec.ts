@@ -135,8 +135,8 @@ test('the home shows every domain by company, with its last crawl and figures', 
   const acme = page.getByRole('region', { name: /^Acme/ })
   await expect(acme.getByRole('link', { name: 'Open example.com' })).toBeVisible()
   await expect(acme.getByText(/Last full crawl/)).toBeVisible()
-  await expect(acme.getByText('Pages', { exact: true })).toBeVisible()
-  await expect(acme.getByText('5', { exact: true })).toBeVisible()
+  const pages = acme.getByText('Pages', { exact: true }).locator('..')
+  await expect(pages.getByRole('definition')).toHaveText('6')
   // A domain that was never crawled is listed too, with nothing made up.
   const elsewhere = page.getByRole('region', { name: /^Elsewhere/ })
   await expect(elsewhere.getByRole('link', { name: 'Open other.example' })).toBeVisible()
