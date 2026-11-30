@@ -22,7 +22,7 @@ packages/core/       # Shared logic: env, logger, job types, settings encryption
 packages/db/         # Drizzle schemas, migrations and repositories for SQLite and PostgreSQL
 deploy/dokploy/      # Compose file for Dokploy (docs/deploy-dokploy.md); its browser must match docker-compose.yml
 docker/              # Container entrypoint and healthcheck
-docs/                # Guides: updating an installation (docs/updating.md), making a release (docs/releases.md)
+docs/                # Guides: updating (docs/updating.md), backups (docs/backups.md), releases (docs/releases.md)
 scripts/             # Release tooling (`node scripts/release.mjs`; its logic is in packages/core/src/release)
 .github/workflows/   # CI and Docker image workflows
 e2e/                 # Playwright smoke suite

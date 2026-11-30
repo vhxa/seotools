@@ -98,7 +98,10 @@ updating. A bind mount used only to read a backup at `/backup` is separate from 
    [`CHANGELOG.md`](../CHANGELOG.md). Look for **Breaking** and **Upgrade notes**. Say no to an
    update you have not read.
 2. **Take a backup** and check you can read it ([Backups and restore](#backups-and-restore)). It
-   is the only way back once the new version has migrated your database.
+   is the only way back once the new version has migrated your database. With SQLite, from 0.11 on,
+   **Administration → Backups → Back up now** makes it: **download it**, because later scheduled
+   backups are of the migrated database and soon take its place. Updating from 0.10 or earlier, use
+   the command below.
 3. **Keep your secrets**: `BETTER_AUTH_SECRET` and, if you set it, `SETTINGS_ENCRYPTION_KEY` must be
    the same after the update.
 4. Note what runs now (`curl http://localhost:3000/api/health`).
@@ -107,6 +110,13 @@ updating. A bind mount used only to read a backup at `/backup` is separate from 
    resumes from its stored queue.
 
 ## What an update does
+
+When updating from 0.10 to 0.11 on SQLite, the worker starts making a backup of the database every
+day, in `/data/backups`, keeping 3: the first as soon as it starts. Check that the volume has room
+(about 4 times the size of the database besides the database itself), or turn them off in
+**Administration → Backups**. They are copies of the migrated database: going back to 0.10 requires
+the backup you made before updating. See [backups.md](backups.md). With PostgreSQL nothing is
+scheduled.
 
 When updating from 0.9 to 0.10, the migration removes saved finding decisions and their notes.
 The worker analyses retained crawls again from stored observations. Previously dismissed findings
@@ -331,6 +341,11 @@ does not open registration. The link is printed to your terminal and not to the 
 treat it as a password. Setting the password signs that account out everywhere.
 
 ## Backups and restore
+
+From 0.11, a SQLite installation backs its database up by itself and lists the copies in
+**Administration → Backups**; [backups.md](backups.md) explains them, how to copy them elsewhere
+and how to restore one. The commands below are for versions before 0.11, for a backup taken from the
+command line, and for PostgreSQL.
 
 Back up **the database and your secrets** (`BETTER_AUTH_SECRET`, `SETTINGS_ENCRYPTION_KEY`, and the
 `.env` or the environment of the Dokploy application). Keep a protected copy outside the container and outside the database backup.

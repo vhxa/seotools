@@ -4,6 +4,7 @@ For whoever runs an installation.
 
 - [What seotools does by itself](#what-seotools-does-by-itself)
 - [Keep a copy somewhere else](#keep-a-copy-somewhere-else)
+- [Before an update](#before-an-update)
 - [Restore a backup (SQLite)](#restore-a-backup-sqlite)
 - [PostgreSQL](#postgresql)
 
@@ -89,6 +90,13 @@ Platform tools that back up the whole `/data` volume (such as Dokploy's Volume B
 `/data/backups`, so their size grows accordingly. The copies in `backups` are consistent; a copy of
 the live `seotools.db` taken while the app runs may not be.
 
+## Before an update
+
+Choose **Back up now**, wait for it to show as **Verified** and **download it**. It is the way back
+to the version you run now. Backups made after updating are copies of the updated database, which
+older images refuse, and with 3 kept they replace the older ones within days. (Versions before 0.11
+have no Backups page: see [updating.md](updating.md#backups-and-restore).)
+
 ## Restore a backup (SQLite)
 
 Restoring is done outside the app, with it stopped. Everything written after the backup was made
@@ -169,7 +177,13 @@ Check that you can sign in and that the domains and crawls you expect are there.
 they were when the backup was made. **Administration → Backups** lists the backups that the
 restored database knew about: some of their files may be gone ("File missing"). Files it does not
 know about, **including the one you restored**, are not listed, and seotools never deletes them;
-copy or remove them yourself. Once you are sure, delete `/data/before-restore` (a second restore
+copy or remove them yourself.
+
+The schedule counts from the last scheduled backup the restored database records, even if its file is
+not on this server. If that is less than a day (or a week) old, no scheduled backup is made until
+then: choose **Back up now** if you want one at once.
+
+Once you are sure, delete `/data/before-restore` (a second restore
 needs that name to be free):
 
 ```bash

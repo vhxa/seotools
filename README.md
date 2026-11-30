@@ -65,6 +65,9 @@ Raspberry Pi to a VPS.
 - **Teams and personal preferences**: administrators and per-company or per-domain editors and
   viewers; each person can edit their name and choose English, Spanish or the browser's language
   on their account. The choice also applies to their alert and access emails.
+- **Backups** (SQLite): a verified copy of the database every day by default, downloadable from
+  Administration → Backups, with a warning when they stop working ([guide](docs/backups.md)). With
+  PostgreSQL, back the database up where it runs.
 - **Self-hosted** with SQLite or PostgreSQL and `linux/amd64` and `linux/arm64` images on GHCR.
 
 A look at the demo site: dashboard, findings, URL inventory and share preview.
@@ -135,7 +138,7 @@ annotated list.
 | `RENDER_BROWSER_MEMORY`          | Browser memory ceiling in Docker Compose (default `3g`).                                                            |
 | `RENDER_BROWSER_SHM`             | Browser shared memory in Docker Compose (default `1g`).                                                             |
 | `CRAWLER_ALLOW_PRIVATE_NETWORKS` | `false`                                                                                                             | Let the crawler reach private addresses, to audit sites on your network. |
-| `SEOTOOLS_PAUSE_AUTOMATION`      | `false`                                                                                                             | Staging copies: no scheduled crawls, refreshes, update checks or email.  |
+| `SEOTOOLS_PAUSE_AUTOMATION`      | `false`                                                                                                             | Staging copies: no scheduled crawls, backups, refreshes, checks, email.  |
 | `SEOTOOLS_MODE`                  | `all`                                                                                                               | Docker only: `all`, `web`, `worker` or `migrate` (see below).            |
 
 ### Accounts
@@ -243,9 +246,10 @@ services:
 ### Backups
 
 A backup is the database plus your secrets (`BETTER_AUTH_SECRET`, `SETTINGS_ENCRYPTION_KEY`). With
-SQLite, copy the **whole** `/data` directory with the container stopped, not only `seotools.db`: recent
-writes live in `seotools.db-wal`. With PostgreSQL, use `pg_dump`. The
-commands, and how to restore, are in [docs/updating.md](docs/updating.md#backups-and-restore).
+SQLite, seotools backs the database up itself, into `/data/backups`: copies on the same disk, so
+copy them elsewhere too, and keep the secrets apart from them. Do not copy a live `seotools.db` by
+hand: recent writes are in `seotools.db-wal`. With PostgreSQL, use `pg_dump` or your platform's
+database backups. How it works and how to restore: [docs/backups.md](docs/backups.md).
 
 ### Health check
 
