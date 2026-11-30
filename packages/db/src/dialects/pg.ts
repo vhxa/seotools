@@ -9,7 +9,7 @@ import {
   type RenderState,
 } from '@seotools/core/crawl/render-state'
 import { detectIncidents, INCIDENT_STAGES } from '@seotools/core/incidents'
-import { incidentAlertJobId, vitalsAlertJobId } from '../mapping'
+import { incidentAlertJobId, toReportLink, vitalsAlertJobId } from '../mapping'
 import type { SiteIncident, NewCrawlFile } from '../types'
 import { referenceGroup } from '@seotools/core/crawl/links'
 import {
@@ -56,6 +56,7 @@ import {
   notInArray,
   or,
   sql,
+  type SQL,
 } from 'drizzle-orm'
 import { alias, type PgColumn, type PgTable } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -1139,6 +1140,20 @@ export function createPgDatabase(options: {
     )
     for (const batch of chunk(ids)) await tx.delete(jobs).where(inArray(jobs.id, batch))
   }
+
+  /** Report links with the name of who made each, newest first. */
+  const reportLinkRows = async (where: SQL | undefined) =>
+    (
+      await db
+      .select({
+        ...getTableColumns(schema.reportLinks),
+        creatorName: schema.user.name,
+      })
+      .from(schema.reportLinks)
+      .leftJoin(schema.user, eq(schema.user.id, schema.reportLinks.createdBy))
+      .where(where)
+        .orderBy(desc(schema.reportLinks.createdAt), desc(schema.reportLinks.id))
+    ).map(toReportLink)
 
   return {
     dialect: 'pg',
@@ -5333,6 +5348,61 @@ export function createPgDatabase(options: {
           .update(crawlSchedules)
           .set({ lastOutcome: outcome })
           .where(eq(crawlSchedules.id, id))
+      },
+    },
+
+    reportLinks: {
+      async create(input) {
+        await db.insert(schema.reportLinks).values({
+            id: input.id,
+            domainId: input.domainId,
+            tokenHash: input.tokenHash,
+            locale: input.locale,
+            createdBy: input.createdBy,
+            createdAt: input.now ?? new Date(),
+            expiresAt: input.expiresAt,
+          })
+        const [link] = await reportLinkRows(eq(schema.reportLinks.id, input.id))
+        return link!
+      },
+      async list(domainId) {
+        return reportLinkRows(eq(schema.reportLinks.domainId, domainId))
+      },
+      async revoke({ domainId, id, now }) {
+        const rows = await db
+          .update(schema.reportLinks)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(schema.reportLinks.id, id),
+              eq(schema.reportLinks.domainId, domainId),
+              isNull(schema.reportLinks.revokedAt),
+            ),
+          )
+          .returning({ id: schema.reportLinks.id })
+        return rows.length > 0
+      },
+      async open({ tokenHash, now }) {
+        const [opened] = await db
+          .update(schema.reportLinks)
+          .set({ views: sql`${schema.reportLinks.views} + 1`, lastViewedAt: now })
+          .where(
+            and(
+              eq(schema.reportLinks.tokenHash, tokenHash),
+              isNull(schema.reportLinks.revokedAt),
+              gt(schema.reportLinks.expiresAt, now),
+              inArray(
+                schema.reportLinks.domainId,
+                db
+                  .select({ id: schema.domains.id })
+                  .from(schema.domains)
+                  .where(isNull(schema.domains.archivedAt)),
+              ),
+            ),
+          )
+          .returning({ id: schema.reportLinks.id })
+        if (!opened) return null
+        return (await reportLinkRows(eq(schema.reportLinks.id, opened.id)))[0] ?? null
       },
     },
 

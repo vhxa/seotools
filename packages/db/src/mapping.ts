@@ -77,6 +77,7 @@ import {
   type CrawlUrlSource,
   type VerificationOutcome,
 } from '@seotools/core'
+import { REPORT_LINK_LOCALES, type ReportLink, type ReportLinkLocale } from './types'
 import type {
   ComparisonHeader,
   ComparisonHeaderState,
@@ -2221,3 +2222,32 @@ export const toOneSidedUrl = (row: {
       ? { urlHash: row.viaHash, url: row.viaUrl, rendered: row.viaRendered === 1 }
       : null,
 })
+
+/** A `report_links` row joined with the name of who made it, as the repositories return it. */
+export function toReportLink(row: {
+  id: string
+  domainId: string
+  locale: string
+  createdBy: string | null
+  creatorName: string | null
+  createdAt: Date
+  expiresAt: Date
+  revokedAt: Date | null
+  lastViewedAt: Date | null
+  views: number
+}): ReportLink {
+  return {
+    id: row.id,
+    domainId: row.domainId,
+    locale: (REPORT_LINK_LOCALES as readonly string[]).includes(row.locale)
+      ? (row.locale as ReportLinkLocale)
+      : 'en',
+    createdBy:
+      row.createdBy === null ? null : { id: row.createdBy, name: row.creatorName ?? row.createdBy },
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    revokedAt: row.revokedAt,
+    lastViewedAt: row.lastViewedAt,
+    views: Number(row.views),
+  }
+}
