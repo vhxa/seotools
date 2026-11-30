@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BACKUP_SCHEDULE_KEY } from '@seotools/core'
@@ -83,6 +92,25 @@ describe('downloading a backup', () => {
       'x-content-type-options': 'nosniff',
     })
     expect(await response.text()).toBe(CONTENT)
+  })
+
+  // Large enough that most of it is still unread when the file changes.
+  const LARGE = 4 * 1024 * 1024
+  it.each([
+    ['cut short', (path: string) => truncateSync(path, LARGE / 2)],
+    ['grown', (path: string) => appendFileSync(path, 'more')],
+  ])('breaks off the download of a file %s while it is sent', async (_, change) => {
+    writeFileSync(join(directory, NAME), Buffer.alloc(LARGE, 1))
+    const response = await download((await record({ size: LARGE })).id)
+    expect(response.status).toBe(200)
+    change(join(directory, NAME))
+    await expect(response.arrayBuffer()).rejects.toThrow('changed while it was being sent')
+  })
+
+  it('sends a large file whole', async () => {
+    writeFileSync(join(directory, NAME), Buffer.alloc(LARGE, 1))
+    const response = await download((await record({ size: LARGE })).id)
+    expect((await response.arrayBuffer()).byteLength).toBe(LARGE)
   })
 
   it('is for administrators only', async () => {

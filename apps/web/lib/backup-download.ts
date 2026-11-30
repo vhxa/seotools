@@ -11,6 +11,28 @@ const isCode = (error: unknown, ...codes: string[]) =>
   codes.includes(String(error.code))
 
 /**
+ * The same bytes, as long as there are exactly `size` of them. A file cut short or grown while it
+ * is sent errors the stream, which breaks the connection: the download fails instead of ending as
+ * if it were whole.
+ */
+function exactly(bytes: ReadableStream<Uint8Array>, size: number) {
+  let sent = 0
+  const wrong = () => new Error('The backup file changed while it was being sent')
+  return bytes.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        sent += chunk.byteLength
+        if (sent > size) controller.error(wrong())
+        else controller.enqueue(chunk)
+      },
+      flush(controller) {
+        if (sent !== size) controller.error(wrong())
+      },
+    }),
+  )
+}
+
+/**
  * The response that sends the file of a backup, or `null` when there is nothing to send: an unknown
  * id, a failed attempt, or a file that is gone or is no longer the copy that was verified.
  *
@@ -42,11 +64,12 @@ export async function backupDownload(
     await file.close()
     return null
   }
-  const body = Readable.toWeb(file.createReadStream()) as ReadableStream<Uint8Array>
-  return new Response(body, {
+  const bytes = Readable.toWeb(file.createReadStream()) as ReadableStream<Uint8Array>
+  return new Response(exactly(bytes, stats.size), {
     headers: {
-      // Not a type Next compresses, so the length stays the file's.
       'Content-Type': 'application/octet-stream',
+      // Next removes it from what a route answers and sends the body in chunks, which is why
+      // `exactly` guards the size.
       'Content-Length': String(stats.size),
       'Content-Disposition': contentDisposition(backup.fileName),
       'Cache-Control': 'no-store',

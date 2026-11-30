@@ -95,12 +95,16 @@ export default async function BackupsPage() {
           <Stat
             label={t('stats.kept')}
             value={format.number(kept.length)}
-            hint={t('stats.keptSize', {
-              size: formatBytes(
-                format,
-                kept.reduce((sum, backup) => sum + (backup.size ?? 0), 0),
-              ),
-            })}
+            hint={
+              kept.length === 0
+                ? null
+                : t('stats.keptSize', {
+                    size: formatBytes(
+                      format,
+                      kept.reduce((sum, backup) => sum + (backup.size ?? 0), 0),
+                    ),
+                  })
+            }
           />
           <Stat
             label={t('stats.free')}
@@ -125,11 +129,7 @@ export default async function BackupsPage() {
         </h2>
         <Card>
           <CardContent>
-            <BackupScheduleForm
-              key={`${schedule.frequency}-${schedule.keep}`}
-              schedule={schedule}
-              databaseBytes={bytes}
-            />
+            <BackupScheduleForm schedule={schedule} databaseBytes={bytes} />
           </CardContent>
         </Card>
       </section>

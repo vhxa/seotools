@@ -1,0 +1,199 @@
+# Backups
+
+For whoever runs an installation.
+
+- [What seotools does by itself](#what-seotools-does-by-itself)
+- [Keep a copy somewhere else](#keep-a-copy-somewhere-else)
+- [Restore a backup (SQLite)](#restore-a-backup-sqlite)
+- [PostgreSQL](#postgresql)
+
+A backup of the database is not the whole installation. Keep **your secrets** too
+(`BETTER_AUTH_SECRET`, `SETTINGS_ENCRYPTION_KEY` if you set it, and the `.env` or the environment
+of your platform), somewhere protected and apart from the database copies. Saved secrets (SMTP
+password, API keys, request credentials) can only be read with the same
+`SETTINGS_ENCRYPTION_KEY`, or the same `BETTER_AUTH_SECRET` when that one is unset. A backup
+cannot give you back a lost key.
+
+## What seotools does by itself
+
+With **SQLite** (the default), the worker makes verified copies of the database. An administrator
+manages them in **Administration → Backups**:
+
+- **Schedule**: every day (the default), every week, or off. A scheduled backup is due when the
+  last successful scheduled one is a day or a week old; there is no time of day to choose.
+- **Backups to keep**: 1 to 30 successful ones, 3 by default, scheduled and manual together.
+  Older ones are deleted only after a newer backup has succeeded, so lowering the number deletes
+  nothing until the next one.
+- **Back up now**, a table of the backups with **Download** and **Delete**, and the reason of each
+  failed one.
+
+The copies are in `backups`, next to the database file: **`/data/backups`** in the image. They are
+named `seotools-<date>-<time>.db`, in UTC.
+
+**How each one is made.** SQLite's online backup copies the whole database, including what is
+still in its write-ahead log, while the app keeps reading and writing: the copy is the database as
+it was at one moment. It is then checked (`PRAGMA quick_check`, which finds damaged pages and rows
+that break their constraints, but does not compare every index with its table) and its migration
+history is read. Only then does it get its name. A copy that fails any step is deleted and recorded
+as failed with the reason. The one difference with the database is that the job that was making the
+copy is not in it. Each file is a complete database on its own, with no `-wal` or `-shm` beside it.
+
+**Disk space.** Before starting, seotools requires free space of 1.2 times the database (with its
+write-ahead log) plus 100 MB, and records "not enough free disk space" otherwise. Keeping 3 backups
+takes about **3 times the size of the database**, and room for one more while a new one is being
+made. **Administration → Backups** shows the database size, the free space and an estimate for the
+number you choose. While the copy is being made the write-ahead log of the database grows with
+whatever is written meanwhile.
+
+**Security.** A backup holds every password hash, session and encrypted secret. The directory is
+`0700` and each file `0600`, readable only by the user the app runs as. Only administrators can
+download one. seotools never sends a backup anywhere.
+
+**What it deletes.** Only files it made and still has a record of, under the recorded name and
+size. Any other file in the directory stays, including backups whose record was lost, as after a
+restore. (It also removes its own unfinished `*.db.partial` files left by a stopped worker.)
+A backup whose file is gone or has changed is shown as such, does not count towards the number
+kept, and cannot be downloaded.
+
+**When it does not work.** **Administration → Status** warns, while scheduled backups are on, when
+the last scheduled one failed or none has succeeded in two days (two weeks if weekly). A failed
+scheduled backup is tried again after six hours. `/api/health` does not report backups.
+
+`SEOTOOLS_PAUSE_AUTOMATION=true` (staging copies) stops scheduled backups; **Back up now** still
+works.
+
+**Split deployments.** The web app serves the files and the worker writes them, so with SQLite both
+containers must mount the same `/data` volume, on the same machine, as they already must to share
+the database.
+
+## Keep a copy somewhere else
+
+The automatic backups are **on the same disk as the database**. They protect you from a bad update,
+a mistake or a damaged database; they do not survive losing the disk, the volume or the server.
+Copy them elsewhere regularly: download one from **Administration → Backups**, or copy them from
+the server.
+
+With Docker Compose:
+
+```bash
+docker compose cp seotools:/data/backups ./seotools-backups
+```
+
+With plain Docker or Dokploy, on the server that holds the volume:
+
+```bash
+docker cp <container>:/data/backups ./seotools-backups
+```
+
+Platform tools that back up the whole `/data` volume (such as Dokploy's Volume Backups) now include
+`/data/backups`, so their size grows accordingly. The copies in `backups` are consistent; a copy of
+the live `seotools.db` taken while the app runs may not be.
+
+## Restore a backup (SQLite)
+
+Restoring is done outside the app, with it stopped. Everything written after the backup was made
+is lost.
+
+Before you start:
+
+- Use an image of **the same version as the one that made the backup, or a newer one**. The table
+  of backups shows the version. An older image refuses to start on migrations it does not know.
+- Set **the same `SETTINGS_ENCRYPTION_KEY`** (or `BETTER_AUTH_SECRET` when that is unset) as when
+  the backup was made.
+
+The commands below move the current database aside instead of deleting it. **Its `-wal` and `-shm`
+files must leave with it**: left beside a restored database, SQLite would apply the old log to it.
+They run as the user of the app, so the restored file has the right owner.
+
+### A backup that is on the volume
+
+With Docker Compose. Replace the file name with the one you want:
+
+```bash
+docker compose stop seotools
+docker compose run --rm --no-deps --entrypoint sh seotools -c '
+  set -e
+  cd /data
+  backup=backups/seotools-20260101-031500.db
+  test -f "$backup"
+  mkdir before-restore
+  mv seotools.db* before-restore/
+  cp "$backup" seotools.db
+'
+docker compose up -d seotools
+docker compose logs -f seotools   # look for: started in "all" mode
+```
+
+### A file you downloaded
+
+The file is read by your shell and written by the app's user, whoever owns it on your machine. This
+also restores onto a new server with an empty volume.
+
+```bash
+docker compose stop seotools   # nothing to stop on a new server
+docker compose run --rm --no-deps -T --entrypoint sh seotools -c '
+  set -e
+  cd /data
+  cat > restoring.db
+  if [ -e seotools.db ]; then mkdir before-restore && mv seotools.db* before-restore/; fi
+  mv restoring.db seotools.db
+' < seotools-20260101-031500.db
+docker compose up -d seotools
+```
+
+Do not use `docker cp` to put the database back: the file would belong to another user and the app
+could not write it.
+
+### Plain Docker and Dokploy
+
+Stop the application (in Dokploy, **Stop**), so that nothing uses the volume, and run the same
+commands in a one-off container with the same image and the volume of the installation
+(`docker volume ls` shows its name):
+
+```bash
+docker run --rm -i --entrypoint sh -v <volume>:/data <image> -c '
+  set -e
+  cd /data
+  cat > restoring.db
+  if [ -e seotools.db ]; then mkdir before-restore && mv seotools.db* before-restore/; fi
+  mv restoring.db seotools.db
+' < seotools-20260101-031500.db
+```
+
+Then start the application again. With a custom `DATABASE_URL`, use the directory and the file name
+of your database instead of `/data/seotools.db`.
+
+### After restoring
+
+Check that you can sign in and that the domains and crawls you expect are there. Sessions are as
+they were when the backup was made. **Administration → Backups** lists the backups that the
+restored database knew about: some of their files may be gone ("File missing"). Files it does not
+know about, **including the one you restored**, are not listed, and seotools never deletes them;
+copy or remove them yourself. Once you are sure, delete `/data/before-restore` (a second restore
+needs that name to be free):
+
+```bash
+docker compose exec seotools rm -r /data/before-restore
+```
+
+## PostgreSQL
+
+With PostgreSQL the database lives outside the app, so seotools makes no backups and schedules
+none: **Administration → Backups** only explains this. Use `pg_dump`, or your platform's database
+backups (Dokploy can back up the databases it runs on a schedule).
+
+```bash
+pg_dump -Fc --no-owner --file="seotools-$(date -u +%Y%m%d).dump" "$DATABASE_URL"
+```
+
+Use client tools of the server's major version or newer, check that the command exits successfully
+before trusting the file, and keep it somewhere protected: it holds password hashes and encrypted
+secrets. To restore, stop seotools, create a **new, empty database** and load the dump into it:
+
+```bash
+pg_restore --no-owner --exit-on-error --dbname="$NEW_DATABASE_URL" seotools-20260101.dump
+```
+
+Point `DATABASE_URL` (`DATABASE_URL_DOCKER` in Compose) at it, keep the same keys, and start an
+image of the same version or a newer one. Commands for a database that runs in a container are in
+[updating.md](updating.md#postgresql).
