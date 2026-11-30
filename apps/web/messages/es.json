@@ -4492,7 +4492,7 @@
   "RenderingSummary": {
     "htmlCoverage": {
       "title": "Cobertura del HTML",
-      "pages": "{count, plural, one {Ver # página truncada} other {Ver # páginas truncadas}}",
+      "pages": "{count, plural, one {# página truncada} other {# páginas truncadas}}",
       "unknown": "Parte del HTML superó el límite de tamaño. Este rastreo no puede determinar qué páginas son huérfanas ni confirmar los hallazgos sobre la profundidad de clics o los enlaces entrantes."
     },
     "title": "Renderizado de JavaScript",

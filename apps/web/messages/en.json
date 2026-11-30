@@ -4492,7 +4492,7 @@
   "RenderingSummary": {
     "htmlCoverage": {
       "title": "HTML coverage",
-      "pages": "{count, plural, one {View # truncated page} other {View # truncated pages}}",
+      "pages": "{count, plural, one {# truncated page} other {# truncated pages}}",
       "unknown": "Some HTML exceeded the size limit. Findings about orphan pages, click depth and incoming links are unknown for this crawl."
     },
     "title": "JavaScript rendering",
