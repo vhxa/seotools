@@ -44,7 +44,6 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useFormatter, useTranslations } from 'next-intl'
 import {
-  useEffect,
   useMemo,
   useOptimistic,
   useState,
