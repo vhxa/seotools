@@ -22,16 +22,7 @@ import type { ExtractedLink } from './extract'
 import { simhash } from './fingerprint'
 
 /** What may be in a `<head>`. Anything else makes a browser end the head right there. */
-const HEAD_ELEMENTS = new Set([
-  'title',
-  'meta',
-  'link',
-  'base',
-  'style',
-  'script',
-  'noscript',
-  'template',
-])
+const HEAD_ELEMENTS = new Set(['title', 'meta', 'link', 'base', 'style', 'script', 'noscript'])
 /** What `<noscript>` may hold in a head. */
 const HEAD_NOSCRIPT_ELEMENTS = new Set(['link', 'meta', 'style'])
 
@@ -80,14 +71,13 @@ const TEXT_BLOCKS = new Set([
 ])
 // Visible navigation and footers count in paired answers, even though duplicate-content
 // analysis excludes text shared across a site's pages.
-const NOT_SERVED_TEXT = new Set(['head', 'title', 'script', 'style', 'noscript', 'template', 'svg'])
+const NOT_SERVED_TEXT = new Set(['head', 'title', 'script', 'style', 'noscript', 'svg'])
 const NOT_CONTENT = new Set([
   'head',
   'title',
   'script',
   'style',
   'noscript',
-  'template',
   'textarea',
   'select',
   'svg',
@@ -315,7 +305,6 @@ export class PageFactsCollector {
   private svgDepth = 0
   private mathDepth = 0
   private noscriptDepth = 0
-  private templateDepth = 0
   private previousHeading = 1
   private heading: { text: string; level: number } | null = null
   private headingDepth = 0
@@ -357,9 +346,9 @@ export class PageFactsCollector {
     return this.headState !== 'after'
   }
 
-  /** Inside a template or foreign content (SVG, MathML): markup that is not the page's own. */
+  /** Inside foreign content (SVG, MathML): markup that is not the page's own. */
   private get inert() {
-    return this.templateDepth > 0 || this.svgDepth > 0 || this.mathDepth > 0
+    return this.svgDepth > 0 || this.mathDepth > 0
   }
 
   open(name: string, attributes: Record<string, string>) {
@@ -383,7 +372,7 @@ export class PageFactsCollector {
         if (this.svgDepth === 0) this.count('titles', 'titlesOutsideHead')
         break
       case 'html':
-        // The document root is the first `<html>` that is not inert markup: one inside a template or
+        // The document root is the first `<html>` that is not inert markup: one inside
         // foreign content is not the document, and must not decide its language.
         if (!this.sawHtml && !this.inert) {
           this.sawHtml = true
@@ -453,7 +442,6 @@ export class PageFactsCollector {
     if (name === 'svg' && this.svgDepth > 0) this.svgDepth--
     if (name === 'math' && this.mathDepth > 0) this.mathDepth--
     if (name === 'noscript' && this.noscriptDepth > 0) this.noscriptDepth--
-    if (name === 'template' && this.templateDepth > 0) this.templateDepth--
     if (name === 'head' && this.headState === 'in') this.headState = 'after'
 
     if (name === 'script' && this.jsonLd !== null) {
@@ -572,8 +560,6 @@ export class PageFactsCollector {
 
   private trackHead(name: string) {
     if (name !== 'html' && this.firstElement === null) this.firstElement = name
-    const inTemplate = this.templateDepth > 0
-    if (name === 'template') this.templateDepth++
     if (name === 'head') {
       this.facts.heads++
       if (this.headState === 'before') this.headState = 'in'
@@ -584,7 +570,7 @@ export class PageFactsCollector {
       this.headState = 'after'
       return
     }
-    if (name === 'html' || this.headState === 'after' || inTemplate) return
+    if (name === 'html' || this.headState === 'after') return
     if (this.noscriptDepth > 0) {
       // A browser that runs scripts reads this as text: it does not end the head, but search
       // engines that do not run them will see the element all the same.
@@ -606,7 +592,7 @@ export class PageFactsCollector {
     if ((name === 'robots' || name.endsWith('bot')) && !this.inHead) {
       this.facts.robotsOutsideHead++
     }
-    // What a template or foreign content holds is not what the page says of itself or when shared.
+    // What foreign content holds is not what the page says of itself or when shared.
     if (this.inert) return
     this.onDocumentMeta(name, attributes)
     this.onSocialMeta(attributes)

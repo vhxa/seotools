@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   isInternalUrl,
   normalizeCrawlUrl,
@@ -7,7 +8,7 @@ import {
 } from '@seotools/core'
 import { CAPTURE_DELAY_TOLERANCE_MS } from '@seotools/core/crawl/render-state'
 import type { Browser, BrowserContext, HTTPRequest } from 'puppeteer-core'
-import { FetchError, textCharset } from '../crawl/fetcher'
+import { documentContentType, FetchError } from '../crawl/fetcher'
 import { bestEffort } from './cleanup'
 import { seedPageRandom } from './determinism'
 import {
@@ -97,10 +98,10 @@ export async function renderPage(
   let supplied = false
   const documentHeaders = renderResponseHeaders(input.document.headers)
   const contentType = documentHeaders['content-type'] ?? 'text/html'
-  if (!/charset\s*=/i.test(contentType)) {
-    documentHeaders['content-type'] =
-      `${contentType}; charset=${textCharset(input.document.body ?? Buffer.alloc(0), contentType)}`
-  }
+  documentHeaders['content-type'] = documentContentType(
+    input.document.body ?? Buffer.alloc(0),
+    contentType,
+  )
   const identity = (value: string) => {
     const normalized = normalizeCrawlUrl(value)
     return (
@@ -592,6 +593,7 @@ export async function renderPage(
     // Evaluate inside the browser; cap UTF-8 bytes there before sending the DOM over CDP.
     try {
       let heap: Promise<number | undefined> | undefined
+      const shadowMarker = randomUUID()
       const serialize = async () => {
         const { executionContextId } = await world
         const capture = cdp.send('Runtime.evaluate', {
@@ -599,7 +601,7 @@ export async function renderPage(
           returnByValue: true,
           timeout: RENDER_LIMITS.waitMs,
           awaitPromise: true,
-          expression: serializeDocument(cutoffMs),
+          expression: serializeDocument(cutoffMs, shadowMarker),
         })
         heap = cdp
           .send('Performance.getMetrics')
@@ -672,6 +674,7 @@ export async function renderPage(
       }
       if (dom.overflow || syntaxErrorOverflow) recordFailure(input.url, 'SCRIPT_FAILURE_LIMIT')
       result.html = dom.html
+      result.shadowMarker = shadowMarker
       result.truncated ||= dom.truncated
       if (heap) {
         const bytes = await untilAborted(Promise.race([heap, ceilingReached]), input.signal)

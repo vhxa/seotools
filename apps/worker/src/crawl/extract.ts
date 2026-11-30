@@ -11,6 +11,7 @@ import {
   type SitemapSummary,
 } from '@seotools/core'
 import { Parser } from 'htmlparser2'
+import { parseActiveHtml } from './document-parser'
 import { PageFactsCollector } from './page-facts'
 
 export interface ExtractedLink {
@@ -185,6 +186,7 @@ export function extractHtml(
   pageUrl: string,
   keepLink?: (url: string, kind: CrawlLinkKind) => boolean,
   documentUrl = pageUrl,
+  shadowMarker?: string,
 ): ExtractedHtml {
   const collector = new PageFactsCollector(pageUrl, (raw) => normalizeCrawlUrl(raw, base), keepLink)
   const result: ExtractedHtml = {
@@ -341,7 +343,8 @@ export function extractHtml(
     }
   }
 
-  const parser = new Parser(
+  parseActiveHtml(
+    html,
     {
       onopentag(rawName, attributes) {
         const name = rawName.toLowerCase()
@@ -448,10 +451,8 @@ export function extractHtml(
         }
       },
     },
-    { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true },
+    shadowMarker,
   )
-  parser.write(html)
-  parser.end()
 
   if (robots.length > 0) result.metaRobots = robots.join(', ')
   collector.finish({ title: result.title, h1: result.h1[0] ?? null, links: observedLinks })

@@ -295,10 +295,18 @@ export function decodeSitemapBody(body: Buffer): string {
   return body.toString('utf8')
 }
 
-/** Selects the supported header charset, then the first meta charset in 2 KiB, else UTF-8. */
+const CHARSET_PARAMETER = /;\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]*))/i
+
+/** A Unicode BOM takes precedence over the header and the first meta charset in 2 KiB. */
 export function textCharset(body: Buffer, contentType: string | undefined): string {
+  if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) return 'utf-8'
+  if (body[0] === 0xff && body[1] === 0xfe) return 'utf-16le'
+  if (body[0] === 0xfe && body[1] === 0xff) return 'utf-16be'
+  const header = CHARSET_PARAMETER.exec(contentType ?? '')
   const declared =
-    /charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType ?? '')?.[1] ??
+    header?.[1] ??
+    header?.[2] ??
+    header?.[3] ??
     /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i.exec(body.subarray(0, 2048).toString('latin1'))?.[1]
   try {
     return new TextDecoder(declared ?? 'utf-8').encoding
@@ -310,4 +318,12 @@ export function textCharset(body: Buffer, contentType: string | undefined): stri
 /** Decodes text with the same charset supplied to the rendering browser. */
 export function decodeText(body: Buffer, contentType: string | undefined): string {
   return new TextDecoder(textCharset(body, contentType)).decode(body)
+}
+
+/** The renderer receives the original bytes with the charset selected for served extraction. */
+export function documentContentType(body: Buffer, contentType: string): string {
+  const charset = `; charset=${textCharset(body, contentType)}`
+  return CHARSET_PARAMETER.test(contentType)
+    ? contentType.replace(CHARSET_PARAMETER, charset)
+    : contentType + charset
 }

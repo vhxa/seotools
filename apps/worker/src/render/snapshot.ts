@@ -40,7 +40,7 @@ export const observeDocument = `(() => {
   });
 })()`
 
-export function serializeDocument(cutoffMs: number): string {
+export function serializeDocument(cutoffMs: number, shadowMarker: string): string {
   return `(async () => {
     const navigation = performance.getEntriesByType('navigation')[0];
     const parsedAt = navigation?.domContentLoadedEventEnd || null;
@@ -53,14 +53,32 @@ export function serializeDocument(cutoffMs: number): string {
     }
     const url = location.href;
     const state = globalThis.seotoolsDocumentState();
-    const roots = [];
-    const visit = root => { for (const element of root.querySelectorAll('*')) {
-      if (element.shadowRoot) { roots.push(element.shadowRoot); visit(element.shadowRoot); }
-    }};
-    visit(document);
-    const text = '<!DOCTYPE html><html' + [...document.documentElement.attributes].map(a =>
-      ' ' + a.name + '="' + a.value.replaceAll('&', '&amp;').replaceAll('"', '&quot;') + '"').join('') +
-      '>' + document.documentElement.getHTML({ shadowRoots: roots }) + '</html>';
+    const root = document.documentElement;
+    const elements = root.querySelectorAll('*');
+    const hosts = [...elements].filter(element => element.shadowRoot);
+    let markup = root;
+    if (hosts.length) {
+      // The browser serializes live shadow roots as templates. Give them a worker-owned marker
+      // on a detached copy so they cannot be confused with a site's inert templates.
+      const detached = document.implementation.createHTMLDocument();
+      markup = detached.importNode(root, true);
+      const copyRoots = [[markup, elements]];
+      for (const [copy, descendants] of copyRoots) {
+        const copies = copy.querySelectorAll('*');
+        for (let i = 0; i < descendants.length; i++) {
+          const shadow = descendants[i].shadowRoot;
+          if (!shadow) continue;
+          const template = detached.createElement('template');
+          template.setAttribute('shadowrootmode', shadow.mode);
+          template.setAttribute('data-seotools-shadow-root', ${JSON.stringify(shadowMarker)});
+          for (const child of shadow.childNodes)
+            template.content.appendChild(detached.importNode(child, true));
+          copies[i].prepend(template);
+          copyRoots.push([template.content, shadow.querySelectorAll('*')]);
+        }
+      }
+    }
+    const text = '<!DOCTYPE html>' + markup.outerHTML;
     const bytes = new TextEncoder().encode(text);
     return { html: new TextDecoder().decode(bytes.slice(0, ${RENDER_LIMITS.domBytes}), { stream: true }),
       truncated: bytes.length > ${RENDER_LIMITS.domBytes}, afterMs, url, ...state };

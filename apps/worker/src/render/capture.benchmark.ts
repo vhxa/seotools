@@ -125,7 +125,13 @@ for (let round = 0; round < (singlePass ? 1 : 3); round++) {
         }
         if (result.status === 'rendered') {
           const served = extractHtml(decodeText(document.body, contentType), url)
-          const rendered = extractHtml(outcome.html, url)
+          const rendered = extractHtml(
+            outcome.html,
+            url,
+            undefined,
+            outcome.documentUrl,
+            outcome.shadowMarker,
+          )
           result.servedTextHash = served.facts.textHash
           result.renderedHash = rendered.facts.textHash
           result.anchorsHash = hash(

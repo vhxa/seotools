@@ -24,6 +24,16 @@ describe('extractCustom', () => {
     expect(extracted.long?.[0]?.length).toBeLessThanOrEqual(300)
   })
 
+  it('does not match template contents or read them as ancestor text', () => {
+    const html = '<main>Live <template><span>Inert</span></template><span>content</span></main>'
+    expect(
+      extractCustom(html, [
+        { key: 'main', name: 'Main', selector: 'main', attribute: null },
+        { key: 'span', name: 'Span', selector: 'span', attribute: null },
+      ]),
+    ).toEqual({ main: ['Live content'], span: ['content'] })
+  })
+
   it('does nothing without extractors and survives a selector that cannot run', () => {
     expect(extractCustom(html, [])).toEqual({})
     expect(

@@ -154,3 +154,16 @@ describe('robotsAccess', () => {
     expect(robotsAccess(robots, '*').access).toBe('blocked')
   })
 })
+
+it('matches UTF-8 robots rules and normalizes hex case without changing wildcards or end anchors', () => {
+  const robots = parseRobots(
+    'User-agent: *\nDisallow: /búsqueda*privada$\nAllow: /b%c3%basqueda/publica-privada$',
+  )
+  expect(isRobotsAllowed(robots, 'Googlebot', '/b%C3%BAsqueda-muy-privada')).toBe(false)
+  expect(isRobotsAllowed(robots, 'Googlebot', '/b%c3%basqueda-privada')).toBe(false)
+  expect(isRobotsAllowed(robots, 'Googlebot', '/b%C3%BAsqueda/publica-privada')).toBe(true)
+  expect(isRobotsAllowed(robots, 'Googlebot', '/b%C3%BAsqueda-privada?q=yes')).toBe(true)
+  expect(matchesRobotsPattern('/b%c3%basqueda*privada$', '/b%C3%BAsqueda-privada')).toBe(true)
+  const tie = parseRobots('User-agent: *\nDisallow: /b%c3%basqueda\nAllow: /búsqueda')
+  expect(isRobotsAllowed(tie, 'Googlebot', '/b%C3%BAsqueda')).toBe(true)
+})

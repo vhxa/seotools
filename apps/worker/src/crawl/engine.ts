@@ -348,6 +348,7 @@ export async function runCrawl(
     observeLink?: (url: string, kind: CrawlLinkKind) => void,
     keepLink?: (url: string, kind: CrawlLinkKind) => boolean,
     renderedDocumentUrl?: string,
+    shadowMarker?: string,
   ): { result: CrawlUrlResult; found: Discovered; sitemap?: ParsedSitemap | null } {
     const found: Discovered = { urls: [], links: [] }
     const depth = item.depth + 1
@@ -356,6 +357,7 @@ export async function runCrawl(
       response,
       renderedHtml,
       renderedDocumentUrl,
+      shadowMarker,
       keepLink,
       optionalFiles: settings.optionalFiles,
       extractors: settings.extractors,
@@ -457,6 +459,7 @@ export async function runCrawl(
         observeLink,
         keepLink,
         outcome.documentUrl,
+        outcome.shadowMarker,
       )
       // analyseResponse supplies the same bounded facts as for the served document. Discard links
       // already present in HTML, including their first-occurrence context.

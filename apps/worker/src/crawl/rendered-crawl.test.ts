@@ -66,6 +66,33 @@ function options(extra: Partial<CrawlEngineOptions> = {}): CrawlEngineOptions {
     ...extra,
   }
 }
+it('keeps a conflicting response charset from creating a JavaScript title finding', async () => {
+  const html = '<meta charset="iso-8859-1"><title>Con BOM ñ</title>'
+  const crawl = await start()
+  const fake = fakeSite(
+    {
+      [SITE + '/']: {
+        body: Buffer.from('\ufeff' + html),
+        headers: { 'content-type': 'text/html; charset=windows-1252' },
+      },
+    },
+    0,
+  )
+  await runCrawl(
+    crawl.id,
+    options({
+      createFetcher: fake.createFetcher,
+      renderService: {
+        check: ready,
+        render: async (input) => ({ ...renderedOutcome(input), html }),
+      },
+    }),
+  )
+  expect(await db.crawls.getUrl(crawl.id, hash('/'))).toMatchObject({ title: 'Con BOM ñ' })
+  expect(await db.crawls.renderOf(crawl.id, hash('/'))).toMatchObject({ status: 'rendered' })
+  expect(await issues(crawl.id, '/')).not.toContain('title-changed-by-javascript')
+})
+
 it('discovers and follows the rendered menu, retains HTML checks and both graph origins', async () => {
   const crawl = await start()
   const rendering = vi.fn(render)

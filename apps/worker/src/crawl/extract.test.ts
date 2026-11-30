@@ -17,6 +17,23 @@ const urlsOf = (html: string, kind?: string) =>
     .map((link) => link.url)
 
 describe('extractHtml', () => {
+  it('ignores all references and facts in inert templates, including nested templates', () => {
+    const before = '<html><head>'
+    const after =
+      '</head><body><main><h1>Real title</h1><a href="/real">Real link</a></main></body></html>'
+    const inert = `<template style="background: url(/inert-style)">
+      <base href="https://other.example/"><title>Inert title</title>
+      <meta name="robots" content="noindex"><meta name="description" content="Inert description">
+      <link rel="canonical" href="/inert-canonical"><link rel="alternate" hreflang="es" href="/es">
+      <template shadowrootmode="open"><a href="/inert-anchor">Inert link</a></template>
+      <h1>Inert heading</h1>Inert visible words
+      <img src="/inert-image"><style>p { background-image: url(/inert-css) }</style>
+      <script src="/inert-script"></script>
+      <script type="application/ld+json">{"url":"https://example.com/inert-json"}</script>
+    </template>`
+    expect(extractHtml(before + inert + after, PAGE)).toEqual(extractHtml(before + after, PAGE))
+  })
+
   it('reads the data of a page', () => {
     const page = extractHtml(
       `<html><head>

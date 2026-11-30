@@ -46,6 +46,8 @@ export interface RenderOutcome {
   /** Address of the retained document after a same-document history change, for relative links. */
   documentUrl?: string
   html: string
+  /** Identifies the serialization wrappers surrounding live shadow roots. */
+  shadowMarker?: string
   truncated: boolean
   durationMs: number
   /** Fingerprints of received inputs, for investigating differences between captures. */

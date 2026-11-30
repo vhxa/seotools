@@ -87,12 +87,28 @@ export function parseRobots(text: string): ParsedRobots {
   return parsed
 }
 
+// Google robotstxt, MaybeEscapePattern: https://github.com/google/robotstxt/blob/master/robots.cc#L146-L199
+const utf8 = new TextEncoder()
+const escapedPattern = (pattern: string) =>
+  pattern.replace(/%[0-9a-fA-F]{2}|[^\x00-\x7f]+/gu, (part) =>
+    part.startsWith('%')
+      ? part.toUpperCase()
+      : Array.from(utf8.encode(part), (byte) => `%${byte.toString(16).toUpperCase()}`).join(''),
+  )
+
+const normalizePathEscapes = (path: string) =>
+  path.replace(/%[0-9a-fA-F]{2}/g, (part) => part.toUpperCase())
+
 /**
  * Whether `path` matches a robots.txt pattern, where `*` is any run of characters and a final `$`
  * ends the match. Not a regular expression: these patterns come from the sites being audited, and
  * one made of stars would make a backtracking regex take forever.
  */
 export function matchesRobotsPattern(pattern: string, path: string): boolean {
+  return matchesEscapedPattern(escapedPattern(pattern), normalizePathEscapes(path))
+}
+
+function matchesEscapedPattern(pattern: string, path: string): boolean {
   const anchored = pattern.endsWith('$')
   const glob = anchored ? pattern.slice(0, -1) : pattern
   let p = 0
@@ -153,11 +169,15 @@ function rulesFor(parsed: ParsedRobots, userAgent: string) {
 /** Whether a user agent may request a path: the longest matching rule wins, and `allow` a tie. */
 export function isRobotsAllowed(parsed: ParsedRobots, userAgent: string, path: string): boolean {
   let best: RobotsRule | null = null
+  let bestLength = 0
+  const normalizedPath = normalizePathEscapes(path)
   for (const rule of rulesFor(parsed, userAgent).rules) {
-    if (!matchesRobotsPattern(rule.path, path)) continue
-    const longer = !best || rule.path.length > best.path.length
-    const tieBreak = best && rule.path.length === best.path.length && rule.type === 'allow'
-    if (longer || tieBreak) best = rule
+    const pattern = escapedPattern(rule.path)
+    if (!matchesEscapedPattern(pattern, normalizedPath)) continue
+    if (pattern.length > bestLength || (pattern.length === bestLength && rule.type === 'allow')) {
+      best = rule
+      bestLength = pattern.length
+    }
   }
   return best?.type !== 'disallow'
 }
