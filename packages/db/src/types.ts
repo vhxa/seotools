@@ -440,6 +440,8 @@ export interface Crawl {
   /** Distinct extraction versions used during execution. Null implies the legacy version. */
   extractionVersions: number[] | null
   analysisBuild: BuildInfo | null
+  /** New with every saved analysis; `null` before one (or before it was recorded). */
+  analysisToken?: string | null
   discoverySettings: CrawlDiscoverySettings | null
   rendering: CrawlRendering | null
   capacityMetrics?: CrawlCapacityMetrics | null
@@ -945,6 +947,11 @@ export interface CrawlRepository {
   ): Promise<CrawlUrl[]>
   /** How many URLs `listUrls` would list for the same query, ignoring the page. */
   countListed(query: CrawlUrlQuery): Promise<number>
+  /**
+   * The hashes of every URL `listUrls` would list for the same query, in its default order (shallowest
+   * first): one sort of the narrow rows, so that reading them all is linear (`urlsOf` by batches).
+   */
+  listUrlHashes(query: CrawlUrlQuery): Promise<string[]>
   /** How many URLs each view starts from, with no other filter: what the crawl recorded. */
   viewCounts(crawlId: string): Promise<CrawlViewCounts>
   /** One URL of a crawl, or `null` if the crawl does not have it. */
@@ -1123,6 +1130,28 @@ export interface CrawlRepository {
   ): Promise<CrawlUrlComparison[]>
   /** How many URLs `compareUrls` would list for the same query, ignoring the page. */
   countCompared(query: CrawlComparisonQuery): Promise<number>
+  /**
+   * Every URL `compareUrls` would list for the same query, in its order, with only its hash and
+   * address: one statement for a reader that walks them all (`compareWithPrevious`), where paging
+   * would evaluate and sort every changed URL again for each page.
+   */
+  listCompared(
+    query: CrawlComparisonQuery,
+    /** At most this many, the first in that order. */
+    limit?: number,
+  ): Promise<{ urlHash: string; url: string }[]>
+  /**
+   * What changed since the crawl before, as the worker stored it for this crawl (`changes.ts`), with
+   * the key it was computed under; `null` if none is stored.
+   */
+  changeSummary(targetId: string): Promise<{ key: string; summary: string } | null>
+  /** Stores it, replacing the one before; nothing (`false`) for a crawl that is gone or pruned. */
+  saveChangeSummary(input: {
+    targetId: string
+    key: string
+    summary: string
+    now?: Date
+  }): Promise<boolean>
   /** The explanation of a pair, if one was ever started. `null` too for pairs that cannot have one. */
   comparisonHeader(input: {
     domainId: string

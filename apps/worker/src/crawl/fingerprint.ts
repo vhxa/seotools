@@ -80,22 +80,33 @@ export function findNearDuplicates<T extends { simhash: string; group: string | 
     if (partners.size < MAX_NEAR_PARTNERS) partners.add(partner)
   }
   const mask = (1n << BigInt(BAND_BITS)) - 1n
+  // Each hash read once, as `hammingDistance` reads it: its two halves of 32 bits.
+  const high = new Uint32Array(items.length)
+  const low = new Uint32Array(items.length)
+  const whole = items.map((item, i) => {
+    high[i] = parseInt(item.simhash.slice(0, 8), 16)
+    low[i] = parseInt(item.simhash.slice(8), 16)
+    return BigInt(`0x${item.simhash}`)
+  })
   for (let band = 0; band < BANDS; band++) {
     const shift = BigInt(band * BAND_BITS)
-    const buckets = new Map<bigint, T[]>()
-    for (const item of items) {
-      const key = (BigInt(`0x${item.simhash}`) >> shift) & mask
+    const buckets = new Map<bigint, number[]>()
+    for (let i = 0; i < items.length; i++) {
+      const key = (whole[i]! >> shift) & mask
       const bucket = buckets.get(key)
-      if (!bucket) buckets.set(key, [item])
-      else if (bucket.length < MAX_BUCKET) bucket.push(item)
+      if (!bucket) buckets.set(key, [i])
+      else if (bucket.length < MAX_BUCKET) bucket.push(i)
     }
     for (const bucket of buckets.values()) {
       for (let i = 0; i < bucket.length; i++) {
-        const a = bucket[i]!
+        const x = bucket[i]!
+        const a = items[x]!
         for (let j = i + 1; j < bucket.length; j++) {
-          const b = bucket[j]!
+          const y = bucket[j]!
+          const b = items[y]!
           if (a.group !== null && a.group === b.group) continue
-          if (hammingDistance(a.simhash, b.simhash) <= NEAR_DISTANCE) {
+          const distance = popCount32(high[x]! ^ high[y]!) + popCount32(low[x]! ^ low[y]!)
+          if (distance <= NEAR_DISTANCE) {
             pair(a, b)
             pair(b, a)
           }

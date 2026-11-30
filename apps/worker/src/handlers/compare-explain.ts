@@ -1,5 +1,6 @@
 import { compareExplainPayload } from '@seotools/core'
 import { explainPair, type Database } from '@seotools/db'
+import { refreshChangeSummary } from '../crawl/change-summary'
 import type { ExplainSources } from '../crawl/explain'
 import { JobInterruptedError, PermanentJobError, type JobHandler } from '../types'
 
@@ -28,6 +29,10 @@ export function createCompareExplainHandler(deps: {
         onFailure: job.attempts >= job.maxAttempts ? { state: 'failed' } : { state: 'queued' },
         ...deps.sources,
       })
+      if (outcome === 'done') {
+        const target = await deps.db.crawls.get(parsed.data.targetId)
+        if (target) await refreshChangeSummary(deps.db, target.domainId, { log: ctx.log })
+      }
       const ms = Math.round(performance.now() - started)
       ctx.log.info({ ...parsed.data, outcome, ms }, 'worked out why URLs differ')
       return { outcome, ms }

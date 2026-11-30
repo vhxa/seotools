@@ -14,7 +14,13 @@ import {
   type PairNoteName,
   type UnknownReason,
   keepsUrlHistory,
+  buildIdentity,
+  type BuildInfo,
 } from '@seotools/core'
+import { EXPLANATION_VERSION } from '@seotools/core/crawl/comparison-reasons'
+import { EXTRACTION_VERSION } from '@seotools/core/crawl/extraction'
+import { ISSUE_CATALOG_VERSION } from '@seotools/core/crawl/issues'
+import { createHash } from 'node:crypto'
 import type { Crawl, Database } from './types'
 
 /** URLs read from the database at a time. */
@@ -151,7 +157,11 @@ export async function comparisonBaseOf(
  * A change that only exists because the audit rules or the checks changed is `unverified` there, and
  * so is never counted as new or resolved here, and never reaches `important`.
  */
-export async function compareWithPrevious(input: {
+export async function compareWithPrevious(input: ComparisonInput): Promise<CrawlComparison> {
+  return (await compareCrawls(input)).result
+}
+
+interface ComparisonInput {
   db: Pick<Database, 'crawls'>
   target: Crawl
   signal?: AbortSignal
@@ -162,8 +172,14 @@ export async function compareWithPrevious(input: {
    * of every changed URL; `findings` stays `null`. For pages that show no per-issue change.
    */
   findings?: boolean
-}): Promise<CrawlComparison> {
+}
+
+/** `compareWithPrevious`, and the length of its longest list of changed URLs (`longest`). */
+async function compareCrawls(
+  input: ComparisonInput,
+): Promise<{ result: CrawlComparison; longest: number }> {
   const { db, target, signal } = input
+  let longest = 0
   const maximum = input.exact ? Number.POSITIVE_INFINITY : MAX_CLASSIFIED_URLS
   const { history, earlier, base } = await comparisonHistory(db, target)
   const result: CrawlComparison = {
@@ -177,10 +193,10 @@ export async function compareWithPrevious(input: {
     cut: false,
     explained: false,
   }
-  if (earlier.length === 0) return result
-  if (!base) return { ...result, state: 'no-base' }
+  if (earlier.length === 0) return { result, longest }
+  if (!base) return { result: { ...result, state: 'no-base' }, longest }
   const assessment = assessPair(base, target)
-  if (!assessment.urls) return { ...result, state: 'no-base' }
+  if (!assessment.urls) return { result: { ...result, state: 'no-base' }, longest }
   result.base = base
   result.state = 'compared'
   result.notes = assessment.notes.map((note) => note.code satisfies PairNoteName)
@@ -204,7 +220,7 @@ export async function compareWithPrevious(input: {
     }
   }
   result.explained = explained
-  if (!assessment.findings || input.findings === false) return result
+  if (!assessment.findings || input.findings === false) return { result, longest }
 
   const totals = {
     fresh: 0,
@@ -220,13 +236,17 @@ export async function compareWithPrevious(input: {
 
   for (const view of VIEWS) {
     for (const change of ['gained', 'lost'] as const) {
-      const query = { ...ids, view, change }
-      const total = await db.crawls.countCompared(query)
-      if (total > maximum) result.cut = true
-      for (let offset = 0; offset < Math.min(total, maximum); offset += BATCH) {
+      // Every changed URL in the listing's order, read once; their findings a batch at a time.
+      // One past the cap is enough to know a capped comparison was cut.
+      const changed = await db.crawls.listCompared(
+        { ...ids, view, change },
+        input.exact ? undefined : maximum + 1,
+      )
+      longest = Math.max(longest, changed.length)
+      if (changed.length > maximum) result.cut = true
+      for (let offset = 0; offset < Math.min(changed.length, maximum); offset += BATCH) {
         if (signal?.aborted) throw new DOMException('Stopped', 'AbortError')
-        const rows = await db.crawls.compareUrls({ ...query, limit: BATCH, offset })
-        if (rows.length === 0) break
+        const rows = changed.slice(offset, Math.min(offset + BATCH, maximum))
         const traces = indexTraces(
           await db.crawls.urlHistory({
             ...ids,
@@ -297,5 +317,149 @@ export async function compareWithPrevious(input: {
     (a, b) =>
       compareIssueSeverity(a.issue, b.issue) || b.count - a.count || (a.issue < b.issue ? -1 : 1),
   )
-  return result
+  return { result, longest }
+}
+
+/** What `crawl_change_summaries` holds; bump it when the stored shape changes. */
+const SUMMARY_FORMAT = 1
+
+interface StoredSummary {
+  format: typeof SUMMARY_FORMAT
+  base: string | null
+  state: CrawlComparison['state']
+  urls: CrawlComparison['urls']
+  findings: CrawlComparison['findings']
+  important: FindingTally[]
+  byIssue: [string, IssueChangeTally][]
+  notes: PairNoteName[]
+  explained: boolean
+  /** The longest list of changed URLs: whether a capped comparison would have been cut. */
+  longest: number
+}
+
+/**
+ * The key of what changed since the crawl before `target`, as `compareWithPrevious` would work it
+ * out now: a digest of the code that computes it (the build, and the versions of the catalog, the
+ * explanation and the extraction, as this code defines them) and of everything it reads that
+ * can change: the crawls of the history (each crawl's analysis and extraction versions among them: `analysisToken` is new
+ * with every saved analysis; pruning, expired history and deletion change the list), the crawl it is
+ * given and the explanation of the pair (its state, version and times). The rows it reads per URL
+ * (URLs, findings, accepted findings and their audit, history, reasons) belong to those crawls and
+ * pair and are only written together with one of them. `null`: a build that does not name its
+ * commit, whose code cannot be told from another's, never stores or reads one.
+ */
+async function summaryKey(
+  db: Pick<Database, 'crawls'>,
+  target: Crawl,
+  build: BuildInfo,
+): Promise<{ key: string; history: Crawl[] } | null> {
+  if (!build.commit) return null
+  const { history, base } = await comparisonHistory(db, target)
+  const header = base
+    ? await db.crawls.comparisonHeader({
+        domainId: target.domainId,
+        baseId: base.id,
+        targetId: target.id,
+      })
+    : null
+  const key = createHash('sha256')
+    .update(
+      JSON.stringify([
+        SUMMARY_FORMAT,
+        buildIdentity(build),
+        ISSUE_CATALOG_VERSION,
+        EXPLANATION_VERSION,
+        EXTRACTION_VERSION,
+        target,
+        history,
+        header,
+      ]),
+    )
+    .digest('hex')
+  return { key, history }
+}
+
+/**
+ * Works out what changed since the crawl before `target` (`compareWithPrevious`, exact) and stores
+ * it under its key, for `compareWithPreviousStored`. Stored only when nothing it read changed while
+ * it was worked out (the key is the same before and after); nothing is worked out when what is
+ * stored already has the current key. Returns whether the stored result is current.
+ */
+export async function storeChangeSummary(input: {
+  db: Pick<Database, 'crawls'>
+  target: Crawl
+  build: BuildInfo
+  signal?: AbortSignal
+}): Promise<boolean> {
+  const { db, target, build, signal } = input
+  const before = await summaryKey(db, target, build)
+  if (!before) return false
+  // Already stored under the same key: worked out from the same inputs by the same code.
+  if ((await db.crawls.changeSummary(target.id))?.key === before.key) return true
+  const { result, longest } = await compareCrawls({ db, target, signal, exact: true })
+  const after = await summaryKey(db, target, build)
+  if (!after || after.key !== before.key) return false
+  const stored: StoredSummary = {
+    format: SUMMARY_FORMAT,
+    base: result.base?.id ?? null,
+    state: result.state,
+    urls: result.urls,
+    findings: result.findings,
+    important: result.important,
+    byIssue: [...result.byIssue],
+    notes: result.notes,
+    explained: result.explained,
+    longest,
+  }
+  return db.crawls.saveChangeSummary({
+    targetId: target.id,
+    key: before.key,
+    summary: JSON.stringify(stored),
+  })
+}
+
+/**
+ * `compareWithPrevious`, read from what the worker stored when its key matches the one worked out
+ * now, and worked out live otherwise (exactly as `compareWithPrevious`). A capped comparison
+ * (`exact` unset) is read from it only when no list of changed URLs reached the cap.
+ */
+export async function compareWithPreviousStored(
+  input: ComparisonInput & { build: BuildInfo },
+): Promise<CrawlComparison> {
+  const { db, target, build } = input
+  const keyed = await summaryKey(db, target, build)
+  const row = keyed ? await db.crawls.changeSummary(target.id) : null
+  const stored = keyed && row?.key === keyed.key ? parseSummary(row.summary) : null
+  const base = stored?.base ? keyed?.history.find((crawl) => crawl.id === stored.base) : null
+  if (
+    !stored ||
+    (stored.base !== null && !base) ||
+    (!input.exact && input.findings !== false && stored.longest > MAX_CLASSIFIED_URLS)
+  ) {
+    return compareWithPrevious(input)
+  }
+  const result: CrawlComparison = {
+    base: base ?? null,
+    state: stored.state,
+    urls: stored.urls,
+    findings: stored.findings,
+    important: stored.important,
+    byIssue: new Map(stored.byIssue),
+    notes: stored.notes,
+    cut: false,
+    explained: stored.explained,
+  }
+  // Without findings, it stops after the URL totals.
+  return input.findings === false
+    ? { ...result, findings: null, important: [], byIssue: new Map() }
+    : result
+}
+
+function parseSummary(text: string): StoredSummary | null {
+  try {
+    const parsed = JSON.parse(text) as Partial<StoredSummary> | null
+    return parsed?.format === SUMMARY_FORMAT ? (parsed as StoredSummary) : null
+  } catch {
+    return null
+  }
 }

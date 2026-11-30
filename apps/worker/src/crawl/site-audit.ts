@@ -476,15 +476,22 @@ export async function loadSite(
       .map((row) => [row.urlHash, row]),
   )
   for (const view of VIEWS) {
-    for (let offset = 0; ; offset += BATCH) {
-      const batch = await db.crawls.listUrls({ crawlId: crawl.id, view, limit: BATCH, offset })
-      for (const row of batch) {
+    // In the order of the listing, read once: paging the listing itself sorts every row again for
+    // each page.
+    const hashes = await db.crawls.listUrlHashes({ crawlId: crawl.id, view })
+    for (let start = 0; start < hashes.length; start += BATCH) {
+      const batch = hashes.slice(start, start + BATCH)
+      const rows = new Map(
+        (await db.crawls.urlsOf(crawl.id, batch)).map((row) => [row.urlHash, row]),
+      )
+      for (const hash of batch) {
+        const row = rows.get(hash)
+        if (!row) continue
         const url = auditUrl(row, robots, resolver, identity)
         url.vitals = vitals.get(row.urlHash)
         urls.push(url)
         byHash.set(row.urlHash, url)
       }
-      if (batch.length < BATCH) break
     }
   }
 

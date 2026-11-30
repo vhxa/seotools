@@ -1,7 +1,8 @@
 import { PairedNotice } from '@/components/crawl/paired-answers'
 import { Incidents } from '@/components/incidents'
 import { auditResultsState } from '@seotools/core/crawl/audit'
-import { compareWithPrevious } from '@seotools/db'
+import { compareWithPreviousStored } from '@seotools/db'
+import { getBuildInfo } from '@/lib/build-info'
 import { TriangleAlertIcon } from 'lucide-react'
 import Link from 'next/link'
 import { getFormatter, getTranslations } from 'next-intl/server'
@@ -65,7 +66,12 @@ export default async function DomainDashboardPage({
   // Only the URL totals: the tiles' differences come from the crawls' own figures.
   const comparison =
     latest && !latest.pruned
-      ? await compareWithPrevious({ db, target: latest, findings: false })
+      ? await compareWithPreviousStored({
+          db,
+          target: latest,
+          findings: false,
+          build: getBuildInfo(),
+        })
       : null
   const previousFigures = comparison?.base ? trendFigures(comparison.base) : null
   // Two crawls that did not measure the same thing have no difference: the tiles say so, the way
