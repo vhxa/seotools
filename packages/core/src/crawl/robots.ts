@@ -87,7 +87,11 @@ export function parseRobots(text: string): ParsedRobots {
   return parsed
 }
 
-// Google robotstxt, MaybeEscapePattern: https://github.com/google/robotstxt/blob/master/robots.cc#L146-L199
+// RFC 9309 §2.2.2, as Google's reference parser does it (github.com/google/robotstxt, robots.cc,
+// `MaybeEscapePattern`, https://github.com/google/robotstxt/blob/master/robots.cc#L159-L213):
+// the bytes of a non-ASCII character are percent-encoded as UTF-8 with uppercase hex and existing
+// `%xx` escapes are uppercased. Only the rule is escaped: like Google's `AllowedByRobots`, the path
+// is compared as requested, already escaped.
 const utf8 = new TextEncoder()
 const escapedPattern = (pattern: string) =>
   pattern.replace(/%[0-9a-fA-F]{2}|[\u0080-\u{10ffff}]+/gu, (part) =>
@@ -96,16 +100,13 @@ const escapedPattern = (pattern: string) =>
       : Array.from(utf8.encode(part), (byte) => `%${byte.toString(16).toUpperCase()}`).join(''),
   )
 
-const normalizePathEscapes = (path: string) =>
-  path.replace(/%[0-9a-fA-F]{2}/g, (part) => part.toUpperCase())
-
 /**
  * Whether `path` matches a robots.txt pattern, where `*` is any run of characters and a final `$`
  * ends the match. Not a regular expression: these patterns come from the sites being audited, and
  * one made of stars would make a backtracking regex take forever.
  */
 export function matchesRobotsPattern(pattern: string, path: string): boolean {
-  return matchesEscapedPattern(escapedPattern(pattern), normalizePathEscapes(path))
+  return matchesEscapedPattern(escapedPattern(pattern), path)
 }
 
 function matchesEscapedPattern(pattern: string, path: string): boolean {
@@ -170,10 +171,9 @@ function rulesFor(parsed: ParsedRobots, userAgent: string) {
 export function isRobotsAllowed(parsed: ParsedRobots, userAgent: string, path: string): boolean {
   let best: RobotsRule | null = null
   let bestLength = 0
-  const normalizedPath = normalizePathEscapes(path)
   for (const rule of rulesFor(parsed, userAgent).rules) {
     const pattern = escapedPattern(rule.path)
-    if (!matchesEscapedPattern(pattern, normalizedPath)) continue
+    if (!matchesEscapedPattern(pattern, path)) continue
     if (pattern.length > bestLength || (pattern.length === bestLength && rule.type === 'allow')) {
       best = rule
       bestLength = pattern.length
