@@ -49,7 +49,7 @@ it('creates a link once, as an editor, keeping only its hash', async () => {
   expect(mocks.revalidate).toHaveBeenCalledWith('/domains/example.com/report')
 })
 
-it.each([
+it.each<Record<string, string>>([
   { days: '1', locale: 'en' },
   { days: '30', locale: 'fr' },
   { days: 'abc', locale: 'en' },

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { getEnv } from './lib/env'
 import {
   SHARED_REPORT_HEADERS,
+  SHARED_REPORT_REQUEST,
   STRICT_TRANSPORT_SECURITY,
   contentSecurityPolicy,
   createNonce,
@@ -42,7 +43,11 @@ export function proxy(request: NextRequest) {
   const https = servedOverHttps(env.BETTER_AUTH_URL)
   const response = OWN_POLICY.test(pathname)
     ? NextResponse.next()
-    : withPolicy(request, { https, dev: env.NODE_ENV === 'development' })
+    : withPolicy(request, {
+        https,
+        dev: env.NODE_ENV === 'development',
+        sharedReport: SHARED_REPORT.test(pathname),
+      })
   if (https) response.headers.set('Strict-Transport-Security', STRICT_TRANSPORT_SECURITY)
   if (SHARED_REPORT.test(pathname)) {
     for (const { key, value } of SHARED_REPORT_HEADERS) response.headers.set(key, value)
@@ -50,7 +55,10 @@ export function proxy(request: NextRequest) {
   return response
 }
 
-function withPolicy(request: NextRequest, options: { https: boolean; dev: boolean }) {
+function withPolicy(
+  request: NextRequest,
+  { sharedReport, ...options }: { https: boolean; dev: boolean; sharedReport: boolean },
+) {
   const nonce = createNonce()
   const policy = contentSecurityPolicy({ nonce, ...options })
   // Next.js reads the policy from the request to put the nonce on its own scripts; the root layout
@@ -58,6 +66,9 @@ function withPolicy(request: NextRequest, options: { https: boolean; dev: boolea
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-nonce', nonce)
   requestHeaders.set('Content-Security-Policy', policy)
+  // Set here only, never taken from the browser: the root layout then sends no app copy.
+  if (sharedReport) requestHeaders.set(SHARED_REPORT_REQUEST, '1')
+  else requestHeaders.delete(SHARED_REPORT_REQUEST)
   const response = NextResponse.next({ request: { headers: requestHeaders } })
   response.headers.set('Content-Security-Policy', policy)
   return response
