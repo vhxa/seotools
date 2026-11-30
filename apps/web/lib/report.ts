@@ -8,15 +8,9 @@ import {
   type Database,
   type Domain,
 } from '@seotools/db'
-import {
-  basisChanges,
-  dashboardTiles,
-  trendBasisOf,
-  type BasisChange,
-  type DashboardTile,
-} from './dashboard'
+import { dashboardTiles, trendBasisOf, type BasisChange, type DashboardTile } from './dashboard'
 import { homePriorities } from './domain-home'
-import { issueChangeBlock, orderIssueCounts } from './pages-issues'
+import { issueChangeBlock, orderIssueCounts, pairBasisChanges } from './pages-issues'
 import { isRenderedCrawl } from './rendering'
 
 /** Issue types in the "Fix first" list of a report. */
@@ -39,12 +33,35 @@ export interface ReportChangeRow {
   resolved: number
 }
 
+/**
+ * What differs between the two crawls, without a single configured value: a shared report says
+ * that the ignored parameters changed, never which ones. Every other kind of `BasisChange` carries
+ * only names of settings, modes or a fact, never what was configured.
+ */
+export type ReportBasisChange =
+  Exclude<BasisChange, { kind: 'ignoredAdded' | 'ignoredRemoved' }> | { kind: 'ignoredParameters' }
+
+/** `changes` without configured values (`ReportBasisChange`), each kind once. */
+export function reportBasisChanges(changes: BasisChange[]): ReportBasisChange[] {
+  const result: ReportBasisChange[] = []
+  for (const change of changes) {
+    if (change.kind === 'ignoredAdded' || change.kind === 'ignoredRemoved') {
+      if (!result.some((entry) => entry.kind === 'ignoredParameters')) {
+        result.push({ kind: 'ignoredParameters' })
+      }
+    } else result.push(change)
+  }
+  return result
+}
+
 /** What changed since the previous full crawl, as far as it can be told. */
 export type ReportChanges =
-  /** No earlier full crawl with results to compare with. */
-  | { kind: 'none' }
+  /** No earlier full crawl with results: this is the first. */
+  | { kind: 'first' }
+  /** Earlier full crawls exist, but none that completed and kept its results to compare with. */
+  | { kind: 'noBase' }
   /** The two crawls did not measure the same thing (`basisChanges`): no difference is shown. */
-  | { kind: 'notComparable'; baseAt: Date; changes: BasisChange[] }
+  | { kind: 'notComparable'; baseAt: Date; changes: ReportBasisChange[] }
   /** Findings could not be compared at all, for these reasons (in `CrawlCompare.reasons`). */
   | { kind: 'findingsUnknown'; baseAt: Date; reasons: UnknownReason[] }
   | {
@@ -151,7 +168,8 @@ export async function loadReport(
   const [counts, acceptedCounts, comparison] = await Promise.all([
     db.crawls.issueCounts(latest.id),
     db.crawls.acceptedCounts(latest.id),
-    compareWithPreviousStored({ db, target: latest, build: options.build }),
+    // Exact, as web counts are: read from what the worker stored, never capped.
+    compareWithPreviousStored({ db, target: latest, build: options.build, exact: true }),
   ])
   report.accepted = acceptedCounts
     .filter((row) => isPageIssueId(row.issue))
@@ -197,15 +215,17 @@ export function reportChanges(
   counts: { issue: string; pages: number }[],
 ): ReportChanges {
   const previous = comparison.base
-  if (!previous) return { kind: 'none' }
+  if (!previous) return { kind: comparison.state === 'first' ? 'first' : 'noBase' }
   const baseAt = previous.finishedAt ?? previous.createdAt
-  const changes = basisChanges(trendBasisOf(previous), trendBasisOf(latest))
-  if (changes.length > 0) return { kind: 'notComparable', baseAt, changes }
+  const changes = pairBasisChanges(comparison, latest)
+  if (changes.length > 0) {
+    return { kind: 'notComparable', baseAt, changes: reportBasisChanges(changes) }
+  }
   if (!comparison.findings) {
     const reasons = new Set<UnknownReason>()
     for (const issue of PAGE_ISSUE_IDS) {
-      const block = issueChangeBlock(comparison, issue)
-      if (block && !block.cut) for (const reason of block.reasons) reasons.add(reason)
+      const block = issueChangeBlock(comparison, latest, issue)
+      if (block?.kind === 'reasons') for (const reason of block.reasons) reasons.add(reason)
     }
     return { kind: 'findingsUnknown', baseAt, reasons: [...reasons] }
   }
@@ -219,11 +239,11 @@ export function reportChanges(
   const rows: ReportChangeRow[] = []
   const unknown = { issues: 0, cut: false, reasons: new Set<UnknownReason>() }
   for (const issue of issues) {
-    const block = issueChangeBlock(comparison, issue)
+    const block = issueChangeBlock(comparison, latest, issue)
     if (block) {
       unknown.issues += 1
-      if (block.cut) unknown.cut = true
-      else for (const reason of block.reasons) unknown.reasons.add(reason)
+      if (block.kind === 'cut') unknown.cut = true
+      if (block.kind === 'reasons') for (const reason of block.reasons) unknown.reasons.add(reason)
       continue
     }
     const tally = comparison.byIssue.get(issue)

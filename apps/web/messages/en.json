@@ -4586,7 +4586,6 @@
     "print": "Print or save as PDF",
     "changes": {
       "title": "Changes since the previous full crawl",
-      "none": "This is the first full crawl with results: there is nothing to compare it with yet.",
       "since": "Compared with the full crawl of {date}.",
       "notComparable": "The two crawls did not measure the same thing, so no difference is shown:",
       "findingsUnknown": "The findings cannot be compared with that crawl:",
@@ -4599,7 +4598,10 @@
         "new": "New",
         "reappeared": "Back again",
         "resolved": "Resolved"
-      }
+      },
+      "first": "This is the first full crawl with results: there is nothing to compare it with yet.",
+      "noBase": "No earlier full crawl that completed and kept its results is available to compare this one with.",
+      "ignoredParameters": "The ignored query parameters changed"
     },
     "fixFirst": {
       "title": "Fix first",

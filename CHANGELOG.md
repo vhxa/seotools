@@ -32,6 +32,13 @@ which moves the entries of `[Unreleased]` into the new version.
   without an account, in English or Spanish, for 7, 30 or 90 days, see how often it was opened and
   revoke it. Only a hash of the token is stored; see [docs/reports.md](docs/reports.md).
 
+### Fixed
+
+- The Issues page no longer shows new and resolved counts against a previous crawl that did not
+  measure the same thing (for example after the maximum depth or another crawl setting changed):
+  every row says it cannot be compared, with why, as the dashboard does. Its counts are now the
+  exact ones the worker stores, never capped.
+
 ### Upgrade notes
 
 - Migration `0045_report_links` adds the `report_links` table. Going back to an earlier image needs

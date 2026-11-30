@@ -4586,7 +4586,6 @@
     "print": "Imprimir o guardar como PDF",
     "changes": {
       "title": "Cambios desde el rastreo completo anterior",
-      "none": "Es el primer rastreo completo con resultados: todavía no hay con qué compararlo.",
       "since": "Comparado con el rastreo completo del {date}.",
       "notComparable": "Los dos rastreos no midieron lo mismo, así que no se muestra ninguna diferencia:",
       "findingsUnknown": "Los hallazgos no se pueden comparar con ese rastreo:",
@@ -4599,7 +4598,10 @@
         "new": "Nuevos",
         "reappeared": "Han vuelto",
         "resolved": "Resueltos"
-      }
+      },
+      "first": "Es el primer rastreo completo con resultados: todavía no hay con qué compararlo.",
+      "noBase": "No hay un rastreo completo anterior que terminara y conserve sus resultados con el que compararlo.",
+      "ignoredParameters": "Cambiaron los parámetros de consulta ignorados"
     },
     "fixFirst": {
       "title": "Corregir primero",

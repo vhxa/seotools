@@ -1,5 +1,6 @@
 import { issuePairReasons, type UnknownReason } from '@seotools/core/crawl/compare'
 import type { CrawlComparison } from '@seotools/db'
+import { basisChanges, trendBasisOf, type BasisChange } from './dashboard'
 import {
   ISSUE_GROUPS,
   compareIssueSeverity,
@@ -120,18 +121,42 @@ export function sharedIncomparable(rows: (string[] | null)[]): string[] | null {
 }
 
 /**
- * Why the changes of an issue cannot be told against the previous crawl: the comparison was cut
- * (`cut`), or the reasons in the comparison's words (`CrawlCompare.reasons`); `null` when they can.
- * The per-issue reasons win over the pair's; neither is ever dropped. Only for a comparison with a
- * base: without one there is nothing to tell.
+ * What differs in how the crawl and the one it is compared with were measured (`basisChanges`):
+ * when anything does, no difference between them is a figure. Empty without a base.
+ */
+export function pairBasisChanges(
+  comparison: Pick<CrawlComparison, 'base'>,
+  target: Parameters<typeof trendBasisOf>[0],
+): BasisChange[] {
+  return comparison.base ? basisChanges(trendBasisOf(comparison.base), trendBasisOf(target)) : []
+}
+
+/** Why the changes of one issue against the previous crawl cannot be told. */
+export type IssueChangeBlock =
+  /** The two crawls did not measure the same thing (`basisChanges`): no issue compares. */
+  | { kind: 'basis'; changes: BasisChange[] }
+  /** The comparison was cut at its limit. */
+  | { kind: 'cut' }
+  /** In the comparison's words (`CrawlCompare.reasons`). */
+  | { kind: 'reasons'; reasons: UnknownReason[] }
+
+/**
+ * Why the changes of an issue cannot be told against the previous crawl, or `null` when they can.
+ * The pair comes first: crawls that did not measure the same thing compare on nothing, whatever
+ * the comparison counted. Then the per-issue reasons win over the pair's notes; none is dropped.
+ * Only for a comparison with a base: without one there is nothing to tell. The Issues page and the
+ * report both decide with this.
  */
 export function issueChangeBlock(
-  comparison: Pick<CrawlComparison, 'cut' | 'byIssue' | 'notes' | 'findings'>,
+  comparison: Pick<CrawlComparison, 'base' | 'cut' | 'byIssue' | 'notes' | 'findings'>,
+  target: Parameters<typeof trendBasisOf>[0],
   issue: string,
-): { cut: true } | { cut: false; reasons: UnknownReason[] } | null {
-  if (comparison.cut) return { cut: true }
+): IssueChangeBlock | null {
+  const changes = pairBasisChanges(comparison, target)
+  if (changes.length > 0) return { kind: 'basis', changes }
+  if (comparison.cut) return { kind: 'cut' }
   const own = comparison.byIssue.get(issue)
   const pair = issuePairReasons(comparison.notes, issue)
   if (comparison.findings && pair.length === 0 && !own?.unverified) return null
-  return { cut: false, reasons: own?.reasons.length ? own.reasons : pair }
+  return { kind: 'reasons', reasons: own?.reasons.length ? own.reasons : pair }
 }

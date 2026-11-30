@@ -4,6 +4,7 @@ import { createCompany, type Crawl, type CrawlComparison, type Database } from '
 import { createTestDatabase } from '@seotools/db/test'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { dashboardTiles } from './dashboard'
+import { issueChangeBlock } from './pages-issues'
 import { REPORT_EXAMPLES, loadReport, reportChanges } from './report'
 
 const build: BuildInfo = { version: '1.0.0', channel: 'development', commit: null }
@@ -256,8 +257,70 @@ const tally = (fresh: number, resolved: number, unverified = 0, reasons: string[
   ({ fresh, back: 0, resolved, unverified, reasons }) as never
 
 describe('reportChanges', () => {
-  it('has nothing to say without a previous crawl', () => {
-    expect(reportChanges(crawl('t'), comparison({ base: null }), [])).toEqual({ kind: 'none' })
+  it('tells a first crawl from one whose earlier crawls cannot be compared', () => {
+    expect(reportChanges(crawl('t'), comparison({ base: null, state: 'first' }), [])).toEqual({
+      kind: 'first',
+    })
+    expect(reportChanges(crawl('t'), comparison({ base: null, state: 'no-base' }), [])).toEqual({
+      kind: 'noBase',
+    })
+  })
+
+  it('never carries a configured ignored parameter, only that they changed', () => {
+    const secret = 'zz_secret_tracking_param'
+    const result = reportChanges(
+      crawl('t', { ignoredParameters: [secret, 'utm_x'] }),
+      comparison({ base: crawl('base', { ignoredParameters: ['other_secret_q'] }) }),
+      [],
+    )
+    expect(result).toEqual({
+      kind: 'notComparable',
+      baseAt: new Date('2026-11-01T00:00:00Z'),
+      changes: [{ kind: 'ignoredParameters' }],
+    })
+    expect(JSON.stringify(result)).not.toContain(secret)
+    expect(JSON.stringify(result)).not.toContain('other_secret_q')
+  })
+
+  it('names changed settings, never their values', () => {
+    const settings = (userAgent: string, includePrefixes: string[]) =>
+      ({ userAgent, includePrefixes }) as unknown as Crawl['discoverySettings']
+    const result = reportChanges(
+      crawl('t', { discoverySettings: settings('SecretBot/9 (agency)', ['/private-area/']) }),
+      comparison({
+        base: crawl('base', { discoverySettings: settings('OtherBot/1', ['/elsewhere/']) }),
+      }),
+      [],
+    )
+    expect(result).toMatchObject({
+      kind: 'notComparable',
+      changes: [{ kind: 'settings', settings: ['includePrefixes', 'userAgent'] }],
+    })
+    for (const value of ['SecretBot', '/private-area/', 'OtherBot', '/elsewhere/'])
+      expect(JSON.stringify(result)).not.toContain(value)
+  })
+
+  it('shows no counts in either view for a pair whose maximum depth changed', () => {
+    const depth = (maxDepth: number) => ({ maxDepth }) as unknown as Crawl['discoverySettings']
+    const target = crawl('t', { discoverySettings: depth(5) })
+    const pair = comparison({
+      base: crawl('base', { discoverySettings: depth(3) }),
+      // The comparison itself has no note for a depth change and counted changes.
+      byIssue: new Map([['noindex', tally(4, 2)]]),
+    })
+    // The Issues page decides each row with this.
+    expect(issueChangeBlock(pair, target, 'noindex')).toEqual({
+      kind: 'basis',
+      changes: [{ kind: 'settings', settings: ['maxDepth'] }],
+    })
+    // The report says the same of the whole pair.
+    expect(reportChanges(target, pair, [{ issue: 'noindex', pages: 4 }])).toMatchObject({
+      kind: 'notComparable',
+      changes: [{ kind: 'settings', settings: ['maxDepth'] }],
+    })
+    // The same pair with the same depth compares.
+    const same = comparison({ ...pair, base: crawl('base', { discoverySettings: depth(5) }) })
+    expect(issueChangeBlock(same, target, 'noindex')).toBeNull()
   })
 
   it('shows no difference between crawls that did not measure the same thing', () => {

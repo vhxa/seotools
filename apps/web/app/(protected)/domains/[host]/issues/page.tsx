@@ -9,6 +9,7 @@ import {
   type PageIssueId,
 } from '@seotools/core/crawl/issues'
 import { compareWithPreviousStored } from '@seotools/db'
+import { describeBasisChange } from '@/lib/basis-change-text'
 import { getBuildInfo } from '@/lib/build-info'
 import { SearchIcon } from 'lucide-react'
 import Link from 'next/link'
@@ -85,9 +86,9 @@ export default async function IssuesPage({
     getFormatter(),
     db.crawlFiles.list(domain.id, ['robots', 'sitemap', 'llms', 'security']),
     db.crawls.settings(domain.id),
-    // Capped like the alerts: past the cap the counts are not shown, never shown short.
+    // Exact, as web counts are (`packages/core/src/crawl/AGENTS.md`): what the worker stored.
     latest && !latest.pruned
-      ? compareWithPreviousStored({ db, target: latest, build: getBuildInfo() })
+      ? compareWithPreviousStored({ db, target: latest, build: getBuildInfo(), exact: true })
       : null,
   ])
   const site = siteFindings(
@@ -124,10 +125,15 @@ export default async function IssuesPage({
   // Why a row cannot be compared with the previous crawl, in words; `null` when it can. The reason
   // is never dropped: a row with its own reasons keeps its label, whatever the others say.
   const incomparable = (issue: PageIssueId): string[] | null => {
-    if (!comparison?.base) return null
-    const block = issueChangeBlock(comparison, issue)
+    if (!comparison?.base || !latest) return null
+    const block = issueChangeBlock(comparison, latest, issue)
     if (!block) return null
-    if (block.cut) return [t('changes.cut')]
+    if (block.kind === 'basis') {
+      return block.changes.map((change) =>
+        describeBasisChange(change, tDashboard, (items) => format.list(items)),
+      )
+    }
+    if (block.kind === 'cut') return [t('changes.cut')]
     return block.reasons.map((reason) => compareText(`reasons.${reason}`))
   }
   const reasonsByIssue = new Map(issues.map(({ issue }) => [issue, incomparable(issue)] as const))

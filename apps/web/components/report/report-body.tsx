@@ -131,8 +131,8 @@ export async function ReportBody({
               <h2 id="report-changes" className="text-base font-medium">
                 {t('changes.title')}
               </h2>
-              {changes.kind === 'none' ? (
-                <p className="text-sm text-muted-foreground">{t('changes.none')}</p>
+              {changes.kind === 'first' || changes.kind === 'noBase' ? (
+                <p className="text-sm text-muted-foreground">{t(`changes.${changes.kind}`)}</p>
               ) : (
                 <>
                   <p className="text-sm text-muted-foreground">
@@ -142,7 +142,9 @@ export async function ReportBody({
                     <Reasons
                       title={t('changes.notComparable')}
                       reasons={changes.changes.map((change) =>
-                        describeBasisChange(change, tDashboard, list),
+                        change.kind === 'ignoredParameters'
+                          ? t('changes.ignoredParameters')
+                          : describeBasisChange(change, tDashboard, list),
                       )}
                     />
                   )}
