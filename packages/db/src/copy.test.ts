@@ -146,7 +146,9 @@ const normalise = (rows: Row[]) =>
     )
     .sort()
 
-describe.skipIf(!baseUrl)('copySqliteToPostgres', () => {
+// Seconds on its own, but close to the default timeout while the contract tests keep the same
+// server busy, as they do in a full run.
+describe.skipIf(!baseUrl)('copySqliteToPostgres', { timeout: 60_000 }, () => {
   it('copies every table with equal counts and equal rows', async () => {
     const source = await seed()
     await withScratchDatabase(async (url) => {

@@ -8,7 +8,7 @@ import { loadSite, type Site } from './site-audit'
 import { runCrawl } from './engine'
 import { fakeSite } from './fake-site'
 import { renderedOutcome } from './render-fixture'
-import { SITE, page } from './test-site'
+import { SITE, page, UNPACED } from './test-site'
 import { runVerification } from './verification'
 
 /** Rendered document findings are never settled by an HTML-only recheck. */
@@ -21,7 +21,7 @@ it('does not report an unchanged rendered page as changed after an HTML-only rec
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       renderingMode: 'headless',
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
       maxRetries: 0,
     })
     const log = createLogger('test', 'silent')

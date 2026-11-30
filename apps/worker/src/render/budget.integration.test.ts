@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { expect, it } from 'vitest'
 import { createLogger, DEFAULT_CRAWL_SETTINGS } from '@seotools/core'
 import { createRenderService } from './service'
+import { removeDockerBrowsersOnceThisProcessEnds } from './test-browser'
 import { createRenderResourceCache } from './cache'
 import { createRequester } from '../crawl/requester'
 
@@ -29,6 +30,7 @@ it.skipIf(!available)(
   'fits four polling renders plus a check within shipped process/memory limits',
   async () => {
     const name = `wp3-budget-${process.pid}`
+    const callOffCleanup = removeDockerBrowsersOnceThisProcessEnds(docker, name)
     await run('network', 'create', name)
     try {
       for (const concurrency of [1, 2, 3, 4]) {
@@ -193,12 +195,16 @@ it.skipIf(!available)(
             JSON.stringify({ concurrency, peakPids, peakRssKiB, peakCgroupBytes, events }),
           )
         } finally {
-          await service?.close()
-          await run('rm', '-f', container)
+          try {
+            await service?.close()
+          } finally {
+            await run('rm', '-f', container)
+          }
         }
       }
     } finally {
       await run('network', 'rm', name)
+      callOffCleanup()
     }
   },
   180_000,

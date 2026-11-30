@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { analyseCrawl, currentAuditConfig } from './analysis'
 import { runCrawl } from './engine'
 import { fakeSite, type Answer } from './fake-site'
-import { SITE, page, xml } from './test-site'
+import { SITE, page, xml, UNPACED } from './test-site'
 
 /**
  * What a sitemap lists. Listing is a `<loc>`; the alternates, images and videos an entry names are
@@ -32,7 +32,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
   })
 })

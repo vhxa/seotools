@@ -4,6 +4,15 @@ import type { FetchedResponse } from './fetcher'
 
 export const SITE = 'https://example.com'
 
+/**
+ * `requestsPerSecond` for a test crawl whose pacing no assertion reads: at 100 a second, the
+ * waits for a request slot were most of the time these suites took. It is high enough that no
+ * request ever waits (added to the time, its interval rounds away). A real but shorter than
+ * millisecond interval is not the same: whoever waits sleeps a whole millisecond while newcomers
+ * take the slot, again and again, so the order of requests becomes a matter of chance.
+ */
+export const UNPACED = 1_000_000_000
+
 export const SAFE_HEADERS = {
   'strict-transport-security': 'max-age=31536000',
   'content-security-policy': "default-src 'self'",

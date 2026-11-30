@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runCrawl } from '../crawl/engine'
 import { fakeSite } from '../crawl/fake-site'
 import type { AuditedUrl } from '../crawl/site-audit'
-import { SITE, page } from '../crawl/test-site'
+import { SITE, UNPACED, page } from '../crawl/test-site'
 import { ANALYSIS_WAIT_MS } from '../alerts/run'
 import { JobDeferredError, JobInterruptedError } from '../types'
 import { createCwvCollectHandler, selectVitalsPages } from './cwv-collect'
@@ -26,6 +26,11 @@ beforeEach(async () => {
   const created = await createCompany(db, { name: 'Test', domain: 'example.com' })
   if (!created.ok) throw new Error('setup')
   domainId = created.domain.id
+  // The crawls here only set the stage; Google's requests are paced by the handler, on fake timers.
+  await db.crawls.saveSettings(domainId, {
+    ...(await db.crawls.settings(domainId)),
+    requestsPerSecond: UNPACED,
+  })
   const crawl = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
   if (!crawl) throw new Error('setup')
   crawlId = crawl.id

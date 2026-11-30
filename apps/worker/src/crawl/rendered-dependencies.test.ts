@@ -12,7 +12,7 @@ import { createCompany, compareWithPrevious, type Crawl } from '@seotools/db'
 import { createTestDatabase, type Database } from '@seotools/db/test'
 import { runCrawl } from './engine'
 import { fakeSite, type Answer } from './fake-site'
-import { page, SITE } from './test-site'
+import { page, SITE, UNPACED } from './test-site'
 import { renderedOutcome } from './render-fixture'
 import { loadSite } from './site-audit'
 import { analyseCrawl, currentAuditConfig } from './analysis'
@@ -53,7 +53,7 @@ async function mode(renderingMode: 'headless' | 'http') {
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
     renderingMode,
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
     retainCrawls: null,
   })

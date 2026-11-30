@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CRAWL_FILE_RETRY_INTERVAL_MS, createCrawlFileRefresher } from './file-refresher'
 import { FetchError, type FetchedResponse, type Fetcher } from './fetcher'
 import { CRAWL_FILE_REFRESH_INTERVAL_MS, MAX_REFRESH_SITEMAPS } from './files'
+import { UNPACED } from './test-site'
 
 const log = createLogger('test', 'silent')
 const start = new Date('2026-06-15T10:00:00Z')
@@ -65,7 +66,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 1,
   })
 })

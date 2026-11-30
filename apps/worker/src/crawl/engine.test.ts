@@ -19,7 +19,7 @@ import { htmlBaseline } from './html-baseline'
 import { fakeSite, html, moved, notFound } from './fake-site'
 import { FetchError, type FetchedResponse } from './fetcher'
 import { emptyResult } from './response'
-import { SITE, page, sitemapOf, xml } from './test-site'
+import { SITE, page, sitemapOf, xml, UNPACED } from './test-site'
 
 const log = createLogger('test', 'silent')
 
@@ -33,7 +33,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
   })
 })
 afterEach(async () => {
@@ -116,6 +116,10 @@ describe('paired answers', () => {
           },
         ]),
       ),
+    })
+    await db.crawls.saveSettings(domainId, {
+      ...(await db.crawls.settings(domainId)),
+      requestsPerSecond: 100,
     })
     const { crawl } = await crawlWith(site)
     expect(crawl.pairedSummary).toMatchObject({
@@ -1424,14 +1428,15 @@ describe('priority crawl', () => {
 
 describe('interruptions', () => {
   it('stops when cancelled, removing its partial results', async () => {
-    const links = Array.from({ length: 2000 }, (_, i) => `<a href="/p${i}">x</a>`).join('')
-    const started = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
-    let cancelled = false
-    const site = fakeSite({ 'https://example.com/': html(links) })
+    // Before the crawl starts: it keeps the settings it started with.
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       requestsPerSecond: 50,
     })
+    const links = Array.from({ length: 2000 }, (_, i) => `<a href="/p${i}">x</a>`).join('')
+    const started = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
+    let cancelled = false
+    const site = fakeSite({ 'https://example.com/': html(links) })
     setTimeout(() => {
       cancelled = true
       void db.crawls.cancel(started!.id)
@@ -1453,13 +1458,14 @@ describe('interruptions', () => {
   }, 15_000)
 
   it('stops when its domain is archived, as when it is cancelled', async () => {
-    const links = Array.from({ length: 2000 }, (_, i) => `<a href="/p${i}">x</a>`).join('')
-    const started = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
-    const site = fakeSite({ 'https://example.com/': html(links) })
+    // Before the crawl starts: it keeps the settings it started with.
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       requestsPerSecond: 50,
     })
+    const links = Array.from({ length: 2000 }, (_, i) => `<a href="/p${i}">x</a>`).join('')
+    const started = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
+    const site = fakeSite({ 'https://example.com/': html(links) })
     setTimeout(() => void db.domains.archive(domainId), 200)
 
     const summary = await runCrawl(started!.id, {
@@ -1478,13 +1484,14 @@ describe('interruptions', () => {
   }, 15_000)
 
   it('stops without failing when its domain is deleted under it', async () => {
-    const links = Array.from({ length: 2000 }, (_, i) => `<a href="/p${i}">x</a>`).join('')
-    const started = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
-    const site = fakeSite({ 'https://example.com/': html(links) })
+    // Before the crawl starts: it keeps the settings it started with.
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       requestsPerSecond: 50,
     })
+    const links = Array.from({ length: 2000 }, (_, i) => `<a href="/p${i}">x</a>`).join('')
+    const started = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
+    const site = fakeSite({ 'https://example.com/': html(links) })
     setTimeout(() => void deleteDomain(db, { domainId, confirm: 'example.com' }), 200)
 
     await expect(

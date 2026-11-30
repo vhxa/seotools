@@ -34,7 +34,7 @@ import { analyseCrawl, currentAuditConfig } from './analysis'
 import { runCrawl } from './engine'
 import { fakeSite, moved, type Answer } from './fake-site'
 import { FetchError } from './fetcher'
-import { SAFE_HEADERS, SITE, page, sitemapOf, words, xml } from './test-site'
+import { SAFE_HEADERS, SITE, page, sitemapOf, words, xml, UNPACED } from './test-site'
 import { CHECKS } from './issue-checks'
 import { isValidHreflang, isWellFormedLanguageTag } from './language-codes'
 import { loadSite, parseRobotsDirectives, type AuditedUrl, type Site } from './site-audit'
@@ -838,7 +838,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
   })
 })

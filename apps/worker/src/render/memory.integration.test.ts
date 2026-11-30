@@ -9,6 +9,7 @@ import { SITE } from '../crawl/test-site'
 import { createRenderResourceCache } from './cache'
 import { RENDER_LIMITS } from './limits'
 import { createRenderService } from './service'
+import { removeDockerBrowsersOnceThisProcessEnds } from './test-browser'
 import { createSlots } from './slots'
 
 const docker = existsSync('/Applications/Docker.app/Contents/Resources/bin/docker')
@@ -42,6 +43,7 @@ it.skipIf(!available)(
   'measures the browser rendering heavy pages at 1, 2 and 4 at a time',
   async () => {
     const name = `wp8-memory-${process.pid}`
+    const callOffCleanup = removeDockerBrowsersOnceThisProcessEnds(docker, name)
     await run('network', 'create', name)
     try {
       for (const [concurrency, memory, shm] of [
@@ -197,6 +199,7 @@ it.skipIf(!available)(
       }
     } finally {
       await run('network', 'rm', name)
+      callOffCleanup()
     }
   },
   1_800_000,

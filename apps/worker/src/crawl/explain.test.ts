@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runCrawl } from './engine'
 import { requestLatestExplanations } from './explain'
 import { fakeSite, type Answer } from './fake-site'
-import { SITE, page } from './test-site'
+import { SITE, page, UNPACED } from './test-site'
 
 const log = createLogger('test', 'silent')
 let db: Database
@@ -18,7 +18,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
   })
 })

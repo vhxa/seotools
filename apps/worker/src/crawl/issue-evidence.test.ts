@@ -15,7 +15,7 @@ import { analyseCrawl } from './analysis'
 import { runCrawl } from './engine'
 import { extractHtml } from './extract'
 import { fakeSite, type Answer } from './fake-site'
-import { SITE, page, sitemapOf, words, xml } from './test-site'
+import { SITE, page, sitemapOf, words, xml, UNPACED } from './test-site'
 
 const log = createLogger('test', 'silent')
 const HTTPS_PAGE = `${SITE}/blog/post`
@@ -177,7 +177,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
   })
 })
