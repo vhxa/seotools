@@ -20,6 +20,8 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-30
+
 ### Breaking
 
 - Finding states (in progress and dismissed) and their notes are removed. Dismissed findings
