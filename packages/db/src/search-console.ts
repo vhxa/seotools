@@ -1,0 +1,170 @@
+import {
+  JOB_TYPES,
+  searchConsoleSyncJobId,
+  type SearchConsoleFailure,
+  type SearchInspection,
+  type SearchMetrics,
+} from '@seotools/core'
+
+export type SearchConsoleOutcome = SearchConsoleFailure | 'success' | 'no-data' | 'inspection-quota'
+export interface SearchConsoleProgress {
+  step: 'latest' | 'daily' | 'current' | 'previous' | 'inspection'
+  snapshotId: string
+  connectionId: string
+  finalDay?: string
+  startRow: number
+  inspected: number
+}
+export interface SearchConsoleLink {
+  domainId: string
+  property: string
+  budget: number
+  lastAttempt: Date | null
+  lastSuccess: Date | null
+  updatedAt: Date
+  outcome: SearchConsoleOutcome | null
+  runKey: string | null
+  progress: SearchConsoleProgress | null
+  inspectionDay: string | null
+  inspectionAttempts: number
+  quotaDay: string | null
+  lastInspected: number
+}
+
+export interface SearchConsoleSnapshot {
+  id: string
+  domainId: string
+  property: string
+  finalDay: string
+  currentStart: string
+  previousStart: string
+  previousEnd: string
+  startedAt: Date
+  fetchedAt: Date | null
+  currentRows: number
+  previousRows: number
+  outside: number
+  truncated: boolean
+}
+
+export interface SearchConsolePage extends SearchMetrics {
+  urlHash: string
+  baseHash: string
+  url: string
+}
+export interface SearchConsoleDaily extends SearchMetrics {
+  day: string
+}
+export interface SearchConsoleInspection {
+  urlHash: string
+  baseHash: string
+  url: string
+  inspectedAt: Date
+  result: SearchInspection
+}
+export interface SearchConsoleLease {
+  domainId: string
+  workerId: string
+  runKey: string
+  property: string
+}
+
+export interface SearchConsoleWrite {
+  link?: Partial<
+    Pick<
+      SearchConsoleLink,
+      | 'lastAttempt'
+      | 'lastSuccess'
+      | 'outcome'
+      | 'runKey'
+      | 'progress'
+      | 'quotaDay'
+      | 'lastInspected'
+    >
+  >
+  daily?: SearchConsoleDaily[]
+  snapshot?: SearchConsoleSnapshot
+  page?: {
+    id: string
+    window: 0 | 1
+    rows: SearchConsolePage[]
+    metadata: Pick<SearchConsoleSnapshot, 'currentRows' | 'previousRows' | 'outside' | 'truncated'>
+  }
+  publish?: string
+  inspection?: SearchConsoleInspection
+  reserveInspection?: { day: string }
+  abandonIncomplete?: boolean
+}
+
+export interface SearchConsoleRepository {
+  link(domainId: string): Promise<SearchConsoleLink | null>
+  configure(
+    domainId: string,
+    property: string | null,
+    budget: number,
+    now?: Date,
+  ): Promise<'saved' | 'busy' | 'missing'>
+  due(before: Date, limit: number): Promise<string[]>
+  queue(
+    domainId: string,
+    minimumAgeMs: number,
+    now?: Date,
+  ): Promise<'queued' | 'busy' | 'throttled' | 'missing'>
+  active(lease: SearchConsoleLease): Promise<boolean>
+  write(lease: SearchConsoleLease, change: SearchConsoleWrite, now?: Date): Promise<boolean>
+  latestDaily(domainId: string): Promise<string | null>
+  daily(domainId: string, start: string, end: string): Promise<SearchConsoleDaily[]>
+  latestSnapshot(domainId: string): Promise<SearchConsoleSnapshot | null>
+  snapshot(domainId: string, id: string): Promise<SearchConsoleSnapshot | null>
+  pages(
+    id: string,
+    window: 0 | 1,
+    limit: number,
+    offset: number,
+    byTraffic?: boolean,
+  ): Promise<SearchConsolePage[]>
+  inspections(domainId: string, limit: number, offset: number): Promise<SearchConsoleInspection[]>
+  inspection(domainId: string, hash: string): Promise<SearchConsoleInspection | null>
+  pagesAtPath(
+    id: string,
+    baseHash: string,
+    limit: number,
+    offset: number,
+  ): Promise<SearchConsolePage[]>
+  inspectionsAtPath(
+    domainId: string,
+    baseHash: string,
+    limit: number,
+    offset: number,
+  ): Promise<SearchConsoleInspection[]>
+  sitemapCandidates(
+    crawlId: string,
+    after: number,
+    limit: number,
+  ): Promise<{ seq: number; url: string; urlHash: string }[]>
+}
+
+export function searchConsoleJob(domainId: string, now: Date) {
+  return {
+    id: searchConsoleSyncJobId(domainId),
+    type: JOB_TYPES.searchConsoleSync,
+    payload: JSON.stringify({ domainId }),
+    status: 'pending' as const,
+    attempts: 0,
+    maxAttempts: 3,
+    runAt: now,
+    lockedAt: null,
+    lockedBy: null,
+    lastError: null,
+    result: null,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+export function searchConsoleRunKey(job: { createdAt: Date }) {
+  return job.createdAt.toISOString()
+}
+
+export const readSearchConsoleProgress = (raw: string | null) =>
+  raw ? (JSON.parse(raw) as SearchConsoleProgress) : null

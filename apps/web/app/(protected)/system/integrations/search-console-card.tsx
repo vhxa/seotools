@@ -24,10 +24,11 @@ const results = [
   'conflict',
   'disconnected',
   'revoke-failed',
-]
+] as const
 
 export async function SearchConsoleCard({ result }: { result?: string }) {
   const t = await getTranslations('SearchConsole')
+  const message = results.find((key) => key === result)
   const status = await (await searchConsoleSettings()).status()
   const redirectUri = googleCallbackUri()
   return (
@@ -56,9 +57,9 @@ export async function SearchConsoleCard({ result }: { result?: string }) {
                   ? t('states.not-connected')
                   : t('notConfigured')}
         </p>
-        {result && results.includes(result) && (
+        {message && (
           <p className="text-sm" role="status">
-            {t(`oauth.${result}`)}
+            {t(`oauth.${message}`)}
           </p>
         )}
         <div className="grid gap-2">

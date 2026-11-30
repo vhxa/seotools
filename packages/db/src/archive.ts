@@ -52,6 +52,7 @@ function guard<R extends object>(db: Database, repository: R, names: readonly (k
 export function withArchiveGuard(db: Database): Database {
   return {
     ...db,
+    searchConsole: guard(db, db.searchConsole, ['configure', 'queue']),
     crawls: guard(db, db.crawls, ['saveSettings', 'saveIgnoredParameters', 'saveRequestSecrets']),
     botTests: guard(db, db.botTests, ['start']),
     crawlSchedules: guard(db, db.crawlSchedules, ['save']),

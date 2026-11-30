@@ -1,3 +1,4 @@
+import type { SearchConsoleRepository } from './search-console'
 import type { CrawlCapacityMetrics } from '@seotools/core/capacity'
 import type { CapacityRepository } from './capacity'
 import type { CrawlDiscoverySettings } from '@seotools/core/crawl/discovery'
@@ -1951,6 +1952,7 @@ export interface Database {
   readonly reportLinks: ReportLinkRepository
   readonly incidents: IncidentRepository
   readonly userPreferences: UserPreferencesRepository
+  readonly searchConsole: SearchConsoleRepository
   readonly vitals: VitalsRepository
   readonly dialect: Dialect
   readonly jobs: JobRepository

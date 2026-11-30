@@ -1,0 +1,105 @@
+import { crawlUrlHash, searchConsoleSyncJobId } from '@seotools/core'
+import { describe, expect, it } from 'vitest'
+import { searchConsoleRunKey } from '../search-console'
+import type { Database } from '../types'
+import { createCompany } from '../workspace'
+
+export async function searchConsoleFixture(db: Database, domainId: string, url: string) {
+  const now = new Date()
+  const property = new URL(url).origin + '/'
+  await db.searchConsole.configure(domainId, property, 2, now)
+  const jobId = searchConsoleSyncJobId(domainId)
+  const workerId = 'search-console-fixture'
+  const lease = { domainId, property, workerId, runKey: searchConsoleRunKey({ createdAt: now }) }
+  const metrics = { clicks: 4, impressions: 12, ctr: 1 / 3, position: 2 }
+  const urlHash = crawlUrlHash(url)
+  const page = { url, urlHash, baseHash: urlHash, ...metrics }
+  return { now, property, lease, jobId, workerId, metrics, page }
+}
+
+export function describeSearchConsole(getDb: () => Database) {
+  it('switches snapshots atomically, enforces leases and drops data when changing properties', async () => {
+    const db = getDb()
+    const result = await createCompany(db, { name: 'Search', domain: 'search.example.com' })
+    if (!result.ok) throw new Error('test domain')
+    const { id } = result.domain
+    const { now, lease, workerId, metrics, page, jobId } = await searchConsoleFixture(
+      db,
+      id,
+      'https://search.example.com/',
+    )
+    const later = new Date(now.getTime() + 1)
+    expect(await db.searchConsole.due(later, 500)).toContain(id)
+    expect(await db.searchConsole.queue(id, 0)).toBe('busy')
+    expect(await db.searchConsole.write(lease, {})).toBe(false)
+    await db.jobs.claim({ workerId, now, limit: 1, types: ['search-console.sync'] })
+    expect(await db.searchConsole.active(lease)).toBe(true)
+    expect(await db.searchConsole.active({ ...lease, workerId: 'stale' })).toBe(false)
+    expect(await db.searchConsole.configure(id, null, 2)).toBe('busy')
+    const snapshot = {
+      id: 'test-draft',
+      domainId: id,
+      property: lease.property,
+      finalDay: '2026-01-31',
+      currentStart: '2026-01-04',
+      previousStart: '2025-12-07',
+      previousEnd: '2026-01-03',
+      startedAt: now,
+      fetchedAt: null,
+      currentRows: 0,
+      previousRows: 0,
+      outside: 0,
+      truncated: false,
+    }
+    await db.searchConsole.write(lease, {
+      snapshot,
+      daily: [{ day: snapshot.finalDay, ...metrics }],
+      link: { lastAttempt: now },
+    })
+    await db.searchConsole.write(lease, {
+      page: {
+        id: snapshot.id,
+        window: 0,
+        rows: [page],
+        metadata: { currentRows: 1, previousRows: 0, outside: 0, truncated: false },
+      },
+    })
+    expect(await db.searchConsole.latestSnapshot(id)).toBeNull()
+    await db.searchConsole.write(lease, { publish: snapshot.id })
+    expect(await db.searchConsole.latestSnapshot(id)).toMatchObject({
+      id: snapshot.id,
+      currentRows: 1,
+    })
+    expect(await db.searchConsole.pagesAtPath(snapshot.id, page.baseHash, 10, 0)).toMatchObject([
+      page,
+    ])
+    for (const expected of [true, true, false]) {
+      expect(
+        await db.searchConsole.write(lease, { reserveInspection: { day: snapshot.finalDay } }),
+      ).toBe(expected)
+    }
+    await db.jobs.complete({ id: jobId, workerId })
+    expect(await db.searchConsole.queue(id, 3600_000, later)).toBe('throttled')
+    expect(await db.searchConsole.configure(id, 'sc-domain:search.example.com', 200, later)).toBe(
+      'saved',
+    )
+    expect(await db.searchConsole.latestSnapshot(id)).toBeNull()
+    expect(await db.searchConsole.latestDaily(id)).toBeNull()
+    expect(await db.searchConsole.write(lease, {})).toBe(false)
+  })
+
+  describe('Search Console OAuth settings', () => {
+    it('only exchanges the stored revision once', async () => {
+      const { settings } = getDb()
+      const key = 'testing.search-console-cas'
+      const first = { value: 'ciphertext', encrypted: true }
+      expect(await settings.compareAndSet(key, null, first)).toBe(true)
+      expect(await settings.compareAndSet(key, null, first)).toBe(false)
+      const consumed = await Promise.all([
+        settings.compareAndSet(key, first, null),
+        settings.compareAndSet(key, first, null),
+      ])
+      expect(consumed.sort()).toEqual([false, true])
+    })
+  })
+}

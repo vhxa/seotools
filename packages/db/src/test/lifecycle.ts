@@ -1,3 +1,4 @@
+import { searchConsoleFixture } from './search-console'
 import {
   emptyVitals,
   DEFAULT_CRAWL_SETTINGS,
@@ -93,6 +94,41 @@ export function describeLifecycle(
       })
       const url = `https://${host}/`
       const other = `https://${host}/about`
+      const fixture = await searchConsoleFixture(db, domainId, url)
+      await db.jobs.claim({
+        workerId: fixture.workerId,
+        now: fixture.now,
+        limit: 1,
+        types: ['search-console.sync'],
+      })
+      const snapshot = {
+        id: fixture.jobId,
+        domainId,
+        property: fixture.property,
+        finalDay: '2026-03-01',
+        currentStart: '2026-02-02',
+        previousStart: '2026-01-05',
+        previousEnd: '2026-02-01',
+        startedAt: fixture.now,
+        fetchedAt: null,
+        currentRows: 1,
+        previousRows: 0,
+        outside: 0,
+        truncated: false,
+      }
+      await db.searchConsole.write(fixture.lease, {
+        snapshot,
+        daily: [{ day: snapshot.finalDay, ...fixture.metrics }],
+        page: {
+          id: snapshot.id,
+          window: 0,
+          rows: [fixture.page],
+          metadata: { currentRows: 1, previousRows: 0, outside: 0, truncated: false },
+        },
+        inspection: { ...fixture.page, inspectedAt: fixture.now, result: { verdict: 'PASS' } },
+        publish: snapshot.id,
+      })
+      await db.jobs.complete({ id: fixture.jobId, workerId: fixture.workerId })
       await db.crawls.saveSettings(domainId, { ...DEFAULT_CRAWL_SETTINGS, concurrency: 3 })
       await db.crawls.saveRequestSecrets(domainId, 'v1:ciphertext')
       const member = await db.users.create({
