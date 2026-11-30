@@ -17,7 +17,7 @@ vi.mock('next-intl/server', () => ({
       messages: locale === 'es' ? es : en,
       namespace: namespace as never,
     }),
-  getFormatter: async ({ locale }: { locale: string }) => createFormatter({ locale }),
+  getFormatter: async ({ locale }: { locale: 'en' | 'es' }) => createFormatter({ locale }),
 }))
 
 const SECRET = 'zz_secret_tracking_param'
