@@ -437,6 +437,8 @@ export type CrawlSecondPass =
 export interface Crawl {
   startedBuild: BuildInfo | null
   runBuilds: CrawlRunBuilds | null
+  /** Distinct extraction versions used during execution. Null implies the legacy version. */
+  extractionVersions: number[] | null
   analysisBuild: BuildInfo | null
   discoverySettings: CrawlDiscoverySettings | null
   rendering: CrawlRendering | null
@@ -826,7 +828,12 @@ export interface CrawlRepository {
     page: { after: string | null; limit: number },
   ): Promise<StructureUrl[]>
   /** Moves an active crawl to `running`. `null` when it is no longer active (e.g. cancelled). */
-  markRunning(id: string, build?: BuildInfo, renderSlots?: number): Promise<Crawl | null>
+  markRunning(
+    id: string,
+    build?: BuildInfo,
+    renderSlots?: number,
+    extractionVersion?: number,
+  ): Promise<Crawl | null>
   updateCounts(id: string, counts: CrawlCounts): Promise<void>
   saveRobots(id: string, robots: CrawlRobotsFiles): Promise<void>
   /** Ends an active crawl, recounting its URLs. `false` if it had already ended. */

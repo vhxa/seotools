@@ -198,7 +198,7 @@ export async function analyseCrawl(
   // Loading captures retain positive findings; their persisted renderCoverage.unsettled makes
   // absent non-page-local document/graph findings unobserved in compare.observe (including alerts).
   if (crawl.rendering?.mode !== 'rendered') unobserved.push(...PAGE_ISSUES_IDS_FOR_RENDERING)
-  else if (site.rendersUnobserved > 0) unobserved.push(...RENDERED_GRAPH_ISSUES)
+  if (site.rendersUnobserved > 0) unobserved.push(...RENDERED_GRAPH_ISSUES)
   const saved = await db.crawls.saveAnalysis({
     crawlId,
     issues,
@@ -210,10 +210,11 @@ export async function analyseCrawl(
     audit: {
       snapshot: {
         ...config,
+        ...(crawl.rendering?.mode === 'rendered' || site.rendersUnobserved > 0
+          ? { rendersUnobserved: site.rendersUnobserved, renderCoverage: site.renderCoverage }
+          : {}),
         ...(crawl.rendering?.mode === 'rendered'
           ? {
-              rendersUnobserved: site.rendersUnobserved,
-              renderCoverage: site.renderCoverage,
               documentCoverage: {
                 complete: site.urls.filter(
                   (url) => url.contentPage && url.documentObservation === 'complete',

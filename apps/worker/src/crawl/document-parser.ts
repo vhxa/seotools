@@ -4,29 +4,51 @@ import { Parser, type Handler } from 'htmlparser2'
  * separately so the serialization's template wrappers do not hide observed content. */
 export function parseActiveHtml(html: string, handler: Partial<Handler>, shadowMarker?: string) {
   const templates: boolean[] = []
-  let inertDepth = 0
-  const parser = new Parser({
+  const inertScopes: Map<string, number>[] = []
+  // htmlparser2 can unwind its stack all the way to a matching ancestor. Within an inert fragment
+  // that would close the template and wrongly make the rest of its content live.
+  const parser = new (class extends Parser {
+    override onclosetag(start: number, endIndex: number) {
+      const scope = inertScopes.at(-1)
+      if (scope) {
+        const name = html.slice(start, endIndex).toLowerCase()
+        if (name !== 'template' && !scope.has(name)) {
+          this.startIndex = endIndex + 1
+          return
+        }
+      }
+      super.onclosetag(start, endIndex)
+    }
+  })({
     onopentag(name, attributes, implied) {
+      const scope = inertScopes.at(-1)
       if (name === 'template') {
         const inert =
-          inertDepth > 0 ||
-          !shadowMarker ||
-          attributes['data-seotools-shadow-root'] !== shadowMarker
+          !!scope || !shadowMarker || attributes['data-seotools-shadow-root'] !== shadowMarker
         templates.push(inert)
-        if (inert) inertDepth++
-        return
+        if (inert) inertScopes.push(new Map())
+      } else if (scope) {
+        const tag = name.toLowerCase()
+        scope.set(tag, (scope.get(tag) ?? 0) + 1)
+      } else {
+        handler.onopentag?.(name, attributes, implied)
       }
-      if (inertDepth === 0) handler.onopentag?.(name, attributes, implied)
     },
     onclosetag(name, implied) {
+      const scope = inertScopes.at(-1)
       if (name === 'template') {
-        if (templates.pop()) inertDepth--
-        return
+        if (templates.pop()) inertScopes.pop()
+      } else if (scope) {
+        const tag = name.toLowerCase()
+        const count = scope.get(tag) ?? 0
+        if (count <= 1) scope.delete(tag)
+        else scope.set(tag, count - 1)
+      } else {
+        handler.onclosetag?.(name, implied)
       }
-      if (inertDepth === 0) handler.onclosetag?.(name, implied)
     },
     ontext(text) {
-      if (inertDepth === 0) handler.ontext?.(text)
+      if (inertScopes.length === 0) handler.ontext?.(text)
     },
     onend() {
       handler.onend?.()

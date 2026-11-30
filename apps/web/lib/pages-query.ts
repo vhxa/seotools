@@ -184,7 +184,7 @@ function blockedByView(view: CrawlUrlView, key: FilterKey): NotApplied | null {
  */
 export function filterAvailability(
   view: CrawlUrlView,
-  context: { auditData: boolean; rendered: boolean },
+  context: { auditData: boolean; rendered: boolean; servedTruncated?: boolean },
 ): { audit: NotApplied | null; type: NotApplied | null; rendering: NotApplied | null } {
   return {
     audit: blockedByView(view, 'indexability') ?? (context.auditData ? null : 'no-audit-data'),
@@ -201,7 +201,7 @@ export function filterAvailability(
  */
 export function unappliedFilters(
   query: Pick<DetailQuery, 'view' | FilterKey>,
-  context: { auditData: boolean; rendered: boolean },
+  context: { auditData: boolean; rendered: boolean; servedTruncated?: boolean },
 ): Partial<Record<FilterKey, NotApplied>> {
   const availability = filterAvailability(query.view, context)
   const unapplied: Partial<Record<FilterKey, NotApplied>> = {}
@@ -211,7 +211,11 @@ export function unappliedFilters(
       key === 'type'
         ? availability.type
         : key === 'rendering'
-          ? availability.rendering
+          ? query.rendering === 'truncated' &&
+            context.servedTruncated &&
+            availability.rendering === 'html-crawl'
+            ? null
+            : availability.rendering
           : AUDIT_FILTERS.includes(key)
             ? availability.audit
             : null

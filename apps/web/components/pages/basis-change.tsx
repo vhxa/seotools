@@ -24,6 +24,8 @@ export function useDescribeBasisChange(): (change: BasisChange) => string {
         return t('basis.settings', {
           settings: format.list(change.settings.map((setting) => t(`basis.setting.${setting}`))),
         })
+      case 'extractionVersion':
+        return t('basis.extractionVersion')
       case 'catalog':
         return t('basis.catalog')
       case 'rules':

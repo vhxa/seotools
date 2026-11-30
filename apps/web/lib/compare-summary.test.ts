@@ -85,6 +85,15 @@ describe('summarizeComparison', () => {
     ).toMatchObject({ changed: ['maxDepth', 'maxUrls'], unrecorded: [] })
   })
 
+  it('names the extraction change alongside the crawl settings', () => {
+    const lines = summary({
+      base: recorded(),
+      target: { ...recorded(), extractionVersions: [2] },
+    })
+    expect(line(lines, 'settings')).toMatchObject({ changed: ['extractionVersion'] })
+    expect(line(lines, 'findings')).toMatchObject({ basis: 'extractionVersion' })
+  })
+
   it('says what a crawl from before 0.8.0 did not record, never that it is the same', () => {
     const settings = line(summary({ base: legacy }), 'settings')
     expect(settings).toMatchObject({ changed: ['ignoredParameters'] })

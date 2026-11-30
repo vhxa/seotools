@@ -62,6 +62,7 @@ interface Page {
 }
 
 interface CrawlSpec {
+  extractionVersion?: number
   ignored?: string[]
   rendered?: boolean
   status?: 'completed' | 'incomplete'
@@ -199,6 +200,8 @@ export function describeComparisonReasons(
       await db.crawls.saveIgnoredParameters(domainId, spec.ignored ?? [])
       const crawl = await db.crawls.start({ domainId, type: 'full', trigger: 'manual' })
       if (!crawl) throw new Error('crawl did not start')
+      if (spec.extractionVersion !== undefined)
+        await db.crawls.markRunning(crawl.id, undefined, undefined, spec.extractionVersion)
       const seqs = new Map<string, number>()
       for (const path of Object.keys(pages)) seqs.set(path, ++seq)
       const foundFrom = new Map<string, { from: string; kind: CrawlLinkKind }>()
@@ -758,6 +761,16 @@ export function describeComparisonReasons(
       '/page/3': {},
       '/other': {},
     }
+
+    it('does not claim a linked, unlinked or unstable URL across extraction versions', async () => {
+      const { rows } = await explained(
+        { ...blog, '/other': { links: ['/child'] }, '/child': { links: ['/other'] } },
+        { '/': { links: ['/blog', '/new'] }, '/blog': {}, '/new': {} },
+        { target: { extractionVersion: 2, pairs: [pairOf('/blog', [], ['/page/3'])] } },
+      )
+      for (const path of ['/page/3', '/other', '/child', '/new'])
+        expect(rows.get(path)?.reason, path).toBe('unknown')
+    })
 
     it("says the site answered differently only with WP3's witness of the discovering link", async () => {
       // The later crawl read /blog without /page/3, and its repeat had it: the site varied.

@@ -42,7 +42,8 @@ Raspberry Pi to a VPS.
 - **History and exports**: compare crawls (each URL one of them lacks says why, from what they
   stored, and can be checked again now), follow a URL's history, recheck individual URLs and
   export pages, findings, links and redirects as CSV. New crawls keep their discovery settings
-  and the builds that queued, ran and analysed them. Administration warns about mixed or outdated workers.
+  and the builds that queued, ran and analysed them. Comparisons flag changes in how seotools reads
+  pages. Administration warns about mixed or outdated workers.
 - **Crawl files and bot access**: inspect `robots.txt` with each AI bot's access, sitemaps, `llms.txt`
   and optional `ads.txt`, `security.txt`, feeds, OpenSearch and IndexNow. From robots.txt, compare
   homepage responses to published bot User-Agent strings on demand; simulated requests cannot

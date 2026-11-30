@@ -90,7 +90,7 @@ export function parseRobots(text: string): ParsedRobots {
 // Google robotstxt, MaybeEscapePattern: https://github.com/google/robotstxt/blob/master/robots.cc#L146-L199
 const utf8 = new TextEncoder()
 const escapedPattern = (pattern: string) =>
-  pattern.replace(/%[0-9a-fA-F]{2}|[^\x00-\x7f]+/gu, (part) =>
+  pattern.replace(/%[0-9a-fA-F]{2}|[\u0080-\u{10ffff}]+/gu, (part) =>
     part.startsWith('%')
       ? part.toUpperCase()
       : Array.from(utf8.encode(part), (byte) => `%${byte.toString(16).toUpperCase()}`).join(''),

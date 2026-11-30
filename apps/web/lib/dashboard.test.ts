@@ -200,3 +200,14 @@ describe('basisChanges', () => {
     expect(point && basisChanges(point.basis, point.basis)).toEqual([])
   })
 })
+
+it('breaks dashboard trends when extraction changes or the crawl used mixed versions', () => {
+  const points = drawn([
+    crawl(DAY),
+    crawl(2 * DAY, { extractionVersions: [2] }),
+    crawl(3 * DAY, { extractionVersions: [2] }),
+    crawl(4 * DAY, { extractionVersions: [1, 2] }),
+  ])
+  expect(points.map((point) => point.segment)).toEqual([0, 1, 1, 2])
+  expect(points[1]?.changes).toContainEqual({ kind: 'extractionVersion' })
+})

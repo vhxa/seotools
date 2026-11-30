@@ -34,6 +34,14 @@ describe('extractHtml', () => {
     expect(extractHtml(before + inert + after, PAGE)).toEqual(extractHtml(before + after, PAGE))
   })
 
+  it('does not let an unmatched closing tag inside a template expose its links', () => {
+    const html =
+      '<main><template></main><a href="/inert">Inert</a></template><a href="/real">Real</a></main>'
+    expect(extractHtml(html, PAGE).links).toMatchObject([
+      { url: 'https://example.com/real', context: { region: 'main' } },
+    ])
+  })
+
   it('reads the data of a page', () => {
     const page = extractHtml(
       `<html><head>

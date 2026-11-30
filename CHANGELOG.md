@@ -28,11 +28,32 @@ which moves the entries of `[Unreleased]` into the new version.
   decision note and "dismissed by/at" columns, and its "State" column is now "Disposition"
   (pending, secondary or accepted).
 
+### Changed
+
+- The first crawl after updating marks document and link findings as unverified against the previous
+  crawl because seotools changed how it reads pages. The overview trend also breaks there.
+
+### Fixed
+
+- Unicode byte order marks take precedence over conflicting charset declarations, keeping served
+  titles in agreement with the browser.
+- Robots.txt rules with non-ASCII paths match the corresponding percent-encoded URLs.
+- HTML and rendered crawls ignore references and page facts inside inert templates.
+- Finding evidence samples are stable across different discovery orders.
+- The overview identifies pages cut at the HTML body limit. Those crawls leave orphan, click depth
+  and incoming link findings unknown wherever a missing link could change the result.
+- SQLite-to-PostgreSQL copies collect planner statistics before returning, so the first queries can
+  plan against the copied data.
+
 ### Upgrade notes
 
 - The migration drops the finding states table. To go back to 0.9, restore the backup taken
   before updating. The first analysis after updating makes formerly dismissed findings count
   again in retained crawls where they are still detected.
+
+- This version adds a migration to record how crawls extracted pages. Going back requires restoring
+  the pre-update backup.
+- Startup reanalysis applies the updated robots.txt and HTML coverage checks to stored crawls.
 
 ## [0.9.0] - 2026-11-27
 

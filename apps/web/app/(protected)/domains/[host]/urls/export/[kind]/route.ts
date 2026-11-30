@@ -14,7 +14,7 @@ import {
   type Translate,
 } from '@/lib/pages-export'
 import { listingOf, parseDetailQuery, unappliedFilters } from '@/lib/pages-query'
-import { isRenderedCrawl } from '@/lib/rendering'
+import { isRenderedCrawl, servedTruncatedCount } from '@/lib/rendering'
 import { requireDomain } from '@/lib/workspace'
 import { dynamicTranslator } from '@/lib/dynamic-translator'
 
@@ -59,6 +59,7 @@ export async function GET(
   const unapplied = unappliedFilters(query, {
     auditData: crawl.pagesAudit != null,
     rendered: isRenderedCrawl(crawl),
+    servedTruncated: servedTruncatedCount(crawl) > 0,
   })
   const listing = { crawlId: crawl.id, ...listingOf(query, unapplied) }
   const expected = await db.crawls.countListed(listing)

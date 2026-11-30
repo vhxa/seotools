@@ -17,3 +17,7 @@ export function renderCoverageOf(crawl: Pick<Crawl, 'rendering' | 'renderObserva
 /** Why the coverage of a rendered crawl is not known: it was never analysed, or the analysis left it out. */
 export const coverageGapOf = (crawl: Pick<Crawl, 'auditVersion'>) =>
   crawl.auditVersion === null ? ('not-analysed' as const) : ('not-recorded' as const)
+
+/** The analysis counted truncated served pages in an HTML crawl. */
+export const servedTruncatedCount = (crawl: Pick<Crawl, 'rendering' | 'renderObservation'>) =>
+  isRenderedCrawl(crawl) ? 0 : (crawl.renderObservation?.causes?.truncated ?? 0)

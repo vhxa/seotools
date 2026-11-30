@@ -912,7 +912,7 @@ export function parseAuditSnapshot(raw: string | null): AuditSnapshot | null {
   }
 }
 
-/** What a rendered crawl's analysis recorded of how many pages it saw completely. */
+/** What a crawl's analysis recorded of how many pages it could not see completely. */
 export interface RenderObservation {
   unobserved: number
   /** Absent in snapshots that kept only the total. */
@@ -920,15 +920,13 @@ export interface RenderObservation {
 }
 
 const renderObservationSchema = z.object({
-  rendering: z.literal('rendered'),
   rendersUnobserved: z.number().int().min(0),
   renderCoverage: renderCoverageSchema.optional(),
 })
 
 /**
- * The render coverage of a stored snapshot, read on its own: it does not depend on the rules of the
- * snapshot being readable. `null`: the crawl was not rendered, was never analysed, or its analysis
- * did not record it, which is not the same as every page being whole.
+ * Coverage of a stored snapshot, read independently of its rules. A missing value means the
+ * analysis did not record coverage.
  */
 export function parseRenderObservation(raw: string | null): RenderObservation | null {
   if (raw === null) return null

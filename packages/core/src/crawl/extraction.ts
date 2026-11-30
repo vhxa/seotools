@@ -1,6 +1,21 @@
 import { parse } from 'css-what'
 import { z } from '../zod'
 
+/** Bump when crawling the same response can record different document or graph facts. */
+export const EXTRACTION_VERSION = 2
+
+export const LEGACY_EXTRACTION_VERSION = 1
+
+/** A mixed crawl cannot show that both sides extracted any given page the same way. */
+export function sameExtraction(
+  before: readonly number[] | null | undefined,
+  after: readonly number[] | null | undefined,
+): boolean {
+  const left = before ?? [LEGACY_EXTRACTION_VERSION]
+  const right = after ?? [LEGACY_EXTRACTION_VERSION]
+  return left.length === 1 && right.length === 1 && left[0] === right[0]
+}
+
 /**
  * Custom extraction: values a domain asks the crawler to read from every page with a CSS selector,
  * such as a price, an author or a product id. What a page said, bounded, kept with the page; never

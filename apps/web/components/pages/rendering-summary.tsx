@@ -5,7 +5,12 @@ import { useFormatter, useTranslations } from 'next-intl'
 import { HelpDisclosure, InfoHelp } from '@/components/help'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { detailHref, parseDetailQuery } from '@/lib/pages-query'
-import { coverageGapOf, renderCoverageOf } from '@/lib/rendering'
+import {
+  coverageGapOf,
+  isRenderedCrawl,
+  renderCoverageOf,
+  servedTruncatedCount,
+} from '@/lib/rendering'
 
 /**
  * What a finding group of the block counts. Each issue is listed on its own: one page can have
@@ -58,6 +63,33 @@ export function RenderingSummary({
   const format = useFormatter()
   const coverage = renderCoverageOf(crawl)
   const query = parseDetailQuery({})
+  if (!isRenderedCrawl(crawl)) {
+    const count = servedTruncatedCount(crawl)
+    if (count === 0) return null
+    return (
+      <section aria-labelledby="html-coverage">
+        <Card>
+          <CardHeader>
+            <CardTitle id="html-coverage">{t('htmlCoverage.title')}</CardTitle>
+            <CardDescription>{t('htmlCoverage.unknown')}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Link
+              href={detailHref(host, query, {
+                crawl: crawl.id,
+                view: 'pages',
+                rendering: 'truncated',
+              })}
+              className="text-sm underline underline-offset-2"
+            >
+              {t('htmlCoverage.pages', { count })}
+            </Link>
+          </CardContent>
+        </Card>
+      </section>
+    )
+  }
+
   const found = new Map(issueCounts.map((row) => [row.issue, row.pages]))
   const rendered = counts
     ? Object.values(counts).reduce((sum, n) => sum + n, 0) - counts.failed

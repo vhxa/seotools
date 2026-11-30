@@ -27,7 +27,7 @@ import type { CrawlLinkKind, CrawlUrlSource } from './types'
  * Bumped whenever the rules here change what a URL is given, so that stored explanations made
  * with older rules are worked out again instead of being shown.
  */
-export const EXPLANATION_VERSION = 3
+export const EXPLANATION_VERSION = 4
 
 /**
  * - `merged`: the later crawl ignores a parameter, so two addresses of the earlier crawl are one
@@ -346,6 +346,8 @@ export function narrower(
 
 /** What `classifyDifference` needs of a URL that is not merged or split. */
 export interface DifferenceInput {
+  /** False when extraction may have changed which links were read. */
+  sameExtraction?: boolean
   side: ComparisonSide
   /** How U was first put in its crawl (`crawl_urls.source`). */
   source: CrawlUrlSource | string
@@ -451,7 +453,9 @@ export function classifyDifference(input: DifferenceInput): Explanation {
     return result('limit', narrowed === null ? 'unrecorded' : narrowed ? 'narrowed' : null)
   }
   if (input.varied !== null) {
-    return result('unstable', null, { count: 1, ...input.varied })
+    return input.sameExtraction === false
+      ? result('unknown', null)
+      : result('unstable', null, { count: 1, ...input.varied })
   }
   for (const name of UNKNOWN_ORDER) {
     if (has(name)) return result('unknown', name, input.classes[name]!)
@@ -475,6 +479,7 @@ export function classifyDifference(input: DifferenceInput): Explanation {
     return result('settings', name === 'depth-setting' ? 'depth' : name, input.classes[name]!)
   }
   if (!has('not-seen')) {
+    if (input.sameExtraction === false) return result('unknown', null)
     return result(
       input.side === 'base' ? 'unlinked' : 'linked',
       null,

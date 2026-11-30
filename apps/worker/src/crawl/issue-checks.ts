@@ -36,6 +36,7 @@ import {
   relationsApply,
 } from './relations'
 import {
+  addEvidenceSample,
   comparable,
   followRedirects,
   isGuess,
@@ -293,9 +294,8 @@ const linkedTargets =
     if (picked.size === 0) return false
     const urls: string[] = []
     for (const target of picked) {
-      if (urls.length >= MAX_EVIDENCE_ITEMS) break
       const address = boundedUrl(target.url.url)
-      if (address) urls.push(address)
+      if (address) addEvidenceSample(urls, address, (url) => url)
     }
     return backedBy({ kind: 'related-urls', total: picked.size, urls })
   }
@@ -770,6 +770,7 @@ export const CHECKS: Record<PageIssueId, Check> = {
       backedBy({ kind: 'related-urls', total: url.renderedAnchorsOut, urls: url.renderedLinksTo }),
   ),
   'orphan-in-sitemap': (url, site) =>
+    graphAbsenceKnown(site) &&
     (site.config.rendering !== 'rendered' || site.linksComplete) &&
     url.contentPage &&
     url.sitemaps > 0 &&
@@ -1004,7 +1005,7 @@ function acceptedRelations(url: AuditedUrl, site: Site): AcceptedFinding[] {
     if (!target) return
     entry.total++
     const address = boundedUrl(target.url.url)
-    if (address && entry.related.length < MAX_EVIDENCE_ITEMS) entry.related.push(address)
+    if (address) addEvidenceSample(entry.related, address, (url) => url)
   }
 
   const canonical = url.facts && notIndexableCanonical(url, site)

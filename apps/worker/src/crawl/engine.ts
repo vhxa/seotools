@@ -1,3 +1,4 @@
+import { EXTRACTION_VERSION } from '@seotools/core/crawl/extraction'
 import { capacityLimits } from '@seotools/core/capacity'
 import { getWorkerBuildInfo } from '../build-info'
 import { createHmac, createHash } from 'node:crypto'
@@ -148,6 +149,7 @@ export async function runCrawl(
     crawlId,
     getWorkerBuildInfo(),
     options.renderService?.concurrency,
+    EXTRACTION_VERSION,
   )
   // Cancelled before it got to run. Its job has nothing left to do.
   if (!crawl) return null

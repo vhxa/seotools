@@ -1222,3 +1222,38 @@ it('retains cross-basis and crawl-wide unknown rows even when both crawls report
     }),
   ).toMatchObject({ kind: 'excluded' })
 })
+
+it('keeps non-response findings unverified across extraction changes or mixed crawls', () => {
+  for (const [before, after] of [
+    [null, [2]],
+    [[2], [1, 2]],
+    [
+      [1, 2],
+      [1, 2],
+    ],
+  ] as const) {
+    const base = facts({ extractionVersions: before })
+    const target = facts({ extractionVersions: after })
+    for (const issue of ['title-missing', 'deep-page', 'og-missing']) {
+      expect(
+        classifyFinding(issue, {
+          base: seen([issue], {}, base),
+          target: seen([issue], {}, target),
+        }),
+      ).toMatchObject({ kind: 'unverified', reportedBy: 'both', reasons: ['extractionVersion'] })
+    }
+    expect(
+      classifyFinding('slow-response', {
+        base: seen(['slow-response'], {}, base),
+        target: seen([], {}, target),
+      }),
+    ).toMatchObject({ kind: 'resolved' })
+  }
+  expect(
+    classifyFinding('title-missing', {
+      base: seen([], {}, facts({ extractionVersions: [2] })),
+      target: seen(['title-missing'], {}, facts({ extractionVersions: [2] })),
+      earlier: [seen(['title-missing'])],
+    }),
+  ).toMatchObject({ kind: 'new' })
+})

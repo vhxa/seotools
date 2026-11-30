@@ -631,6 +631,9 @@
         "html-crawl": "This crawl did not render its pages, so there is no rendering state to filter by."
       },
       "rendering": {
+        "htmlCoverage": "HTML coverage",
+        "htmlAll": "Any HTML coverage",
+        "truncated": "Truncated HTML",
         "label": "Rendering",
         "all": "Any rendering state",
         "complete": "Complete",
@@ -2935,6 +2938,7 @@
       "incomplete": "a crawl stopped at its URL limit and this finding depends on other pages",
       "catalog": "the issue catalogs differ",
       "audit": "the audit configuration or the expectation for the URL differs",
+      "extractionVersion": "seotools changed how it reads pages",
       "unobserved": "a crawl could not completely observe the input this check needs",
       "basis": "one crawl read the served HTML and the other the rendered page: only findings about the server's answer can be compared"
     },
@@ -3101,6 +3105,7 @@
       "settings": {
         "renderingMode": "rendering",
         "renderWaitMs": "rendering wait",
+        "extractionVersion": "seotools changed how it reads pages",
         "renderOmittedHosts": "hosts left out of rendering",
         "ignoredParameters": "ignored parameters",
         "includePrefixes": "paths to include",
@@ -3128,6 +3133,7 @@
         "both": "Both crawls stopped at their URL limit."
       },
       "findings": {
+        "extractionVersion": "Seotools changed how it reads pages. Only findings about the server’s response can be compared.",
         "usual": "Findings compare as usual.",
         "basis": "Only findings about the server's answer compare: one crawl read the HTML and the other the rendered page.",
         "unanalysed": "Findings cannot be compared: a crawl was not analysed.",
@@ -3818,6 +3824,7 @@
       "ignoredAdded": "Now ignores{count, plural, one { parameter} other { parameters}} {parameters}{more, plural, =0 {} other { and # more}}",
       "ignoredRemoved": "No longer ignores{count, plural, one { parameter} other { parameters}} {parameters}{more, plural, =0 {} other { and # more}}",
       "settings": "Crawl settings changed: {settings}",
+      "extractionVersion": "Seotools changed how it reads pages",
       "catalog": "Issue checks changed",
       "rules": "Rules changed",
       "setting": {
@@ -4483,6 +4490,11 @@
     }
   },
   "RenderingSummary": {
+    "htmlCoverage": {
+      "title": "HTML coverage",
+      "pages": "{count, plural, one {View # truncated page} other {View # truncated pages}}",
+      "unknown": "Some HTML exceeded the size limit. Findings about orphan pages, click depth and incoming links are unknown for this crawl."
+    },
     "title": "JavaScript rendering",
     "help": "This crawl opened its pages in a browser. Here: what only appears after rendering, and how many pages could not be observed completely.",
     "rendered": "{count, plural, one {# page rendered in a browser} other {# pages rendered in a browser}}",

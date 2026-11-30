@@ -114,6 +114,7 @@ export const RENDER_FILTERS = [
   'loading',
   'redirect',
   'incomplete',
+  'truncated',
   'not-rendered',
 ] as const
 export type RenderFilter = (typeof RENDER_FILTERS)[number]
@@ -131,6 +132,8 @@ export function renderFilterStates(filter: RenderFilter): readonly RenderState[]
       return ['redirect']
     case 'incomplete':
       return INCOMPLETE_RENDER_STATES
+    case 'truncated':
+      return ['truncated']
     case 'not-rendered':
       return null
   }

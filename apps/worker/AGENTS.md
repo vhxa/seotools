@@ -27,7 +27,7 @@ apps/worker/         # Background job runner + handlers (example.echo, mail.send
 - Crawl files (robots.txt, sitemaps, llms.txt and the optional ones) live in `crawl_files`, one row per URL with what the last request answered, written by both full crawls and the daily refresher (`createCrawlFileRefresher`). Add a new kind in `crawlFileRequests` (`@seotools/core`), so both request it; an optional one also goes in `OPTIONAL_CRAWL_FILES`, which gives it a settings switch, a sidebar entry and a page under `crawl-files/[kind]`.
 - What these files contain is untrusted: parse it without backtracking regexes, and link a URL taken from one only after `normalizeCrawlUrl`, which refuses `javascript:` and the like.
 
-- Supply served documents to the rendering browser with the same charset selected by `textCharset` for `decodeText`; keep an existing header charset and add the selected charset when the header has none.
+- Supply served documents to the rendering browser with the same charset selected by `textCharset` for `decodeText`; a Unicode BOM takes precedence over both the header and the meta charset. Send the selected charset in the header and retain the original bytes.
 
 - A rendered crawl never continues on HTML when its browser is unavailable: pause the drain, retain queued URLs and persist its cumulative recovery allowance; shutdown hands the job back. Commit each served result and its render observation in the same transaction.
 

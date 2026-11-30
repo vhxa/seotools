@@ -416,8 +416,18 @@ const storedAlike = (file: AuditedUrl) => {
   return size !== undefined && size.references === undefined
 }
 
-const byAddress = (a: AuditedUrl, b: AuditedUrl) =>
-  a.url.url < b.url.url ? -1 : a.url.url > b.url.url ? 1 : 0
+const compareAddress = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+const byAddress = (a: AuditedUrl, b: AuditedUrl) => compareAddress(a.url.url, b.url.url)
+
+/** Keep the first addresses of an analysis sample without retaining every candidate. */
+export function addEvidenceSample<T>(sample: T[], item: T, address: (item: T) => string) {
+  const key = address(item)
+  const firstLarger = sample.findIndex((entry) => compareAddress(address(entry), key) > 0)
+  if (firstLarger !== -1) sample.splice(firstLarger, 0, item)
+  else if (sample.length < MAX_EVIDENCE_ITEMS) sample.push(item)
+  if (sample.length > MAX_EVIDENCE_ITEMS) sample.pop()
+}
 
 /** The pages that share each value of `key`, leaving out the empty ones and the values of one page. */
 function sharedValues(urls: readonly AuditedUrl[], key: (url: AuditedUrl) => string | null) {
@@ -527,9 +537,7 @@ export async function loadSite(
         if (!seen.has(target)) {
           seen.add(target)
           source.failedEmbeds.total++
-          if (source.failedEmbeds.sample.length < MAX_EVIDENCE_ITEMS) {
-            source.failedEmbeds.sample.push(target)
-          }
+          addEvidenceSample(source.failedEmbeds.sample, target, (item) => item.url.url)
         }
       }
       if (!target?.internal) continue
@@ -547,10 +555,8 @@ export async function loadSite(
         if (kind === 'anchor-nofollow') source.nofollowAnchorsOut++
       } else {
         source.renderedAnchorsOut++
-        if (source.renderedLinksTo.length < MAX_EVIDENCE_ITEMS)
-          source.renderedLinksTo.push(target.url.url)
-        if (target.renderedAnchorsFrom.length < MAX_EVIDENCE_ITEMS)
-          target.renderedAnchorsFrom.push(source.url.url)
+        addEvidenceSample(source.renderedLinksTo, target.url.url, (address) => address)
+        addEvidenceSample(target.renderedAnchorsFrom, source.url.url, (address) => address)
       }
       target.anchorsIn++
       if (kind === 'anchor' && !source.nofollow) target.followedAnchorsIn++
@@ -611,8 +617,7 @@ export async function loadSite(
         const target = byHash.get(crawlUrlHash(identity(address)))
         if (!embedFailed(target)) continue
         url.failedEmbeds.total++
-        if (url.failedEmbeds.sample.length < MAX_EVIDENCE_ITEMS)
-          url.failedEmbeds.sample.push(target)
+        addEvidenceSample(url.failedEmbeds.sample, target, (item) => item.url.url)
       }
     }
   }
@@ -622,9 +627,13 @@ export async function loadSite(
     truncated: 0,
     unsettled: 0,
   }
-  if (crawl.rendering?.mode === 'rendered') {
-    for (const url of internal) {
-      if (!url.contentPage) continue
+  const renderedCrawl = crawl.rendering?.mode === 'rendered'
+  let servedTruncated = 0
+  for (const url of internal) {
+    if (!url.contentPage) continue
+    const servedWasTruncated = url.url.data?.truncated === true
+    if (servedWasTruncated) servedTruncated++
+    if (renderedCrawl) {
       const render = renders.get(url.url.urlHash)
       url.render = render
       // A missing truncation flag in an older render is missing evidence, never proof of a whole page.
@@ -635,7 +644,7 @@ export async function loadSite(
         !render.data.capture
       const failedOrMissing =
         render?.status !== 'rendered' || (render.truncated === null && !legacyUnsettled)
-      const truncated = url.url.data?.truncated === true || render?.truncated === true
+      const truncated = servedWasTruncated || render?.truncated === true
       // Captured while still loading: an observation, counted to say so, not a missing one.
       const unsettled =
         render?.status === 'rendered' &&
@@ -649,6 +658,11 @@ export async function loadSite(
       if (unsettled) renderCoverage.unsettled++
       if (failedOrMissing || truncated || legacyUnsettled) rendersUnobserved++
     }
+  }
+
+  if (!renderedCrawl) {
+    renderCoverage.truncated = servedTruncated
+    rendersUnobserved = servedTruncated
   }
 
   // What pages are compared against each other: the audited ones that can be indexed. A page left
@@ -674,7 +688,7 @@ export async function loadSite(
     get: (url) => byHash.get(crawlUrlHash(identity(url))),
     answered: urls.some((url) => url.contentPage),
     sitemapCoverage: sitemapCoverageOf(crawl, domain.host, urls),
-    htmlLinksComplete: crawl.status === 'completed',
+    htmlLinksComplete: crawl.status === 'completed' && servedTruncated === 0,
     documentUnobserved: config.documentBasis
       ? new Set([
           ...internal.flatMap((url) =>

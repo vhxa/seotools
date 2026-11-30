@@ -54,7 +54,7 @@ export type SummaryLine =
   | {
       kind: 'findings'
       /** `usual`, `basis` (only the server's answers compare) or `unanalysed` (no findings). */
-      basis: 'usual' | 'basis' | 'unanalysed'
+      basis: 'usual' | 'basis' | 'extractionVersion' | 'unanalysed'
       caveats: PairNoteCode[]
     }
   | { kind: 'pruned' }
@@ -130,7 +130,13 @@ export function summarizeComparison(input: {
   const has = (code: PairNoteCode) => assessment.notes.some((note) => note.code === code)
   lines.push({
     kind: 'findings',
-    basis: !assessment.findings ? 'unanalysed' : has('basis') ? 'basis' : 'usual',
+    basis: !assessment.findings
+      ? 'unanalysed'
+      : settings.some((setting) => setting.setting === 'extractionVersion')
+        ? 'extractionVersion'
+        : has('basis')
+          ? 'basis'
+          : 'usual',
     caveats: CAVEATS.filter(has),
   })
   return lines
