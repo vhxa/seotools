@@ -10,6 +10,8 @@ import {
   type VitalsFailure,
 } from '@seotools/core'
 import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { googleCallbackUri, searchConsoleSettings } from '@/lib/search-console'
 import { getDb } from '@/lib/db'
 import { getEnv } from '@/lib/env'
 import { requireAdmin } from '@/lib/session'
@@ -74,4 +76,29 @@ export async function checkRenderBrowserAction(): Promise<void> {
     await getDb()
   ).jobs.enqueue({ type: JOB_TYPES.renderCheck, payload: renderCheckPayload.parse({}) })
   revalidatePath('/system/integrations')
+}
+
+export async function saveSearchConsoleClientAction(form: FormData) {
+  await requireAdmin()
+  const clientId = form.get('clientId')
+  const secret = form.get('clientSecret')
+  const result =
+    typeof clientId === 'string' && typeof secret === 'string'
+      ? await (await searchConsoleSettings()).save(clientId.trim(), secret.trim())
+      : 'invalid'
+  revalidatePath('/system/integrations')
+  redirect(`/system/integrations?google=${result}`)
+}
+
+export async function connectSearchConsoleAction() {
+  const session = await requireAdmin()
+  const url = await (await searchConsoleSettings()).begin(googleCallbackUri(), session.session.id)
+  redirect(url?.href ?? '/system/integrations?google=invalid')
+}
+
+export async function disconnectSearchConsoleAction() {
+  await requireAdmin()
+  const result = await (await searchConsoleSettings()).disconnect()
+  revalidatePath('/system/integrations')
+  redirect(`/system/integrations?google=${result}`)
 }

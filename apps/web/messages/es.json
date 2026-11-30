@@ -4673,5 +4673,40 @@
       "rendered": "páginas renderizadas con JavaScript",
       "html": "HTML servido"
     }
+  },
+  "SearchConsole": {
+    "title": "Google Search Console",
+    "adminDescription": "Conecta una cuenta de Google para consultar los datos de Search Console de los dominios vinculados.",
+    "guide": "Guía de configuración",
+    "connectedAs": "Cuenta conectada: {email}",
+    "unreadable": "No se han podido leer las credenciales guardadas. Introdúcelas de nuevo.",
+    "notConfigured": "Cliente OAuth sin configurar",
+    "redirectUri": "URI de redirección autorizada",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "clientId": "ID de cliente OAuth",
+    "clientSecret": "Secreto de cliente OAuth",
+    "secretSaved": "Guardado. Introduce un valor para sustituirlo.",
+    "saveClient": "Guardar cliente OAuth",
+    "connect": "Conectar cuenta de Google",
+    "disconnect": "Desconectar",
+    "states": {
+      "not-connected": "No hay ninguna cuenta de Google conectada",
+      "reconnect": "Vuelve a conectar la cuenta de Google en Administración → Integraciones."
+    },
+    "oauth": {
+      "connected": "Cuenta de Google conectada.",
+      "invalid-state": "Esta solicitud de conexión ha caducado o ya no es válida. Inicia el proceso de nuevo.",
+      "access-denied": "Se ha denegado el acceso a Google.",
+      "exchange-failed": "Google no ha podido completar la conexión. Inténtalo de nuevo.",
+      "missing-refresh-token": "Google no ha concedido acceso sin conexión. Vuelve a conectarte y concede el acceso.",
+      "missing-scope": "Al conectarte, permite el acceso de lectura a Search Console.",
+      "invalid-response": "Google ha devuelto una respuesta que no se ha podido leer.",
+      "invalid": "Introduce el ID y el secreto de cliente.",
+      "saved": "Cliente OAuth guardado.",
+      "conflict": "La configuración ha cambiado. Recarga la página e inténtalo de nuevo.",
+      "disconnected": "Cuenta de Google desconectada.",
+      "revoke-failed": "Se ha eliminado la conexión en esta aplicación. Google no ha podido revocar el acceso. Puedes retirarlo desde tu cuenta de Google."
+    }
   }
 }

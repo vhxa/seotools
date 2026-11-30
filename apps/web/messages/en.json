@@ -4673,5 +4673,40 @@
       "rendered": "pages rendered with JavaScript",
       "html": "served HTML"
     }
+  },
+  "SearchConsole": {
+    "title": "Google Search Console",
+    "adminDescription": "Connect one Google account to read Search Console data for linked domains.",
+    "guide": "Setup guide",
+    "connectedAs": "Connected as {email}",
+    "unreadable": "The saved credentials could not be read. Enter them again.",
+    "notConfigured": "OAuth client not configured",
+    "redirectUri": "Authorized redirect URI",
+    "copy": "Copy",
+    "copied": "Copied",
+    "clientId": "OAuth client ID",
+    "clientSecret": "OAuth client secret",
+    "secretSaved": "Saved. Enter a value to replace it.",
+    "saveClient": "Save OAuth client",
+    "connect": "Connect Google account",
+    "disconnect": "Disconnect",
+    "states": {
+      "not-connected": "Google account not connected",
+      "reconnect": "Reconnect the Google account in Administration → Integrations."
+    },
+    "oauth": {
+      "connected": "Google account connected.",
+      "invalid-state": "This connection request expired or is no longer valid. Start again.",
+      "access-denied": "Google access was declined.",
+      "exchange-failed": "Google could not complete the connection. Try again.",
+      "missing-refresh-token": "Google did not grant offline access. Connect again and allow access.",
+      "missing-scope": "Allow read access to Search Console when connecting.",
+      "invalid-response": "Google returned an unreadable response.",
+      "invalid": "Enter a client ID and secret.",
+      "saved": "OAuth client saved.",
+      "conflict": "The configuration changed. Reload and try again.",
+      "disconnected": "Google account disconnected.",
+      "revoke-failed": "The connection was removed here. Google could not revoke access. You can remove access from your Google account."
+    }
   }
 }
