@@ -18,7 +18,7 @@ apps/worker/         # Background job runner + handlers (example.echo, mail.send
 ## Tests
 
 - The reliability lab (`src/crawl/lab/`) crawls a declared site over real sockets: what is stored must match the declaration, be identical at concurrency 1 and 4 and on PostgreSQL, and a browser must find the same links. A change to the crawler, the parser or a check keeps it green or changes the declaration on purpose. Never loosen an assertion, or leave a column or JSON path out of the dump (`stored.ts`) that is not a time, a duration, an identifier or the discovery order.
-- A test launches a browser only with `launchTestBrowser` and ends with `closeTestBrowsers()` in `afterAll` (`src/render/test-browser.ts`): Puppeteer's own cleanup never runs when a test process is killed.
+- A test launches a browser only with `launchTestBrowser` and ends with `closeTestBrowsers()` in `afterAll` (`src/render/test-browser.ts`): Puppeteer's own cleanup never runs when a test process is killed. One that runs browsers in Docker calls `removeDockerBrowsersOnceThisProcessEnds` before creating them.
 - A test crawl whose pacing no assertion reads sets `requestsPerSecond: UNPACED` (`src/crawl/test-site.ts`): request pacing is real waiting, 3 s for a one-page crawl at the default rate.
 
 ## Outbound requests (crawling)

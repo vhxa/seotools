@@ -86,7 +86,7 @@ docker build .                      # the image CI publishes (amd64 + arm64)
 
 ## Testing
 
-Vitest only, run from the repo root (it groups `packages/*` and `apps/*` as projects). Test files live next to the code as `*.test.ts`; there is no `__tests__/` folder. A test that needs a real browser or Docker is named `*.integration.test.ts`: `pnpm test` and `pnpm test:watch` leave those out. There are no frontend component, API integration or CLI suites. The only E2E suite is the Playwright smoke suite in `e2e/AGENTS.md`.
+Vitest only, run from the repo root (it groups `packages/*` and `apps/*` as projects). Test files live next to the code as `*.test.ts`; there is no `__tests__/` folder. A test that needs a real browser or Docker is named `*.integration.test.ts`: `pnpm test` and `pnpm test:watch` leave those out (`pnpm exec vitest run <path>` does not). There are no frontend component, API integration or CLI suites. The only E2E suite is the Playwright smoke suite in `e2e/AGENTS.md`.
 
 ```bash
 pnpm test                            # all projects, once, without *.integration.test.ts
