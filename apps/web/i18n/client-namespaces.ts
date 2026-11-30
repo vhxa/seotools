@@ -12,6 +12,7 @@ export const CLIENT_NAMESPACES: readonly string[] = [
   'AuditState',
   'AuditStatements',
   'AuditTemplates',
+  'Backups',
   'BotTest',
   'Capacity',
   'Common',

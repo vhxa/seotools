@@ -102,6 +102,10 @@ describe('pages and routes', () => {
         path.includes(join('(protected)', 'system')) || path.includes(join('domains', 'new')),
     )
     expect(instance.length).toBeGreaterThanOrEqual(5)
+    // The route that sends the whole database is among them: a route has no layout above it.
+    expect(instance.map(name)).toContain(
+      join('(protected)', 'system', 'backups', '[id]', 'download', 'route.ts'),
+    )
     for (const path of instance) {
       expect(readFileSync(path, 'utf8'), name(path)).toContain('requireAdmin()')
     }

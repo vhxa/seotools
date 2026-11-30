@@ -3,6 +3,7 @@ import { isUnknownMigrationError } from '@seotools/db'
 import { getFormatter, getNow, getTranslations } from 'next-intl/server'
 import { ChevronRightIcon, PauseIcon, TriangleAlertIcon } from 'lucide-react'
 import { AutoRefresh } from '@/components/auto-refresh'
+import { BackupWarningAlert } from '@/components/backups/backup-warning'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Stat } from '@/components/stat'
 import { Badge } from '@/components/ui/badge'
@@ -16,6 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { getBackupLocation, loadBackupWarning } from '@/lib/backups'
 import { getDb } from '@/lib/db'
 import { getEnv } from '@/lib/env'
 import { getHealth } from '@/lib/health'
@@ -58,6 +60,15 @@ export default async function SystemPage() {
       },
     ),
   ])
+  // A failure to read them must not take the Status page with it.
+  const backupWarning = await loadBackupWarning(db, {
+    location: getBackupLocation(),
+    paused: getEnv().SEOTOOLS_PAUSE_AUTOMATION,
+    now,
+  }).catch((error: unknown) => {
+    console.error('Could not check the backups for the Status page', error)
+    return null
+  })
   const builds = new Map<string, BuildInfo>()
   const outdated = new Map<string, BuildInfo>()
   for (const beat of recent) {
@@ -108,6 +119,8 @@ export default async function SystemPage() {
           </Alert>
         ) : null,
       )}
+
+      {backupWarning && <BackupWarningAlert warning={backupWarning} link />}
 
       <section aria-labelledby="health" className="grid gap-3">
         <h2 id="health" className="text-base font-medium">
