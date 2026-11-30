@@ -1608,6 +1608,32 @@ export function createSqliteDatabase(options: {
     },
 
     settings: {
+      async compareAndSet(key, previous, next) {
+        const updatedAt = new Date()
+        if (!previous) {
+          if (!next) return false
+          return (
+            db
+              .insert(settings)
+              .values({ key, ...next, updatedAt })
+              .onConflictDoNothing()
+              .run().changes > 0
+          )
+        }
+        const match = and(
+          eq(settings.key, key),
+          eq(settings.value, previous.value),
+          eq(settings.encrypted, previous.encrypted),
+        )
+        const result = next
+          ? db
+              .update(settings)
+              .set({ ...next, updatedAt })
+              .where(match)
+              .run()
+          : db.delete(settings).where(match).run()
+        return result.changes > 0
+      },
       async get(key) {
         const row = db.select().from(settings).where(eq(settings.key, key)).get()
         return row ? { value: row.value, encrypted: row.encrypted } : null

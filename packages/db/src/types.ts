@@ -58,7 +58,7 @@ import type {
   Job,
   JobStatus,
   LinkDirection,
-  SettingsStore,
+  AtomicSettingsStore,
   StatusFilter,
   PagesByWorstIssue,
   PagesWithType,
@@ -1956,7 +1956,7 @@ export interface Database {
   readonly jobs: JobRepository
   readonly heartbeats: HeartbeatRepository
   readonly capacity: CapacityRepository
-  readonly settings: SettingsStore
+  readonly settings: AtomicSettingsStore
   readonly admin: AdminRepository
   readonly users: UserRepository
   readonly mail: MailRepository

@@ -23,3 +23,6 @@ export { captureProvesAbsence, type CaptureEvidence } from './crawl/render-state
 export * from './render-status'
 
 export * from './crawl/basis'
+
+export * from './search-console'
+export * from './search-console-settings'

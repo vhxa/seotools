@@ -1576,6 +1576,34 @@ export function createPgDatabase(options: {
     },
 
     settings: {
+      async compareAndSet(key, previous, next) {
+        const updatedAt = new Date()
+        if (!previous) {
+          if (!next) return false
+          return (
+            (
+              await db
+                .insert(settings)
+                .values({ key, ...next, updatedAt })
+                .onConflictDoNothing()
+                .returning({ key: settings.key })
+            ).length > 0
+          )
+        }
+        const match = and(
+          eq(settings.key, key),
+          eq(settings.value, previous.value),
+          eq(settings.encrypted, previous.encrypted),
+        )
+        const result = next
+          ? await db
+              .update(settings)
+              .set({ ...next, updatedAt })
+              .where(match)
+              .returning({ key: settings.key })
+          : await db.delete(settings).where(match).returning({ key: settings.key })
+        return result.length > 0
+      },
       async get(key) {
         const [row] = await db.select().from(settings).where(eq(settings.key, key))
         return row ? { value: row.value, encrypted: row.encrypted } : null
