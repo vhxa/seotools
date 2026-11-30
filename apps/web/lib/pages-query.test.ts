@@ -489,6 +489,7 @@ describe('the rendering filter', () => {
   it('applies the truncated filter to HTML crawls with recorded truncation', () => {
     const query = parseDetailQuery({ view: 'pages', rendering: 'truncated' })
     const context = { auditData: true, rendered: false, servedTruncated: true }
+    expect(filterAvailability('pages', context).rendering).toBeNull()
     expect(unappliedFilters(query, context)).toEqual({})
     expect(listingOf(query, unappliedFilters(query, context))).toMatchObject({
       rendering: 'truncated',

@@ -189,7 +189,9 @@ export function filterAvailability(
   return {
     audit: blockedByView(view, 'indexability') ?? (context.auditData ? null : 'no-audit-data'),
     type: blockedByView(view, 'type'),
-    rendering: blockedByView(view, 'rendering') ?? (context.rendered ? null : 'html-crawl'),
+    rendering:
+      blockedByView(view, 'rendering') ??
+      (context.rendered || context.servedTruncated ? null : 'html-crawl'),
   }
 }
 
@@ -211,11 +213,8 @@ export function unappliedFilters(
       key === 'type'
         ? availability.type
         : key === 'rendering'
-          ? query.rendering === 'truncated' &&
-            context.servedTruncated &&
-            availability.rendering === 'html-crawl'
-            ? null
-            : availability.rendering
+          ? (availability.rendering ??
+            (!context.rendered && query.rendering !== 'truncated' ? 'html-crawl' : null))
           : AUDIT_FILTERS.includes(key)
             ? availability.audit
             : null

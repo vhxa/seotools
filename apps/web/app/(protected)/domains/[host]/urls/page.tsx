@@ -374,7 +374,7 @@ export default async function PagesDetailsPage({
                     query={{ ...query, page: 1 }}
                     typeUnavailable={available.type ?? undefined}
                     rendering={
-                      isRenderedCrawl(browsable) || query.rendering
+                      context.rendered || context.servedTruncated || query.rendering
                         ? {
                             unavailable: query.rendering
                               ? unapplied.rendering

@@ -633,7 +633,7 @@
       "rendering": {
         "htmlCoverage": "Cobertura del HTML",
         "htmlAll": "Cualquier estado del HTML",
-        "truncated": "HTML truncado",
+        "truncated": "Contenido truncado",
         "label": "Renderizado",
         "all": "Cualquier estado de renderizado",
         "complete": "Completo",

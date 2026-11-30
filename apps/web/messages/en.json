@@ -633,7 +633,7 @@
       "rendering": {
         "htmlCoverage": "HTML coverage",
         "htmlAll": "Any HTML coverage",
-        "truncated": "Truncated HTML",
+        "truncated": "Truncated",
         "label": "Rendering",
         "all": "Any rendering state",
         "complete": "Complete",
