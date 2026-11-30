@@ -171,6 +171,17 @@ test.describe('the report, as an editor', () => {
     const malformed = await shared.goto('/r/not-a-token')
     expect(malformed?.status()).toBe(404)
     expect(await shared.locator('main').innerText()).toBe(revokedText)
+    // A token that cannot be percent-decoded: the same page and headers, never a bare 500.
+    for (const path of ['/r/%', '/r/%zz']) {
+      const bad = await shared.goto(path)
+      expect(bad?.status(), path).toBe(404)
+      const badHeaders = await bad!.allHeaders()
+      expect(badHeaders['x-robots-tag'], path).toBe('noindex, nofollow, noarchive')
+      expect(badHeaders['referrer-policy'], path).toBe('no-referrer')
+      expect(badHeaders['cache-control'], path).toContain('no-store')
+      expect(badHeaders['content-security-policy'], path).toMatch(/'nonce-[^']+'/)
+      expect(await shared.locator('main').innerText()).toBe(revokedText)
+    }
     await visitor.close()
   })
 

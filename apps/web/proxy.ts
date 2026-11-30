@@ -1,7 +1,7 @@
 import { getSessionCookie } from 'better-auth/cookies'
 import { NextResponse, type NextRequest } from 'next/server'
 import { getEnv } from './lib/env'
-import { isPublicPath, isSharedReportPath } from './lib/public-paths'
+import { isPublicPath, isSharedReportPath, sharedReportTarget } from './lib/public-paths'
 import {
   SHARED_REPORT_HEADERS,
   SHARED_REPORT_REQUEST,
@@ -40,6 +40,7 @@ export function proxy(request: NextRequest) {
         https,
         dev: env.NODE_ENV === 'development',
         sharedReport: isSharedReportPath(pathname),
+        rewrite: isSharedReportPath(pathname) ? sharedReportTarget(pathname) : pathname,
       })
   if (https) response.headers.set('Strict-Transport-Security', STRICT_TRANSPORT_SECURITY)
   if (isSharedReportPath(pathname)) {
@@ -50,7 +51,11 @@ export function proxy(request: NextRequest) {
 
 function withPolicy(
   request: NextRequest,
-  { sharedReport, ...options }: { https: boolean; dev: boolean; sharedReport: boolean },
+  {
+    sharedReport,
+    rewrite,
+    ...options
+  }: { https: boolean; dev: boolean; sharedReport: boolean; rewrite: string },
 ) {
   const nonce = createNonce()
   const policy = contentSecurityPolicy({ nonce, ...options })
@@ -62,7 +67,12 @@ function withPolicy(
   // Set here only, never taken from the browser: the root layout then sends no app copy.
   if (sharedReport) requestHeaders.set(SHARED_REPORT_REQUEST, '1')
   else requestHeaders.delete(SHARED_REPORT_REQUEST)
-  const response = NextResponse.next({ request: { headers: requestHeaders } })
+  const response =
+    rewrite === request.nextUrl.pathname
+      ? NextResponse.next({ request: { headers: requestHeaders } })
+      : NextResponse.rewrite(new URL(rewrite, request.url), {
+          request: { headers: requestHeaders },
+        })
   response.headers.set('Content-Security-Policy', policy)
   return response
 }
