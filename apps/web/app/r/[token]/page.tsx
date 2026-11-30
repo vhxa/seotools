@@ -47,7 +47,8 @@ export default async function SharedReportPage({ params }: { params: Promise<{ t
   const opened = await openLink((await params).token)
   if (!opened) notFound()
   const { link, domain, db } = opened
-  const data = await loadReport(db, domain, { build: getBuildInfo() })
+  // Never a comparison worked out for an anonymous request: only what the worker stored.
+  const data = await loadReport(db, domain, { build: getBuildInfo(), live: false })
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-8 md:px-8" data-report>
       <ReportBody data={data} locale={link.locale} />

@@ -4601,7 +4601,8 @@
       },
       "first": "This is the first full crawl with results: there is nothing to compare it with yet.",
       "noBase": "No earlier full crawl that completed and kept its results is available to compare this one with.",
-      "ignoredParameters": "The ignored query parameters changed"
+      "ignoredParameters": "The ignored query parameters changed",
+      "pending": "The comparison with that crawl is not available yet."
     },
     "fixFirst": {
       "title": "Fix first",

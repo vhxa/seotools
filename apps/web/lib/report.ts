@@ -3,7 +3,10 @@ import { auditResultsState } from '@seotools/core/crawl/audit'
 import type { UnknownReason } from '@seotools/core/crawl/compare'
 import { PAGE_ISSUE_IDS, isPageIssueId, type PageIssueId } from '@seotools/core/crawl/issues'
 import {
+  comparisonHistory,
   compareWithPreviousStored,
+  readStoredComparison,
+  type Crawl,
   type CrawlComparison,
   type Database,
   type Domain,
@@ -74,6 +77,8 @@ export type ReportChanges =
   | { kind: 'first' }
   /** Earlier full crawls exist, but none that completed and kept its results to compare with. */
   | { kind: 'noBase' }
+  /** A shared link and nothing stored yet for the pair: not worked out on the request. */
+  | { kind: 'pending'; baseAt: Date }
   /** The two crawls did not measure the same thing (`basisChanges`): no difference is shown. */
   | { kind: 'notComparable'; baseAt: Date; changes: ReportBasisChange[] }
   /** Findings could not be compared at all, for these reasons (in `CrawlCompare.reasons`). */
@@ -129,7 +134,16 @@ export interface ReportData {
 export async function loadReport(
   db: Database,
   domain: Pick<Domain, 'id' | 'host'>,
-  options: { build: BuildInfo; now?: Date },
+  options: {
+    build: BuildInfo
+    now?: Date
+    /**
+     * `false` (a shared link, opened by anyone): the comparison with the previous crawl is only
+     * read from what the worker stored, never worked out on the request; without a current one the
+     * changes are `pending`. The page in the app may work it out.
+     */
+    live?: boolean
+  },
 ): Promise<ReportData> {
   const generatedAt = options.now ?? new Date()
   const [latest, config] = await Promise.all([
@@ -182,16 +196,15 @@ export async function loadReport(
 
   if (latest.pruned || !checked) return report
 
-  const [counts, acceptedCounts, comparison] = await Promise.all([
+  const [counts, acceptedCounts, history] = await Promise.all([
     db.crawls.issueCounts(latest.id),
     db.crawls.acceptedCounts(latest.id),
-    // Exact, as web counts are: read from what the worker stored, never capped.
-    compareWithPreviousStored({ db, target: latest, build: options.build, exact: true }),
+    comparisonHistory(db, latest),
   ])
   report.accepted = acceptedCounts
     .filter((row) => isPageIssueId(row.issue))
     .reduce((sum, row) => sum + row.pages, 0)
-  report.changes = reportChanges(latest, comparison, counts)
+  report.changes = await changesOf(db, latest, history, counts, options)
 
   const priorities = homePriorities(latest, audit, counts, REPORT_FIX_FIRST)
   if (priorities) {
@@ -219,6 +232,38 @@ async function pendingExamples(db: Database, crawlId: string, issue: PageIssueId
     offset: 0,
   })
   return urls.map((url) => url.url)
+}
+
+/**
+ * What changed since the previous full crawl, with no comparison work when it would show nothing:
+ * without a base, or when the pair did not measure the same thing (`basisChanges`). Otherwise the
+ * comparison is exact, read from what the worker stored, and worked out only when `live`.
+ */
+async function changesOf(
+  db: Database,
+  latest: Crawl,
+  history: Awaited<ReturnType<typeof comparisonHistory>>,
+  counts: { issue: string; pages: number }[],
+  options: { build: BuildInfo; live?: boolean },
+): Promise<ReportChanges> {
+  const { base, earlier } = history
+  if (!base) return { kind: earlier.length === 0 ? 'first' : 'noBase' }
+  const changes = pairBasisChanges({ base }, latest)
+  if (changes.length > 0) {
+    return {
+      kind: 'notComparable',
+      baseAt: base.finishedAt ?? base.createdAt,
+      changes: reportBasisChanges(changes),
+    }
+  }
+  const input = { db, target: latest, build: options.build, exact: true }
+  const comparison =
+    options.live === false
+      ? await readStoredComparison(input)
+      : await compareWithPreviousStored(input)
+  return comparison
+    ? reportChanges(latest, comparison, counts)
+    : { kind: 'pending', baseAt: base.finishedAt ?? base.createdAt }
 }
 
 /**

@@ -4601,7 +4601,8 @@
       },
       "first": "Es el primer rastreo completo con resultados: todavía no hay con qué compararlo.",
       "noBase": "No hay un rastreo completo anterior que terminara y conserve sus resultados con el que compararlo.",
-      "ignoredParameters": "Cambiaron los parámetros de consulta ignorados"
+      "ignoredParameters": "Cambiaron los parámetros de consulta ignorados",
+      "pending": "La comparación con ese rastreo todavía no está disponible."
     },
     "fixFirst": {
       "title": "Corregir primero",

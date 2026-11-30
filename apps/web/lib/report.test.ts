@@ -1,8 +1,14 @@
 import { EMPTY_AUDIT_SNAPSHOT, crawlUrlHash, type BuildInfo } from '@seotools/core'
 import { ISSUE_CATALOG_VERSION, SEO_CONTENT_ISSUES } from '@seotools/core/crawl/issues'
-import { createCompany, type Crawl, type CrawlComparison, type Database } from '@seotools/db'
+import {
+  createCompany,
+  storeChangeSummary,
+  type Crawl,
+  type CrawlComparison,
+  type Database,
+} from '@seotools/db'
 import { createTestDatabase } from '@seotools/db/test'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dashboardTiles } from './dashboard'
 import { issueChangeBlock } from './pages-issues'
 import { parseDetailQuery } from './pages-query'
@@ -180,6 +186,48 @@ describe('loadReport', () => {
     const item = report.fixFirst?.find((row) => row.issue === SEO_ISSUE)
     expect(item?.pages).toBe(2)
     expect(item?.examples).toEqual(['https://report.test/z1', 'https://report.test/z2'])
+  })
+
+  it('on a shared link, reads only the stored comparison and never works one out', async () => {
+    await analysedCrawl(db, domainId, [{ path: '/', issues: [] }])
+    const targetId = await analysedCrawl(db, domainId, [{ path: '/', issues: [SEO_ISSUE] }])
+    const released: BuildInfo = { version: '1.0.0', channel: 'release', commit: 'abc1234' }
+    const compareCounts = vi.spyOn(db.crawls, 'compareCounts')
+    // Nothing stored yet: the changes wait, and nothing was compared.
+    const before = await loadReport(db, domain(), { build: released, live: false })
+    expect(before.changes).toMatchObject({ kind: 'pending' })
+    expect(compareCounts).not.toHaveBeenCalled()
+    // The page in the app works it out (the spy sees it, so its silence above means something).
+    const inApp = await loadReport(db, domain(), { build: released })
+    expect(inApp.changes).toMatchObject({ kind: 'compared' })
+    expect(compareCounts).toHaveBeenCalled()
+    // Once the worker stored it, the shared link shows it, still without comparing.
+    const target = (await db.crawls.get(targetId))!
+    expect(await storeChangeSummary({ db, target, build: released })).toBe(true)
+    compareCounts.mockClear()
+    const after = await loadReport(db, domain(), { build: released, live: false })
+    expect(after.changes).toMatchObject({
+      kind: 'compared',
+      rows: [{ issue: SEO_ISSUE, fresh: 1 }],
+    })
+    expect(compareCounts).not.toHaveBeenCalled()
+  })
+
+  it('does no comparison work for a pair that did not measure the same thing', async () => {
+    await analysedCrawl(db, domainId, [{ path: '/', issues: [] }])
+    await db.crawls.saveSettings(domainId, { ...(await db.crawls.settings(domainId)), maxDepth: 3 })
+    await analysedCrawl(db, domainId, [{ path: '/', issues: [SEO_ISSUE] }])
+    const compareCounts = vi.spyOn(db.crawls, 'compareCounts')
+    const changeSummary = vi.spyOn(db.crawls, 'changeSummary')
+    for (const live of [true, false]) {
+      const report = await loadReport(db, domain(), { build, live })
+      expect(report.changes).toMatchObject({
+        kind: 'notComparable',
+        changes: [{ kind: 'settings', settings: ['maxDepth'] }],
+      })
+    }
+    expect(compareCounts).not.toHaveBeenCalled()
+    expect(changeSummary).not.toHaveBeenCalled()
   })
 
   it('compares with the previous full crawl the way the Issues page does', async () => {

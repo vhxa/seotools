@@ -138,6 +138,9 @@ export async function ReportBody({
                   <p className="text-sm text-muted-foreground">
                     {t('changes.since', { date: date(changes.baseAt) })}
                   </p>
+                  {changes.kind === 'pending' && (
+                    <p className="text-sm text-muted-foreground">{t('changes.pending')}</p>
+                  )}
                   {changes.kind === 'notComparable' && (
                     <Reasons
                       title={t('changes.notComparable')}
