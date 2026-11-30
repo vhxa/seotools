@@ -15,7 +15,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { describeBasisChange } from '@/lib/basis-change-text'
-import { dynamicTranslator } from '@/lib/dynamic-translator'
 import { REPORT_FIX_FIRST, type ReportData } from '@/lib/report'
 import { displayUrl } from '@/lib/url-display'
 import { cn } from '@/lib/utils'
@@ -74,7 +73,7 @@ export async function ReportBody({
           <p className="text-sm text-muted-foreground">
             {t('crawlLine', {
               date: dateTime(crawl.finishedAt),
-              mode: crawl.rendered ? 'rendered' : 'html',
+              mode: t(crawl.rendered ? 'mode.rendered' : 'mode.html'),
             })}
           </p>
         )}
@@ -137,7 +136,7 @@ export async function ReportBody({
                     <Reasons
                       title={t('changes.notComparable')}
                       reasons={changes.changes.map((change) =>
-                        describeBasisChange(change, dynamicTranslator(tDashboard), list),
+                        describeBasisChange(change, tDashboard, list),
                       )}
                     />
                   )}

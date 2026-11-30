@@ -4575,7 +4575,7 @@
     "title": "Report",
     "description": "The latest full crawl, ready to print or to share with a client.",
     "heading": "SEO report: {host}",
-    "crawlLine": "Full crawl finished on {date} ({mode, select, rendered {pages rendered with JavaScript} other {served HTML}})",
+    "crawlLine": "Full crawl finished on {date} ({mode})",
     "generated": "Report generated on {date}",
     "noCrawl": "There is no full crawl of this domain with results yet. The report appears once one finishes.",
     "incomplete": "The crawl stopped at its URL limit after {urls, number} URLs: these figures do not cover the whole site.",
@@ -4664,6 +4664,10 @@
       "metaTitle": "Report not available",
       "title": "This report link is no longer available",
       "description": "It may have expired or been revoked. Ask whoever shared it for a new link."
+    },
+    "mode": {
+      "rendered": "pages rendered with JavaScript",
+      "html": "served HTML"
     }
   }
 }

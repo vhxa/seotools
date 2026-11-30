@@ -5,14 +5,12 @@ import Link from 'next/link'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { describeBasisChange } from '@/lib/basis-change-text'
 import type { BasisChange } from '@/lib/dashboard'
-import { dynamicTranslator } from '@/lib/dynamic-translator'
 
 /** The words for what changed between two crawls, the same in the trend chart and the tiles. */
 export function useDescribeBasisChange(): (change: BasisChange) => string {
   const t = useTranslations('Dashboard')
   const format = useFormatter()
-  return (change) =>
-    describeBasisChange(change, dynamicTranslator(t), (items) => format.list(items))
+  return (change) => describeBasisChange(change, t, (items) => format.list(items))
 }
 
 /**

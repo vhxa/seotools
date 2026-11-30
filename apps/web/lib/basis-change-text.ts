@@ -1,5 +1,8 @@
+import type { getTranslations } from 'next-intl/server'
 import type { BasisChange } from './dashboard'
-import type { DynamicTranslate } from './dynamic-translator'
+
+/** A translator of the `Dashboard` namespace, from the server or from `useTranslations`. */
+type DashboardTranslator = Awaited<ReturnType<typeof getTranslations<'Dashboard'>>>
 
 /**
  * The words for what changed between two crawls (`Dashboard.basis`), the same in the trend chart,
@@ -8,7 +11,7 @@ import type { DynamicTranslate } from './dynamic-translator'
  */
 export function describeBasisChange(
   change: BasisChange,
-  t: DynamicTranslate,
+  t: DashboardTranslator,
   list: (items: string[]) => string,
 ): string {
   switch (change.kind) {

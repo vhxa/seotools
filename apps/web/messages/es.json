@@ -4575,7 +4575,7 @@
     "title": "Informe",
     "description": "El último rastreo completo, listo para imprimir o para compartir con un cliente.",
     "heading": "Informe SEO: {host}",
-    "crawlLine": "Rastreo completo terminado el {date} ({mode, select, rendered {páginas renderizadas con JavaScript} other {HTML servido}})",
+    "crawlLine": "Rastreo completo terminado el {date} ({mode})",
     "generated": "Informe generado el {date}",
     "noCrawl": "Este dominio aún no tiene un rastreo completo con resultados. El informe aparecerá cuando termine uno.",
     "incomplete": "El rastreo se detuvo en su límite tras {urls, number} URL: estas cifras no cubren todo el sitio.",
@@ -4664,6 +4664,10 @@
       "metaTitle": "Informe no disponible",
       "title": "Este enlace al informe ya no está disponible",
       "description": "Puede que haya caducado o que se haya revocado. Pide un enlace nuevo a quien te lo compartió."
+    },
+    "mode": {
+      "rendered": "páginas renderizadas con JavaScript",
+      "html": "HTML servido"
     }
   }
 }
