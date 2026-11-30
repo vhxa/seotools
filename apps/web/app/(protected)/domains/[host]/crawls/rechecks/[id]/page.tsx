@@ -47,7 +47,11 @@ export default async function RecheckPage({
   // The id is in the address: it has to be a recheck of the domain being looked at.
   if (!verification || verification.domainId !== domain.id) notFound()
 
-  const [t, format] = await Promise.all([getTranslations('Verification.results'), getFormatter()])
+  const [t, format, tVerification] = await Promise.all([
+    getTranslations('Verification.results'),
+    getFormatter(),
+    getTranslations('Verification'),
+  ])
   const [urls, base, config] = await Promise.all([
     db.verifications.urlsOf(verification.id),
     db.crawls.get(verification.baseCrawlId),
@@ -65,14 +69,7 @@ export default async function RecheckPage({
   const rows = urls.map((url) => {
     const view = viewRecheck({
       verified: url.state === 'done' ? url : null,
-      crawl: comparable
-        ? {
-            rendering: comparable.rendering,
-            auditVersion: comparable.auditVersion,
-            pagesByWorstIssue: comparable.pagesByWorstIssue,
-            auditSnapshot: comparable.auditSnapshot,
-          }
-        : { rendering: null, auditVersion: null, pagesByWorstIssue: null },
+      crawl: comparable ?? { rendering: null, auditVersion: null, pagesByWorstIssue: null },
       crawledAt: null,
       crawlIssues: crawlIssues.filter((found) => found.urlHash === url.urlHash).map((f) => f.issue),
       configVersion: config.version,
@@ -164,6 +161,9 @@ export default async function RecheckPage({
           </dl>
           {anyNotComparable && (
             <p className="text-sm text-muted-foreground">{t('notComparable')}</p>
+          )}
+          {rows.some(({ view }) => view?.extractionChanged) && (
+            <p className="text-sm text-muted-foreground">{tVerification('extractionChanged')}</p>
           )}
           {anyStale && <p className="text-sm text-muted-foreground">{t('stale')}</p>}
         </CardContent>

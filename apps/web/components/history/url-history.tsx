@@ -1,3 +1,4 @@
+import { sameExtraction } from '@seotools/core/crawl/extraction'
 import {
   fieldChanges,
   issueTimelines,
@@ -149,7 +150,12 @@ export function UrlHistory({
       let changes: FieldChange[] = []
       let presence: 'added' | 'missing' | null = null
       if (keepsUrlHistory(crawl) && previous) {
-        if (trace && previousTrace) changes = fieldChanges(previousTrace.snapshot, trace.snapshot)
+        if (trace && previousTrace)
+          changes = fieldChanges(
+            previousTrace.snapshot,
+            trace.snapshot,
+            sameExtraction(previous.extractionVersions, crawl.extractionVersions),
+          )
         else if (trace) presence = 'added'
         else if (previousTrace) presence = 'missing'
       }

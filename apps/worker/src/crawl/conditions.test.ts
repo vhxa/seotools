@@ -13,11 +13,12 @@ import {
   type PageIssueId,
   type Requirement,
 } from '@seotools/core'
-import { createCompany } from '@seotools/db'
+import { compareWithPrevious, createCompany } from '@seotools/db'
 import { createTestDatabase, type Database } from '@seotools/db/test'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { analyseCrawl, currentAuditConfig } from './analysis'
 import { recomputeAudit } from './audit-recompute'
+import { RENDERED_GRAPH_ISSUES } from './observed-inputs'
 import { presenceOf } from './conditions'
 import { runCrawl } from './engine'
 import { fakeSite, moved, type Answer } from './fake-site'
@@ -1065,4 +1066,48 @@ it('does not infer canonical absence from a partially read page or judge resourc
   expect(presenceOf('canonical', url, site)).toBe('present')
   url.contentPage = false
   expect(presenceOf('canonical', url, site)).toBe('unknown')
+})
+
+it('keeps HTML graph absence unknown in either comparison direction if a page was truncated', async () => {
+  await addRules([asking(exactPath('/b'), 'unlinked', 'forbidden')])
+  for (const truncated of [false, true, false]) {
+    const id = await crawl(
+      website(
+        {
+          '/': page('/', { links: '<a href="/a">A</a>' }),
+          '/a': { ...page('/a'), truncated },
+        },
+        { listed: ['/', '/a', '/b'] },
+      ),
+    )
+    const stored = (await db.crawls.get(id))!
+    const issues = await findings(id, '/b')
+    expect(issues.includes('orphan-in-sitemap')).toBe(!truncated)
+    if (truncated) {
+      expect(stored.renderObservation).toMatchObject({ unobserved: 1, causes: { truncated: 1 } })
+      expect(stored.auditSnapshot?.unobserved).toEqual(
+        expect.arrayContaining(RENDERED_GRAPH_ISSUES),
+      )
+      const { loadSite } = await import('./site-audit')
+      const site = await loadSite(db, stored, stored.auditSnapshot!)
+      expect(presenceOf('unlinked', site.get(SITE + '/b')!, site)).toBe('unknown')
+      const listed = await db.crawls.listUrls({
+        crawlId: id,
+        view: 'pages',
+        rendering: 'truncated',
+        limit: 10,
+        offset: 0,
+      })
+      expect(listed.map(({ url }) => url)).toEqual([SITE + '/a'])
+    }
+    const comparison = await compareWithPrevious({ db, target: stored, exact: true })
+    if (comparison.base) {
+      expect(comparison.byIssue.get('orphan-in-sitemap')).toMatchObject({
+        fresh: 0,
+        resolved: 0,
+        unverified: 1,
+        reasons: ['unobserved'],
+      })
+    }
+  }
 })

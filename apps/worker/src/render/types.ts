@@ -46,6 +46,8 @@ export interface RenderOutcome {
   /** Address of the retained document after a same-document history change, for relative links. */
   documentUrl?: string
   html: string
+  /** Offsets of generated template wrappers containing live shadow roots. */
+  shadowTemplateOffsets?: readonly number[]
   truncated: boolean
   durationMs: number
   /** Fingerprints of received inputs, for investigating differences between captures. */

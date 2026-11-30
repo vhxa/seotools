@@ -1222,3 +1222,85 @@ it('retains cross-basis and crawl-wide unknown rows even when both crawls report
     }),
   ).toMatchObject({ kind: 'excluded' })
 })
+
+it('keeps non-response findings unverified across extraction changes or mixed crawls', () => {
+  for (const [before, after] of [
+    [null, [2]],
+    [[2], [1, 2]],
+    [
+      [1, 2],
+      [1, 2],
+    ],
+  ] as const) {
+    const base = facts({ extractionVersions: before })
+    const target = facts({ extractionVersions: after })
+    for (const issue of ['title-missing', 'deep-page', 'og-missing']) {
+      expect(
+        classifyFinding(issue, {
+          base: seen([issue], {}, base),
+          target: seen([issue], {}, target),
+        }),
+      ).toMatchObject({ kind: 'unverified', reportedBy: 'both', reasons: ['extractionVersion'] })
+    }
+    expect(
+      classifyFinding('slow-response', {
+        base: seen(['slow-response'], {}, base),
+        target: seen([], {}, target),
+      }),
+    ).toMatchObject({ kind: 'resolved' })
+  }
+  expect(
+    classifyFinding('title-missing', {
+      base: seen([], {}, facts({ extractionVersions: [2] })),
+      target: seen(['title-missing'], {}, facts({ extractionVersions: [2] })),
+      earlier: [seen(['title-missing'])],
+    }),
+  ).toMatchObject({ kind: 'new' })
+})
+
+it.each([
+  'robots-blocked',
+  'robots-block-required-missing',
+  'sitemap-required-missing',
+  'sitemap-forbidden-present',
+  'sitemap-too-big',
+  'sitemap-broken',
+  'sitemap-redirect',
+  'indexed-not-in-sitemap',
+])('guards %s against extraction changes without changing its rendering basis', (issue) => {
+  const before = seen([])
+  const after = seen([issue], {}, facts({ extractionVersions: [2] }))
+  for (const [base, target] of [
+    [before, after],
+    [after, before],
+  ] as const) {
+    expect(classifyFinding(issue, { base, target })).toMatchObject({
+      kind: 'unverified',
+      reasons: ['extractionVersion'],
+    })
+  }
+  expect(issuePairReasons(['basis', 'extractionVersion'], issue)).toEqual(['extractionVersion'])
+})
+
+it.each([false, true])(
+  'recognizes exclusion and re-inclusion across extraction versions (legacy dismissal: %s)',
+  (dismissed) => {
+    const issue = 'title-missing'
+    const excluded = (extractionVersions: number[]) =>
+      seen(
+        [],
+        { participation: 'excluded', legacyDismissals: new Set(dismissed ? [issue] : []) },
+        facts({ extractionVersions }),
+      )
+    expect(classifyFinding(issue, { base: seen([issue]), target: excluded([2]) })).toMatchObject({
+      kind: 'excluded',
+      reasons: [],
+    })
+    expect(
+      classifyFinding(issue, {
+        base: excluded([1]),
+        target: seen([issue], {}, facts({ extractionVersions: [2] })),
+      }),
+    ).toMatchObject({ kind: 'audited', reasons: [] })
+  },
+)

@@ -28,11 +28,35 @@ which moves the entries of `[Unreleased]` into the new version.
   decision note and "dismissed by/at" columns, and its "State" column is now "Disposition"
   (pending, secondary or accepted).
 
+### Changed
+
+- Comparisons across the extraction change leave findings that depend on pages, links or decoded
+  robots.txt unverified. This applies to crawl comparisons and URL rechecks. The overview trend
+  also breaks across that change, and a robots.txt that reads differently only because of it does
+  not raise a "robots.txt changed" alert.
+
+### Fixed
+
+- Unicode byte order marks take precedence over conflicting charset declarations, keeping served
+  titles in agreement with the browser.
+- Robots.txt rules with non-ASCII paths match the corresponding percent-encoded URLs. An Allow rule
+  for an index page also matches its directory as it does in Google's matcher.
+- HTML and rendered crawls ignore references and page facts inside inert templates.
+- Finding evidence samples are stable across different discovery orders.
+- The overview identifies pages cut at the HTML body limit. Those crawls leave orphan, click depth
+  and incoming link findings unknown wherever a missing link could change the result.
+- SQLite-to-PostgreSQL copies collect planner statistics before returning, so the first queries can
+  plan against the copied data.
+
 ### Upgrade notes
 
 - The migration drops the finding states table. To go back to 0.9, restore the backup taken
   before updating. The first analysis after updating makes formerly dismissed findings count
   again in retained crawls where they are still detected.
+
+- This version adds a migration to record how crawls extracted pages. Going back requires restoring
+  the pre-update backup.
+- Startup reanalysis applies the updated robots.txt and HTML coverage checks to stored crawls.
 
 ## [0.9.0] - 2026-11-27
 

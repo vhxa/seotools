@@ -24,7 +24,7 @@ export function UrlFilters({
   /** Why the type cannot be picked in this view, if it cannot. */
   typeUnavailable?: NotApplied | undefined
   /** Offered when the crawl was rendered (or the address already filters by it), else `null`. */
-  rendering?: { unavailable: NotApplied | undefined } | null
+  rendering?: { unavailable: NotApplied | undefined; servedOnly?: boolean } | null
 }) {
   const t = useTranslations('PagesDetails.filters')
   const router = useRouter()
@@ -60,10 +60,12 @@ export function UrlFilters({
       {rendering && (
         <FilterSelect
           showLabel={stacked}
-          label={t('rendering.label')}
-          anyLabel={t('rendering.all')}
+          label={t(rendering.servedOnly ? 'rendering.htmlCoverage' : 'rendering.label')}
+          anyLabel={t(rendering.servedOnly ? 'rendering.htmlAll' : 'rendering.all')}
           value={query.rendering}
-          options={RENDER_FILTERS.map((value) => ({ value, label: t(`rendering.${value}`) }))}
+          options={(rendering.servedOnly ? (['truncated'] as const) : RENDER_FILTERS).map(
+            (value) => ({ value, label: t(`rendering.${value}`) }),
+          )}
           onChange={(rendering) => go({ rendering })}
           unavailable={
             rendering.unavailable ? t(`unavailable.${rendering.unavailable}`) : undefined

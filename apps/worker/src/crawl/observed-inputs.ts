@@ -85,9 +85,9 @@ export function unobservedIssues(
  */
 export { RENDERED_GRAPH_ISSUES } from '@seotools/core/crawl/basis'
 
-/** HTML observations retain their established behavior. Rendered absence needs every page whole. */
-export const graphAbsenceKnown = (site: Pick<Site, 'config' | 'rendersUnobserved'>) =>
-  site.config.rendering !== 'rendered' || site.rendersUnobserved === 0
+/** Graph absence requires complete served HTML and, when enabled, observed renders. */
+export const graphAbsenceKnown = (site: Pick<Site, 'rendersUnobserved'>) =>
+  site.rendersUnobserved === 0
 
 /**
  * Issues added in 0.6.0 whose check skips a page whose served HTML was cut at the body limit: a crawl

@@ -1342,6 +1342,24 @@ export function describeDatabaseContract(
         })
       })
 
+      it('records one extraction version per worker version, including a resumed legacy crawl', async () => {
+        const domainId = await domain()
+        const old = await startCrawl(domainId)
+        await db.crawls.markRunning(old.id)
+        expect(
+          (await db.crawls.markRunning(old.id, undefined, undefined, 2))?.extractionVersions,
+        ).toEqual([1, 2])
+        expect(
+          (await db.crawls.markRunning(old.id, undefined, undefined, 2))?.extractionVersions,
+        ).toEqual([1, 2])
+        await db.crawls.finish(old.id, { status: 'completed' })
+
+        const fresh = await startCrawl(domainId)
+        expect(
+          (await db.crawls.markRunning(fresh.id, undefined, undefined, 2))?.extractionVersions,
+        ).toEqual([2])
+      })
+
       it('allows one active crawl per domain, whatever its type', async () => {
         const domainId = await domain()
         const otherDomainId = await domain('other.com')
@@ -5688,9 +5706,16 @@ export function describeDatabaseContract(
         async function crawlOf(
           domainId: string,
           pages: Record<string, Page>,
-          options: { status?: 'completed' | 'incomplete'; catalog?: string; version?: number } = {},
+          options: {
+            status?: 'completed' | 'incomplete'
+            catalog?: string
+            version?: number
+            extractionVersion?: number
+          } = {},
         ) {
           const crawl = await startCrawl(domainId)
+          if (options.extractionVersion !== undefined)
+            await db.crawls.markRunning(crawl.id, undefined, undefined, options.extractionVersion)
           const entries = Object.entries(pages)
           await db.crawls.addUrls(crawl.id, [
             ...entries.map(([path]) => newUrl(urlOf(path))),
@@ -5806,6 +5831,31 @@ export function describeDatabaseContract(
           expect((await db.crawls.compareCounts({ ...ids, view: 'pages' }))?.compared).toBe(2)
           expect((await db.crawls.compareCounts({ ...ids, view: 'other' }))?.compared).toBe(1)
           expect(await changed('other')).toEqual([])
+        })
+
+        it('compares response changes while leaving extracted fields unknown across extraction versions', async () => {
+          const domainId = await domain()
+          const older = await crawlOf(domainId, base)
+          const newer = await crawlOf(
+            domainId,
+            {
+              ...target,
+              '/same': { result: { title: 'Same', xRobotsTag: 'noindex' } },
+            },
+            { extractionVersion: 2 },
+          )
+          const ids = { domainId, baseId: older.id, targetId: newer.id }
+          expect(await db.crawls.compareCounts({ ...ids, view: 'pages' })).toMatchObject({
+            status: 1,
+            title: 0,
+            canonical: 0,
+            robots: 1,
+          })
+          for (const change of ['title', 'canonical'] as const) {
+            expect(await list(ids, change)).toEqual([])
+            expect(await db.crawls.countCompared({ ...ids, change, view: 'pages' })).toBe(0)
+          }
+          expect(paths(await list(ids, 'robots'))).toEqual(['/same'])
         })
 
         it('counts what was added, is missing and changed, apart from the external URLs', async () => {

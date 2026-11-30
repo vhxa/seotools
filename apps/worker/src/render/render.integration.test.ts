@@ -10,9 +10,10 @@ import {
   captureProvesAbsence,
   renderStateOf,
 } from '@seotools/core/crawl/render-state'
+import { extractHtml } from '../crawl/extract'
 import { renderObservation } from '../crawl/rendering'
 import { fakeRenderSite, moved, type Answer } from '../crawl/fake-site'
-import { createHttpFetcher, FetchError, type Fetcher } from '../crawl/fetcher'
+import { createHttpFetcher, decodeText, FetchError, type Fetcher } from '../crawl/fetcher'
 import { createRequester } from '../crawl/requester'
 import { createRenderResourceCache } from './cache'
 import { checkIsolation, workerAddresses } from './isolation'
@@ -267,11 +268,53 @@ describe.skipIf(!available)('isolated Chromium rendering', () => {
     expect(binaryBodies.at(-1)).toEqual(Buffer.from([0, 128, 255, 65]))
     expect(result.html).toContain('<main>ok</main>')
   })
+  it('agrees with Chromium on the served title when the BOM overrides the charset', async () => {
+    const document = baseDocument('\ufeff<meta charset="iso-8859-1"><title>Con BOM ñ</title>')
+    document.headers['content-type'] = 'text/html; charset=windows-1252'
+    const url = 'http://site.test/head'
+    const result = await render('head', { document, url })
+    expect(result.status).toBe('rendered')
+    const served = extractHtml(decodeText(document.body, document.headers['content-type']), url)
+    const rendered = extractHtml(result.html, url)
+    expect(rendered.title).toBe('Con BOM ñ')
+    expect(served.title).toBe(rendered.title)
+  })
+
+  it('extracts live shadow links and SVG hrefs while ignoring inert templates in a browser snapshot', async () => {
+    const url = 'http://site.test/shadow'
+    const document = baseDocument(`<template><a href="/inert">Inert</a></template>
+      <svg><a href="/svg"><text>SVG link</text></a></svg>
+      <x-card></x-card><script>
+        const root = document.querySelector('x-card').attachShadow({mode:'open'});
+        root.innerHTML = '<a href="/live">Live</a><template><a href="/nested-inert">Inert</a></template>';
+        const inert = document.createElement('template');
+        inert.setAttribute('shadowrootmode', 'open');
+        inert.innerHTML = '<a href="/still-inert">Inert</a>';
+        document.body.append(inert);
+      </script>`)
+    const result = await render('shadow', { document, url })
+    expect(result.status).toBe('rendered')
+    expect(result.html).toContain('/inert')
+    const rendered = extractHtml(
+      result.html,
+      url,
+      undefined,
+      undefined,
+      result.shadowTemplateOffsets,
+    )
+    expect(rendered.links.map((link) => link.url).sort()).toEqual([
+      'http://site.test/live',
+      'http://site.test/svg',
+    ])
+  })
+
   it('observes viewport lazy content and serializes open shadow roots', async () => {
     expect((await render('lazy')).html).toContain('href="/lazy"')
-    expect((await render('shadow')).html).toContain(
-      '<template shadowrootmode="open"><a href="/shadow">',
-    )
+    const shadow = await render('shadow')
+    expect(shadow.html).toContain('<template shadowrootmode="open"><a href="/shadow">')
+    const repeat = await render('shadow')
+    expect(repeat.html).toEqual(shadow.html)
+    expect(repeat.shadowTemplateOffsets).toEqual(shadow.shadowTemplateOffsets)
   })
   it.each(['http://site.test', 'http://site.test/space here', 'http://síté.test/#fragment'])(
     'supplies the first document when Chrome normalizes %s',

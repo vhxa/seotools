@@ -1,3 +1,4 @@
+import { sameExtraction } from '@seotools/core/crawl/extraction'
 import { CAPACITY_KEY, CAPACITY_UPGRADE_KEY } from '@seotools/core/capacity'
 import { recordRenderSlots, summarizeCapacity, type CapacityUpgrade } from '../capacity'
 import type { AnswerPair } from '@seotools/core/crawl/paired'
@@ -163,6 +164,8 @@ import {
   toCrawl,
   toHeartbeat,
   crawlStartColumns,
+  parseExtractionVersions,
+  recordExtractionVersion,
   recordRunBuild,
   toCrawlSchedule,
   toCrawlUrl,
@@ -289,6 +292,7 @@ const urlColumns = {
   depth: crawlUrls.depth,
   responseTime: crawlUrls.responseTimeMs,
   bytes: crawlUrls.bytes,
+  data: crawlUrls.data,
 }
 
 /** Less free space than this is not worth rewriting the whole file for. */
@@ -662,9 +666,9 @@ export function createSqliteDatabase(options: {
 
   /** Two different full crawls of the domain that finished with results and still have them. */
   const comparablePair = async (domainId: string, baseId: string, targetId: string) => {
-    if (baseId === targetId) return false
+    if (baseId === targetId) return null
     const rows = db
-      .select({ pruned: crawls.pruned })
+      .select({ pruned: crawls.pruned, extractionVersions: crawls.extractionVersions })
       .from(crawls)
       .where(
         and(
@@ -675,7 +679,14 @@ export function createSqliteDatabase(options: {
         ),
       )
       .all()
-    return rows.length === 2 && rows.every((row) => !row.pruned)
+    const [first, second] = rows
+    if (!first || !second || first.pruned || second.pruned) return null
+    return {
+      comparableExtraction: sameExtraction(
+        parseExtractionVersions(first.extractionVersions),
+        parseExtractionVersions(second.extractionVersions),
+      ),
+    }
   }
 
   /** Asks for the latest full crawl to be analysed again, unless there is none or it is already asked. */
@@ -2339,7 +2350,7 @@ export function createSqliteDatabase(options: {
         return rows.map(toCrawl)
       },
 
-      async markRunning(id, build, renderSlots) {
+      async markRunning(id, build, renderSlots, extractionVersion) {
         return db.transaction(
           (tx) => {
             const active = and(eq(crawls.id, id), isNotNull(crawls.activeKey))
@@ -2357,6 +2368,14 @@ export function createSqliteDatabase(options: {
                 runBuilds: build
                   ? recordRunBuild(current.runBuilds, build, current.startedAt !== null)
                   : current.runBuilds,
+                extractionVersions:
+                  extractionVersion === undefined
+                    ? undefined
+                    : recordExtractionVersion(
+                        current.extractionVersions,
+                        extractionVersion,
+                        current.startedAt !== null,
+                      ),
               })
               .where(active)
               .returning()
@@ -3815,7 +3834,8 @@ export function createSqliteDatabase(options: {
       },
 
       async compareCounts({ domainId, baseId, targetId, view }) {
-        if (!(await comparablePair(domainId, baseId, targetId))) return null
+        const comparison = await comparablePair(domainId, baseId, targetId)
+        if (!comparison) return null
         const differences = findingDifferences(baseId, targetId)
         const count = sql<number>`count(*)`
         const join = (otherId: string) =>
@@ -3841,7 +3861,7 @@ export function createSqliteDatabase(options: {
         )
         const sides = { target: crawlUrls, base: otherUrls }
         const changed = (change: Parameters<typeof changeCondition>[0]) =>
-          sql<number>`sum(case when ${changeCondition(change, sides, sqliteDiffers, differences)} then 1 else 0 end)`
+          sql<number>`sum(case when ${changeCondition(change, sides, sqliteDiffers, differences, comparison.comparableExtraction)} then 1 else 0 end)`
         const [added, missing, unrequested, compared] = await Promise.all([
           only(targetId, baseId),
           only(baseId, targetId),
@@ -3899,7 +3919,8 @@ export function createSqliteDatabase(options: {
       },
 
       async compareUrls({ limit, offset, ...query }) {
-        if (!(await comparablePair(query.domainId, query.baseId, query.targetId))) return []
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return []
         const pair =
           query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
             ? explainedPair(query.baseId, query.targetId)
@@ -3950,6 +3971,7 @@ export function createSqliteDatabase(options: {
               otherUrls,
               sqliteDiffers,
               findingDifferences(query.baseId, query.targetId),
+              comparison.comparableExtraction,
               pair ? reasonFilter(query.change, query.reason) : undefined,
             ),
           )
@@ -3963,7 +3985,8 @@ export function createSqliteDatabase(options: {
       },
 
       async countCompared(query) {
-        if (!(await comparablePair(query.domainId, query.baseId, query.targetId))) return 0
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return 0
         const pair =
           query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
             ? explainedPair(query.baseId, query.targetId)
@@ -3993,6 +4016,7 @@ export function createSqliteDatabase(options: {
           otherUrls,
           sqliteDiffers,
           findingDifferences(query.baseId, query.targetId),
+          comparison.comparableExtraction,
           pair ? reasonFilter(query.change, query.reason) : undefined,
         )
         const row = pair

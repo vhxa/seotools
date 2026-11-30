@@ -1,7 +1,7 @@
 import { EXTRACTION_LIMITS, type Extracted, type Extractor } from '@seotools/core'
 import { selectAll } from 'css-select'
-import { isTag, isText, type AnyNode, type Element } from 'domhandler'
-import { parseDocument } from 'htmlparser2'
+import { DomHandler, isTag, isText, type AnyNode, type Element } from 'domhandler'
+import { parseActiveHtml } from './document-parser'
 
 const collapse = (text: string) => text.replace(/\s+/g, ' ').trim()
 
@@ -38,11 +38,17 @@ function textOf(element: Element): string {
  * builds a document of the page, which plain crawling does not need. Whatever fails on a page (a
  * selector, a document too strange to read) gives nothing for that page; it never fails the crawl.
  */
-export function extractCustom(html: string, extractors: readonly Extractor[]): Extracted {
+export function extractCustom(
+  html: string,
+  extractors: readonly Extractor[],
+  shadowTemplateOffsets?: readonly number[],
+): Extracted {
   if (extractors.length === 0) return {}
   const extracted: Extracted = {}
   try {
-    const document = parseDocument(html, { decodeEntities: true })
+    const handler = new DomHandler()
+    parseActiveHtml(html, handler, { shadowTemplateOffsets, includeTemplateElements: true })
+    const document = handler.root
     for (const extractor of extractors) {
       try {
         const elements = selectAll<AnyNode, Element>(extractor.selector, document)

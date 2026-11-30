@@ -248,6 +248,7 @@ export const crawls = sqliteTable(
     seedUrls: text('seed_urls'),
     startedBuild: text('started_build'),
     runBuilds: text('run_builds'),
+    extractionVersions: text('extraction_versions'),
     capacityMetrics: text('capacity_metrics'),
     siteSlowdown: integer('site_slowdown', { mode: 'boolean' }),
     analysisBuild: text('analysis_build'),

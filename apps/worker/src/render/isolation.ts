@@ -6,7 +6,7 @@ import type { Browser, BrowserContext, CDPSession, Page } from 'puppeteer-core'
 import type { RenderStatus } from '@seotools/core'
 import { RENDER_LIMITS } from './limits'
 
-/** Puppeteer 25.17's documented Chrome version; getHTML(shadowRoots) shipped in Chrome 128. */
+/** Puppeteer 25.17's documented Chrome version. */
 export const MIN_CHROME_MAJOR = 157
 
 /**

@@ -1,3 +1,4 @@
+import { sameExtraction } from '@seotools/core/crawl/extraction'
 import {
   EXPLANATION_VERSION,
   MAX_CHAIN_STEPS,
@@ -228,6 +229,7 @@ export async function explainPair(options: ExplainOptions): Promise<ExplainOutco
     }))
   )
     return 'not-comparable'
+  const comparableExtraction = sameExtraction(base.extractionVersions, target.extractionVersions)
   // WP3's witness only between completed crawls whose requests were made alike.
   const witnessComparable =
     base.status === 'completed' &&
@@ -388,6 +390,7 @@ export async function explainPair(options: ExplainOptions): Promise<ExplainOutco
           )
           const explanation = classifyDifference({
             side,
+            sameExtraction: comparableExtraction,
             source: url.source,
             classes: byClass,
             otherIncomplete: other.status === 'incomplete',
@@ -424,7 +427,7 @@ export async function explainPair(options: ExplainOptions): Promise<ExplainOutco
       }
     }
     // What is left is a change of the site only when entered; otherwise, and at the cap, unknown.
-    await chainPass(work, claim, settled ? 'final' : 'cap', signal)
+    await chainPass(work, claim, settled ? 'final' : 'cap', signal, comparableExtraction)
 
     const finished = await work.finish({ ...claim, state: 'done' })
     return finished ? 'done' : 'superseded'
@@ -704,6 +707,7 @@ async function chainPass(
   claim: { baseId: string; targetId: string; runner: string },
   pass: 'step' | 'enter' | 'final' | 'cap',
   signal?: AbortSignal,
+  comparableExtraction = true,
 ): Promise<boolean> {
   let changed = false
   let after: string | null = null
@@ -740,8 +744,13 @@ async function chainPass(
           if (!entered && entersChain(side, row.via !== null, unseen))
             updates.push({ ...row, detail: 'entered' })
         } else if (pass === 'final') {
-          if (!entered) {
-            updates.push({ ...row, reason: 'unknown', detail: 'cycle', through: null })
+          if (!entered || !comparableExtraction) {
+            updates.push({
+              ...row,
+              reason: 'unknown',
+              detail: comparableExtraction ? 'cycle' : null,
+              through: null,
+            })
             continue
           }
           const through = unseen.reduce<number | null>(

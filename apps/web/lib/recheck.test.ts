@@ -156,6 +156,51 @@ describe('viewRecheck', () => {
     })
   })
 
+  it.each([
+    { extractionVersions: undefined, extractionVersion: 2 },
+    { extractionVersions: [2], extractionVersion: undefined },
+    { extractionVersions: [1, 2], extractionVersion: 2 },
+  ])('leaves extraction-dependent recheck changes unknown with versions %j', (versions) => {
+    const view = viewRecheck({
+      ...input,
+      crawl: { ...crawl, extractionVersions: versions.extractionVersions },
+      crawlIssues: ['title-too-long', 'h1-missing', 'missing-security-header'],
+      verified: verified({
+        outcome: {
+          ...verified().outcome!,
+          ...(versions.extractionVersion && { extractionVersion: versions.extractionVersion }),
+          findings: [{ issue: 'h1-missing' }, { issue: 'title-too-short' }, { issue: 'http-url' }],
+        },
+      }),
+    })
+    expect(view?.comparison).toEqual({
+      fixed: ['missing-security-header'],
+      remaining: [],
+      nowAccepted: [],
+      appeared: ['http-url'],
+      unobserved: ['title-too-short'],
+      pendingFullCrawl: ['title-too-long', 'h1-missing'],
+    })
+  })
+
+  it('keeps the crawl findings a recheck cannot settle waiting when extraction changed', () => {
+    for (const rendering of [null, { mode: 'rendered' as const }]) {
+      const view = viewRecheck({
+        ...input,
+        crawl: { ...crawl, rendering, extractionVersions: [1] },
+        crawlIssues: ['title-duplicate', 'orphan-in-sitemap', 'title-too-long'],
+        verified: verified({
+          outcome: { ...verified().outcome!, extractionVersion: 2, findings: [] },
+        }),
+      })
+      expect(view?.extractionChanged).toBe(true)
+      expect(view?.comparison).toMatchObject({ fixed: [], remaining: [], appeared: [] })
+      expect([...(view?.comparison?.pendingFullCrawl ?? [])].sort()).toEqual(
+        ['orphan-in-sitemap', 'title-duplicate', 'title-too-long'].sort(),
+      )
+    }
+  })
+
   it('treats a recheck made before accepted findings were kept as saying nothing of them', () => {
     const view = viewRecheck({ ...input, crawlIssues: ['noindex'] })
     expect(view?.verified.outcome?.accepted).toBeUndefined()

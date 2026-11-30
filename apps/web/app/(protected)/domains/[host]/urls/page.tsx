@@ -37,7 +37,7 @@ import {
   parseDetailQuery,
   unappliedFilters,
 } from '@/lib/pages-query'
-import { isRenderedCrawl } from '@/lib/rendering'
+import { isRenderedCrawl, servedTruncatedCount } from '@/lib/rendering'
 import { loadUrlDetail } from '@/lib/url-detail'
 import { cn } from '@/lib/utils'
 import { requireDomain } from '@/lib/workspace'
@@ -126,6 +126,7 @@ export default async function PagesDetailsPage({
   const context = {
     auditData: browsable?.pagesAudit != null,
     rendered: browsable !== null && isRenderedCrawl(browsable),
+    servedTruncated: browsable !== null && servedTruncatedCount(browsable) > 0,
   }
   const unapplied = unappliedFilters(query, context)
   const available = filterAvailability(query.view, context)
@@ -373,8 +374,13 @@ export default async function PagesDetailsPage({
                     query={{ ...query, page: 1 }}
                     typeUnavailable={available.type ?? undefined}
                     rendering={
-                      isRenderedCrawl(browsable) || query.rendering
-                        ? { unavailable: available.rendering ?? undefined }
+                      context.rendered || context.servedTruncated || query.rendering
+                        ? {
+                            unavailable: query.rendering
+                              ? unapplied.rendering
+                              : (available.rendering ?? undefined),
+                            servedOnly: !context.rendered && context.servedTruncated,
+                          }
                         : null
                     }
                   />

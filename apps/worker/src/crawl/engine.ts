@@ -1,3 +1,4 @@
+import { EXTRACTION_VERSION } from '@seotools/core/crawl/extraction'
 import { capacityLimits } from '@seotools/core/capacity'
 import { getWorkerBuildInfo } from '../build-info'
 import { createHmac, createHash } from 'node:crypto'
@@ -148,6 +149,7 @@ export async function runCrawl(
     crawlId,
     getWorkerBuildInfo(),
     options.renderService?.concurrency,
+    EXTRACTION_VERSION,
   )
   // Cancelled before it got to run. Its job has nothing left to do.
   if (!crawl) return null
@@ -185,6 +187,7 @@ export async function runCrawl(
       JSON.stringify([
         // Change this version if the paired extractor or identity contract changes.
         3,
+        EXTRACTION_VERSION,
         userAgent,
         Object.entries(headers?.headers ?? {}).sort(),
         settings.ignoredParameters,
@@ -348,6 +351,7 @@ export async function runCrawl(
     observeLink?: (url: string, kind: CrawlLinkKind) => void,
     keepLink?: (url: string, kind: CrawlLinkKind) => boolean,
     renderedDocumentUrl?: string,
+    shadowTemplateOffsets?: readonly number[],
   ): { result: CrawlUrlResult; found: Discovered; sitemap?: ParsedSitemap | null } {
     const found: Discovered = { urls: [], links: [] }
     const depth = item.depth + 1
@@ -356,6 +360,7 @@ export async function runCrawl(
       response,
       renderedHtml,
       renderedDocumentUrl,
+      shadowTemplateOffsets,
       keepLink,
       optionalFiles: settings.optionalFiles,
       extractors: settings.extractors,
@@ -457,6 +462,7 @@ export async function runCrawl(
         observeLink,
         keepLink,
         outcome.documentUrl,
+        outcome.shadowTemplateOffsets,
       )
       // analyseResponse supplies the same bounded facts as for the served document. Discard links
       // already present in HTML, including their first-occurrence context.

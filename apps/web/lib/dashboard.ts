@@ -53,16 +53,17 @@ export function trendFigures(crawl: Counted): TrendFigures | null {
     : null
 }
 
-type Based = Pick<
-  Crawl,
-  | 'discoverySettings'
-  | 'rendering'
-  | 'ignoredParameters'
-  | 'issueCatalog'
-  | 'auditSnapshot'
-  | 'auditVersion'
-  | 'pagesByWorstIssue'
->
+type Based = Partial<Pick<Crawl, 'extractionVersions'>> &
+  Pick<
+    Crawl,
+    | 'discoverySettings'
+    | 'rendering'
+    | 'ignoredParameters'
+    | 'issueCatalog'
+    | 'auditSnapshot'
+    | 'auditVersion'
+    | 'pagesByWorstIssue'
+  >
 
 /** What a crawl was measured with. Whatever it did not record stays unknown. */
 export function trendBasisOf(crawl: Based): TrendBasis {
@@ -79,6 +80,7 @@ export function trendBasisOf(crawl: Based): TrendBasis {
   return {
     discovery: {
       discoverySettings: crawl.discoverySettings,
+      extractionVersions: crawl.extractionVersions,
       rendering: crawl.rendering,
       ...(crawl.ignoredParameters ? { ignoredParameters: crawl.ignoredParameters } : {}),
     },
@@ -113,7 +115,11 @@ export type BasisChange =
   | { kind: 'rendering'; to: 'html' | 'rendered' }
   | { kind: 'ignoredAdded'; parameters: string[] }
   | { kind: 'ignoredRemoved'; parameters: string[] }
-  | { kind: 'settings'; settings: CrawlDiscoveryDifference['setting'][] }
+  | {
+      kind: 'settings'
+      settings: Exclude<CrawlDiscoveryDifference['setting'], 'extractionVersion'>[]
+    }
+  | { kind: 'extractionVersion' }
   | { kind: 'catalog' }
   | { kind: 'rules' }
 
@@ -146,10 +152,17 @@ export function basisChanges(from: TrendBasis, to: TrendBasis): BasisChange[] {
     if (removed.length > 0) changes.push({ kind: 'ignoredRemoved', parameters: removed })
   }
 
+  if (different('extractionVersion')) changes.push({ kind: 'extractionVersion' })
+
   const settings = differences
     .filter((entry) => entry.status === 'different')
     .map((entry) => entry.setting)
-    .filter((setting) => setting !== 'renderingMode' && setting !== 'ignoredParameters')
+    .filter(
+      (setting) =>
+        setting !== 'renderingMode' &&
+        setting !== 'ignoredParameters' &&
+        setting !== 'extractionVersion',
+    )
   if (settings.length > 0) changes.push({ kind: 'settings', settings })
 
   if (from.catalog !== null && to.catalog !== null && from.catalog !== to.catalog) {

@@ -66,6 +66,86 @@ function options(extra: Partial<CrawlEngineOptions> = {}): CrawlEngineOptions {
     ...extra,
   }
 }
+it('keeps a conflicting response charset from creating a JavaScript title finding', async () => {
+  const html = '<meta charset="iso-8859-1"><title>Con BOM ñ</title>'
+  const crawl = await start()
+  const fake = fakeSite(
+    {
+      [SITE + '/']: {
+        body: Buffer.from('\ufeff' + html),
+        headers: { 'content-type': 'text/html; charset=windows-1252' },
+      },
+    },
+    0,
+  )
+  await runCrawl(
+    crawl.id,
+    options({
+      createFetcher: fake.createFetcher,
+      renderService: {
+        check: ready,
+        render: async (input) => ({ ...renderedOutcome(input), html }),
+      },
+    }),
+  )
+  expect(await db.crawls.getUrl(crawl.id, hash('/'))).toMatchObject({ title: 'Con BOM ñ' })
+  expect(await db.crawls.renderOf(crawl.id, hash('/'))).toMatchObject({ status: 'rendered' })
+  expect(await issues(crawl.id, '/')).not.toContain('title-changed-by-javascript')
+})
+
+it('stores the same bounded rendered inlink and outgoing samples in either discovery order', async () => {
+  const paths = Array.from({ length: 14 }, (_, i) => `/p-${String(i).padStart(2, '0')}`)
+  const anchor = (path: string) => `<a href="${path}">Open</a>`
+  const rows = async (order: string[]) => {
+    const site = fakeSite(
+      {
+        [SITE + '/']: page('/', { links: [...order, '/referrer'].map(anchor).join('') }),
+        [SITE + '/referrer']: page('/referrer'),
+        [SITE + '/hub']: page('/hub'),
+        ...Object.fromEntries(paths.map((path) => [SITE + path, page(path)])),
+      },
+      0,
+    )
+    const crawl = await start()
+    await runCrawl(
+      crawl.id,
+      options({
+        createFetcher: site.createFetcher,
+        renderService: {
+          check: ready,
+          render: async (input) => {
+            const path = new URL(input.url).pathname
+            return renderedOutcome(
+              input,
+              path === '/referrer'
+                ? paths.map(anchor).join('')
+                : paths.includes(path)
+                  ? anchor('/hub')
+                  : '',
+            )
+          },
+        },
+      }),
+    )
+    const issues = await db.crawls.issuesOf(crawl.id, [hash('/referrer'), hash('/hub')])
+    return issues
+      .filter(
+        ({ issue }) =>
+          issue === 'links-only-after-rendering' || issue === 'linked-only-by-javascript',
+      )
+      .sort((a, b) => a.urlHash.localeCompare(b.urlHash) || a.issue.localeCompare(b.issue))
+  }
+  const evidence = await rows(paths)
+  expect(evidence).toHaveLength(2)
+  for (const row of evidence)
+    expect(row.evidence).toMatchObject({
+      kind: 'related-urls',
+      total: 14,
+      urls: paths.slice(0, 10).map((path) => SITE + path),
+    })
+  expect(await rows([...paths].reverse())).toEqual(evidence)
+})
+
 it('discovers and follows the rendered menu, retains HTML checks and both graph origins', async () => {
   const crawl = await start()
   const rendering = vi.fn(render)

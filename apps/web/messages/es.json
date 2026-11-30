@@ -311,6 +311,7 @@
     }
   },
   "Verification": {
+    "extractionChanged": "Seotools ha cambiado cómo lee las páginas y los archivos del rastreo. No se han podido verificar los cambios en los hallazgos que dependen de esa lectura.",
     "starting": "Iniciando…",
     "recheckUrl": "Volver a comprobar esta URL",
     "bulk": {
@@ -403,6 +404,7 @@
         "title": "Pendiente de un rastreo completo",
         "none": "El último rastreo completo no encontró en esta URL nada que solo un rastreo completo pueda determinar.",
         "note": "Dependen de otras páginas o de enlaces. Quedan como los dejó el rastreo del {when}: una recomprobación no dice si siguen ahí.",
+        "noteExtraction": "Quedan como los dejó el rastreo del {when}: algunos dependen de otras páginas o de enlaces, y seotools ha cambiado desde entonces cómo lee las páginas. Una recomprobación no dice si siguen ahí.",
         "badge": "Necesita un rastreo completo"
       },
       "checkedScope": "Comprobado de nuevo: la respuesta HTTP, los datos de página, robots.txt y las comprobaciones que dependen solo de esta URL. Los enlaces de otras páginas, los duplicados y la presencia en sitemaps siguen requiriendo un rastreo completo.",
@@ -631,6 +633,9 @@
         "html-crawl": "Este rastreo no renderizó sus páginas, así que no hay estado de renderizado por el que filtrar."
       },
       "rendering": {
+        "htmlCoverage": "Cobertura del HTML",
+        "htmlAll": "Cualquier estado del HTML",
+        "truncated": "Contenido truncado",
         "label": "Renderizado",
         "all": "Cualquier estado de renderizado",
         "complete": "Completo",
@@ -2935,6 +2940,7 @@
       "incomplete": "un rastreo se detuvo en su límite de URL y este hallazgo depende de otras páginas",
       "catalog": "los catálogos de problemas difieren",
       "audit": "la configuración de auditoría o la expectativa de la URL difieren",
+      "extractionVersion": "seotools cambió la forma de leer las páginas y los archivos del rastreo",
       "unobserved": "un rastreo no pudo observar por completo los datos que necesita esta comprobación",
       "basis": "un rastreo leyó el HTML recibido y el otro la página renderizada: solo se pueden comparar los hallazgos sobre la respuesta del servidor"
     },
@@ -3101,6 +3107,7 @@
       "settings": {
         "renderingMode": "renderizado",
         "renderWaitMs": "espera del renderizado",
+        "extractionVersion": "seotools cambió la forma de leer las páginas y los archivos del rastreo",
         "renderOmittedHosts": "hosts excluidos del renderizado",
         "ignoredParameters": "parámetros ignorados",
         "includePrefixes": "rutas a incluir",
@@ -3128,6 +3135,7 @@
         "both": "Ambos rastreos se detuvieron en su límite de URLs."
       },
       "findings": {
+        "extractionVersion": "Seotools ha cambiado cómo lee las páginas y los archivos del rastreo. No se han podido verificar los cambios en los hallazgos que dependen de esa lectura, y no se comparan los cambios de título, canonical ni meta robots.",
         "usual": "Los hallazgos se comparan con normalidad.",
         "basis": "Solo se comparan los hallazgos sobre la respuesta del servidor: un rastreo leyó el HTML y el otro la página renderizada.",
         "unanalysed": "Los hallazgos no se pueden comparar: un rastreo no se analizó.",
@@ -3818,6 +3826,7 @@
       "ignoredAdded": "Ahora ignora{count, plural, one { el parámetro} other { los parámetros}} {parameters}{more, plural, =0 {} other { y # más}}",
       "ignoredRemoved": "Ya no ignora{count, plural, one { el parámetro} other { los parámetros}} {parameters}{more, plural, =0 {} other { y # más}}",
       "settings": "Cambiaron los ajustes del rastreo: {settings}",
+      "extractionVersion": "Seotools cambió la forma de leer las páginas y los archivos del rastreo",
       "catalog": "Cambiaron las comprobaciones de problemas",
       "rules": "Cambiaron las reglas",
       "setting": {
@@ -4483,6 +4492,11 @@
     }
   },
   "RenderingSummary": {
+    "htmlCoverage": {
+      "title": "Cobertura del HTML",
+      "pages": "{count, plural, one {# página truncada} other {# páginas truncadas}}",
+      "unknown": "Parte del HTML superó el límite de tamaño. Este rastreo no puede determinar qué páginas son huérfanas ni confirmar los hallazgos sobre la profundidad de clics o los enlaces entrantes."
+    },
     "title": "Renderizado de JavaScript",
     "help": "Este rastreo abrió sus páginas en un navegador. Aquí: lo que solo aparece tras renderizar y cuántas páginas no pudieron observarse por completo.",
     "rendered": "{count, plural, one {# página renderizada en un navegador} other {# páginas renderizadas en un navegador}}",

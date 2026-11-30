@@ -9,6 +9,7 @@ import {
   decodeSitemapBody,
   decodeText,
   isBlockedAddress,
+  textCharset,
 } from './fetcher'
 
 let server: http.Server
@@ -275,6 +276,18 @@ describe('decoding', () => {
     expect(decodeSitemapBody(gzipSync('<urlset/>'))).toBe('<urlset/>')
     expect(decodeSitemapBody(Buffer.from('<urlset/>'))).toBe('<urlset/>')
   })
+
+  it.each(['utf-8', 'utf-16le', 'utf-16be'] as const)(
+    'uses the %s BOM before the header and meta charset, and removes it',
+    (encoding) => {
+      const html = '<meta charset="shift_jis"><title>Con BOM ñ</title>'
+      const body = Buffer.from('\ufeff' + html, encoding === 'utf-8' ? 'utf8' : 'utf16le')
+      if (encoding === 'utf-16be') body.swap16()
+      expect(textCharset(body, 'text/html; charset=windows-1252')).toBe(encoding)
+      expect(decodeText(body, 'text/html; charset=windows-1252')).toBe(html)
+      expect(decodeText(body, 'text/html')).toBe(html)
+    },
+  )
 
   it('honours the charset of the header, then of the document', () => {
     const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9])

@@ -112,6 +112,11 @@ export async function UrlRecheck({ data }: { data: UrlDetailData }) {
           {!view.current && (
             <p className="text-sm text-muted-foreground">{t('rules.changedNote')}</p>
           )}
+          {view.extractionChanged && (
+            <p className="text-sm text-muted-foreground">
+              {tAll('Verification.extractionChanged')}
+            </p>
+          )}
 
           <p className="text-sm text-muted-foreground">{t('checkedScope')}</p>
           <dl className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 text-sm @min-[24rem]/url-detail:grid-cols-[minmax(0,8rem)_minmax(0,1fr)]">
@@ -265,7 +270,9 @@ export async function UrlRecheck({ data }: { data: UrlDetailData }) {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                {t('pending.note', { when: when(crawledAt) })}
+                {t(view.extractionChanged ? 'pending.noteExtraction' : 'pending.note', {
+                  when: when(crawledAt),
+                })}
               </p>
               <ul className="grid gap-3 text-sm">
                 {pending.map((issue) => (

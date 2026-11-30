@@ -486,6 +486,19 @@ describe('the rendering filter', () => {
     expect(withoutFilter('rendering')).toMatchObject({ rendering: null, page: 1 })
   })
 
+  it('applies the truncated filter to HTML crawls with recorded truncation', () => {
+    const query = parseDetailQuery({ view: 'pages', rendering: 'truncated' })
+    const context = { auditData: true, rendered: false, servedTruncated: true }
+    expect(filterAvailability('pages', context).rendering).toBeNull()
+    expect(unappliedFilters(query, context)).toEqual({})
+    expect(listingOf(query, unappliedFilters(query, context))).toMatchObject({
+      rendering: 'truncated',
+    })
+    expect(unappliedFilters({ ...query, rendering: 'complete' }, context)).toMatchObject({
+      rendering: 'html-crawl',
+    })
+  })
+
   it('does not apply to a crawl made without rendering, and says why', () => {
     const query = { ...base, rendering: 'complete' as const }
     expect(unappliedFilters(query, { auditData: true, rendered: false })).toEqual({

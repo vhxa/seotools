@@ -1,3 +1,4 @@
+import { LEGACY_EXTRACTION_VERSION } from '@seotools/core/crawl/extraction'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   and,
@@ -294,6 +295,7 @@ export type CrawlRow = Omit<
   Crawl,
   | 'startedBuild'
   | 'runBuilds'
+  | 'extractionVersions'
   | 'analysisBuild'
   | 'discoverySettings'
   | 'pairedSummary'
@@ -311,6 +313,7 @@ export type CrawlRow = Omit<
 > & {
   startedBuild: string | null
   runBuilds: string | null
+  extractionVersions: string | null
   analysisBuild: string | null
   discoverySettings: string | null
   pairedSummary?: string | null
@@ -350,6 +353,7 @@ export type CrawlScheduleRow = CrawlSchedule & { updatedAt: Date }
 export const toCrawl = ({
   startedBuild,
   runBuilds,
+  extractionVersions,
   analysisBuild,
   discoverySettings,
   pairedSummary,
@@ -376,6 +380,7 @@ export const toCrawl = ({
 }: CrawlRow): Crawl => ({
   startedBuild: parseJson(startedBuild) as Crawl['startedBuild'],
   runBuilds: parseJson(runBuilds) as Crawl['runBuilds'],
+  extractionVersions: parseExtractionVersions(extractionVersions),
   analysisBuild: parseJson(analysisBuild) as Crawl['analysisBuild'],
   discoverySettings: parseJson(discoverySettings) as Crawl['discoverySettings'],
   pairedSummary: parseJson(pairedSummary ?? null) as Crawl['pairedSummary'],
@@ -422,6 +427,25 @@ export function crawlStartColumns(row: CrawlSettingsRow | undefined, build?: Bui
       omittedHosts: settings.renderOmittedHosts,
     }),
   }
+}
+
+export function parseExtractionVersions(recorded: string | null): Crawl['extractionVersions'] {
+  if (recorded === null) return null
+  const versions: unknown = parseJson(recorded)
+  // An unreadable record cannot prove this crawl extracted its pages consistently.
+  return Array.isArray(versions) && versions.every((version) => Number.isSafeInteger(version))
+    ? (versions as number[])
+    : []
+}
+
+export function recordExtractionVersion(
+  recorded: string | null,
+  version: number,
+  alreadyStarted: boolean,
+): string {
+  const versions =
+    parseExtractionVersions(recorded) ?? (alreadyStarted ? [LEGACY_EXTRACTION_VERSION] : [])
+  return JSON.stringify([...new Set([...versions, version])].sort((a, b) => a - b))
 }
 
 /** Keep the first few distinct builds, even if one of them returns after a different one. */
@@ -797,10 +821,12 @@ export interface CrawlUrlColumns extends Record<Exclude<CrawlUrlSort, 'reference
   scope: AnyColumn
   kind: AnyColumn
   urlHash: AnyColumn
+  data: AnyColumn
 }
 
 /** `like` has no escape character by default in SQLite, so every dialect gets this one. */
 const LIKE_ESCAPE = '!'
+const servedTruncated = (data: AnyColumn) => sql`${data} like '%"truncated":true%'`
 const containsPattern = (text: string) =>
   `%${text.toLowerCase().replace(/[!%_]/g, `${LIKE_ESCAPE}$&`)}%`
 
@@ -913,7 +939,7 @@ interface RenderColumns {
 export const renderStateSql = (columns: RenderColumns, servedData: AnyColumn) =>
   sql<RenderState>`case
     when ${columns.status} = 'failed' then 'failed'
-    when ${columns.truncated} is true or ${servedData} like '%"truncated":true%' then 'truncated'
+    when ${columns.truncated} is true or ${servedTruncated(servedData)} then 'truncated'
     when ${columns.truncated} is null then 'unknown'
     when ${columns.data} like '%"redirected":true%' then 'redirect'
     when not ${columns.settled} and ${columns.data} like '%"capture":{%' then 'unsettled'
@@ -970,7 +996,16 @@ export function crawlUrlWhere(
       ? undefined
       : renderStates === null
         ? notInArray(columns.urlHash, subqueries.withRender(null))
-        : inArray(columns.urlHash, subqueries.withRender(renderStates)),
+        : or(
+            inArray(columns.urlHash, subqueries.withRender(renderStates)),
+            query.rendering === 'truncated'
+              ? and(
+                  crawlViewWhere(columns, 'pages'),
+                  servedTruncated(columns.data),
+                  notInArray(columns.urlHash, subqueries.withRender(null)),
+                )
+              : undefined,
+          ),
   )
 }
 
@@ -1661,6 +1696,7 @@ export function changeCondition(
   columns: { target: CompareColumns; base: CompareColumns },
   differs: Differs,
   findings: FindingDifferences,
+  comparableExtraction: boolean,
   issue?: string,
 ): SQL {
   const { target: t, base: b } = columns
@@ -1672,14 +1708,15 @@ export function changeCondition(
         differs(t.redirectTo, b.redirectTo, true),
       ])
     case 'title':
-      return differs(t.title, b.title, true)
+      return comparableExtraction ? differs(t.title, b.title, true) : sql`false`
     case 'canonical':
-      return differs(t.canonical, b.canonical, true)
-    case 'robots':
-      return anyOf([
-        differs(t.metaRobots, b.metaRobots, true),
-        differs(t.xRobotsTag, b.xRobotsTag, true),
-      ])
+      return comparableExtraction ? differs(t.canonical, b.canonical, true) : sql`false`
+    case 'robots': {
+      const headersDiffer = differs(t.xRobotsTag, b.xRobotsTag, true)
+      return comparableExtraction
+        ? anyOf([differs(t.metaRobots, b.metaRobots, true), headersDiffer])
+        : headersDiffer
+    }
     case 'gained':
       return findings.gained(issue)
     case 'lost':
@@ -1736,6 +1773,7 @@ export function compareWhere(
   other: CompareColumns,
   differs: Differs,
   findings: FindingDifferences,
+  comparableExtraction: boolean,
   /** For `added` and `missing` of an explained pair: which stored reasons are listed. */
   explained?: SQL,
 ): SQL | undefined {
@@ -1762,7 +1800,14 @@ export function compareWhere(
     eq(other.state, 'done'),
     compareViewEither(main, other, query.view),
     search,
-    changeCondition(query.change, { target: main, base: other }, differs, findings, query.issue),
+    changeCondition(
+      query.change,
+      { target: main, base: other },
+      differs,
+      findings,
+      comparableExtraction,
+      query.issue,
+    ),
   )
 }
 

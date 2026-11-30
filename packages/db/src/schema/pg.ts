@@ -250,6 +250,7 @@ export const crawls = pgTable(
     seedUrls: text('seed_urls'),
     startedBuild: text('started_build'),
     runBuilds: text('run_builds'),
+    extractionVersions: text('extraction_versions'),
     capacityMetrics: text('capacity_metrics'),
     siteSlowdown: boolean('site_slowdown'),
     analysisBuild: text('analysis_build'),

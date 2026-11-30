@@ -1,4 +1,4 @@
-import { issueBasisOf } from './basis'
+import { issueBasisOf, readsExtractedInput } from './basis'
 /**
  * Rechecking some URLs after a fix, without a full crawl: what a recheck can establish and what it
  * cannot. Pure (no Node imports), so client components import it through
@@ -337,6 +337,8 @@ export function recheckPreviewOf(
 
 /** What a recheck concluded about a URL, stored with the answer it concluded it from. */
 export interface VerificationOutcome {
+  /** Version that read this answer. A missing version denotes legacy extraction (version 1). */
+  extractionVersion?: number
   /** Whether the URL is audited, what is expected of it and what the recheck saw. */
   audit: UrlAuditState
   /** What it found among the issues of `URL_SCOPED_ISSUES`. Empty for a URL left out of the audit. */
@@ -375,7 +377,8 @@ export interface VerificationComparison {
   /** The recheck found it and the crawl did not. */
   appeared: PageIssueId[]
   /**
-   * The recheck found it, and the crawl did not record what the check needs (it predates it): it is
+   * The recheck found it and the crawl did not, but the crawl could not have seen it: it did not
+   * record what the check needs, or it read the page with another extraction version. It is
    * neither new nor known before.
    */
   unobserved: PageIssueId[]
@@ -396,6 +399,7 @@ const byCatalog = (ids: Iterable<PageIssueId>) =>
  */
 export function compareWithCrawl(input: {
   renderedBase?: boolean
+  extractionChanged?: boolean
   crawl: readonly string[]
   recheck: readonly string[]
   unchecked?: readonly string[]
@@ -408,8 +412,16 @@ export function compareWithCrawl(input: {
   const accepted = new Set(input.accepted ?? [])
   const before = new Set(input.crawl.filter(isPageIssueId))
   const after = new Set(input.recheck.filter(isPageIssueId))
-  const settled = (issue: PageIssueId) =>
+  // What this recheck could settle by itself, were both read the same way.
+  const settles = (issue: PageIssueId) =>
     canSettleIssue(issue, input.renderedBase) && !unchecked.has(issue)
+  // Read with another extraction version than the crawl's: neither fixed, remaining nor new.
+  const incomparable = new Set(
+    input.extractionChanged
+      ? [...before, ...after].filter((issue) => settles(issue) && readsExtractedInput(issue))
+      : [],
+  )
+  const settled = (issue: PageIssueId) => settles(issue) && !incomparable.has(issue)
   const blind = new Set(input.unobserved ?? [])
   return {
     fixed: byCatalog(
@@ -423,8 +435,13 @@ export function compareWithCrawl(input: {
       [...after].filter((issue) => settled(issue) && !before.has(issue) && !blind.has(issue)),
     ),
     unobserved: byCatalog(
-      [...after].filter((issue) => settled(issue) && !before.has(issue) && blind.has(issue)),
+      [...after].filter(
+        (issue) =>
+          settles(issue) && !before.has(issue) && (blind.has(issue) || incomparable.has(issue)),
+      ),
     ),
+    // The crawl's word stands until a full crawl: what a recheck cannot settle, and what it read
+    // differently from the crawl.
     pendingFullCrawl: byCatalog([...before].filter((issue) => !settled(issue))),
   }
 }
