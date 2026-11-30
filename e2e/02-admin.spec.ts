@@ -82,6 +82,42 @@ test('a URL opens in a drawer and as a full page, with how it was found', async 
   await expect(page.getByText('https://example.com/products?sort=price').first()).toBeVisible()
 })
 
+// React hydrates as the pointer goes down: whatever moved then would leave the pointer over
+// something else and the click would be lost, so the server's render is already the final one.
+test('the URLs table stays where it is when the scripts arrive, with the issues panel open or folded', async ({
+  page,
+}) => {
+  let release = () => {}
+  let held = Promise.resolve()
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    await held
+    await route.continue()
+  })
+  const expectNothingToMove = async (load: () => Promise<unknown>, panelButton: string) => {
+    held = new Promise((resolve) => {
+      release = resolve
+    })
+    await load()
+    const link = page.getByRole('link', { name: '/products?sort=price' }).first()
+    await expect(link).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const served = await link.boundingBox()
+    release()
+    // Only the scripts draw the panel's button.
+    await expect(page.getByRole('button', { name: panelButton })).toBeVisible()
+    expect(await link.boundingBox()).toEqual(served)
+  }
+
+  await expectNothingToMove(
+    () => page.goto(`${domain}/urls`, { waitUntil: 'commit' }),
+    'Fold the issues panel',
+  )
+  await page.getByRole('button', { name: 'Fold the issues panel' }).click()
+  await expect(page.getByRole('button', { name: 'Show the issues panel' })).toBeVisible()
+  // The choice is remembered, and the server knows it too.
+  await expectNothingToMove(() => page.reload({ waitUntil: 'commit' }), 'Show the issues panel')
+})
+
 test('the header search finds a URL of the domain and opens its detail', async ({ page }) => {
   await page.goto(`${domain}/issues`)
   await page.getByRole('combobox', { name: 'Search the URLs of this domain' }).fill('about')
