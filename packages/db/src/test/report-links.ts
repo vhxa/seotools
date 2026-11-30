@@ -1,3 +1,4 @@
+import { EMPTY_AUDIT_SNAPSHOT, crawlUrlHash } from '@seotools/core'
 import { describe, expect, it } from 'vitest'
 import { DomainArchivedError } from '../archive'
 import {
@@ -144,6 +145,106 @@ export function describeReportLinks(
       await db.domains.delete(domainId)
       expect(await countRows('report_links')).toBe(1)
       expect(await openReportLink(db, token)).toBeNull()
+    })
+  })
+
+  describe('listing the URLs where an issue is pending', () => {
+    it('leaves out secondary findings before the limit, like issueCounts, and keeps unknown indexability', async () => {
+      const db = getDb()
+      const created = await createCompany(db, { name: 'Pending', domain: 'pending.example' })
+      if (!created.ok) throw new Error('setup')
+      const crawl = await db.crawls.start({
+        domainId: created.domain.id,
+        type: 'full',
+        trigger: 'manual',
+      })
+      if (!crawl) throw new Error('crawl did not start')
+      // 60 not-indexable pages come first in the default order (shallowest), then 3 pending ones:
+      // one indexable, one of unknown indexability and one the analysis kept no row for.
+      const pages = [
+        ...Array.from({ length: 60 }, (_, i) => ({
+          path: `/n${i}`,
+          depth: 0,
+          state: 'not-indexable',
+        })),
+        { path: '/ok', depth: 1, state: 'indexable' },
+        { path: '/unknown', depth: 1, state: 'unknown' },
+        { path: '/no-row', depth: 1, state: null },
+      ] as const
+      const url = (path: string) => `https://pending.example${path}`
+      await db.crawls.addUrls(
+        crawl.id,
+        pages.map((page, index) => ({
+          seq: index + 1,
+          url: url(page.path),
+          urlHash: crawlUrlHash(url(page.path)),
+          scope: 'internal' as const,
+          source: 'link' as const,
+          depth: page.depth,
+        })),
+      )
+      await db.crawls.finish(crawl.id, { status: 'completed' })
+      const issue = 'title-too-long'
+      await db.crawls.saveAnalysis({
+        crawlId: crawl.id,
+        issues: pages.flatMap((page) => [
+          { urlHash: crawlUrlHash(url(page.path)), issue },
+          // Not a search-result finding: never secondary.
+          { urlHash: crawlUrlHash(url(page.path)), issue: 'client-error' },
+        ]),
+        pages: { issue: 0, warning: 0, opportunity: 0 },
+        withType: { issue: 0, warning: 0, opportunity: 0 },
+        catalog: 'v1',
+        audit: {
+          snapshot: EMPTY_AUDIT_SNAPSHOT,
+          pages: {
+            audited: 62,
+            excluded: 0,
+            indexable: 1,
+            notIndexable: 60,
+            unknownIndexability: 1,
+          },
+          urls: pages.flatMap((page) =>
+            page.state === null
+              ? []
+              : [
+                  {
+                    urlHash: crawlUrlHash(url(page.path)),
+                    participation: 'audited' as const,
+                    participationRule: null,
+                    intent: 'indexable' as const,
+                    intentRule: null,
+                    conditions: {},
+                    indexability: page.state as 'indexable' | 'not-indexable' | 'unknown',
+                    blockers: page.state === 'not-indexable' ? (['noindex'] as const) : [],
+                  },
+                ],
+          ),
+        },
+      })
+      const listed = (name: string, pendingIssue: boolean, limit = 5) =>
+        db.crawls.listUrls({
+          crawlId: crawl.id,
+          view: 'all',
+          issue: name,
+          pendingIssue,
+          limit,
+          offset: 0,
+        })
+      const counts = await db.crawls.issueCounts(crawl.id)
+      const pending = await listed(issue, true, 100)
+      expect(pending.map((row) => row.url).sort()).toEqual(
+        ['/no-row', '/ok', '/unknown'].map(url).sort(),
+      )
+      expect(pending).toHaveLength(counts.find((row) => row.issue === issue)!.pages)
+      expect(
+        await db.crawls.countListed({ crawlId: crawl.id, view: 'all', issue, pendingIssue: true }),
+      ).toBe(3)
+      // Within the first five, which the 60 secondary ones would fill without the filter.
+      expect(await listed(issue, true)).toHaveLength(3)
+      expect((await listed(issue, false)).every((row) => row.url.includes('/n'))).toBe(true)
+      // An issue that is never secondary keeps every URL.
+      expect(await listed('client-error', true, 100)).toHaveLength(63)
     })
   })
 }

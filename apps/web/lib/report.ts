@@ -1,12 +1,7 @@
 import type { BuildInfo, VitalMetrics } from '@seotools/core'
 import { auditResultsState } from '@seotools/core/crawl/audit'
 import type { UnknownReason } from '@seotools/core/crawl/compare'
-import {
-  PAGE_ISSUE_IDS,
-  SEO_CONTENT_ISSUES,
-  isPageIssueId,
-  type PageIssueId,
-} from '@seotools/core/crawl/issues'
+import { PAGE_ISSUE_IDS, isPageIssueId, type PageIssueId } from '@seotools/core/crawl/issues'
 import {
   compareWithPreviousStored,
   type CrawlComparison,
@@ -28,11 +23,6 @@ import { isRenderedCrawl } from './rendering'
 export const REPORT_FIX_FIRST = 15
 /** Example URLs per issue type in a report. */
 export const REPORT_EXAMPLES = 5
-/**
- * URLs read per issue to find examples that are pending: a search-result finding on a page the
- * crawl saw as not indexable is secondary (`isSecondaryFinding`), never something to fix first.
- */
-const EXAMPLE_CANDIDATES = 50
 
 export interface ReportFixItem {
   issue: PageIssueId
@@ -183,26 +173,17 @@ export async function loadReport(
 
 /** Up to `REPORT_EXAMPLES` URLs that have the issue pending, in the pages table's default order. */
 async function pendingExamples(db: Database, crawlId: string, issue: PageIssueId) {
-  const secondaryPossible = SEO_CONTENT_ISSUES.has(issue)
+  // Pending only, in SQL before the limit: a search-result finding on a page the crawl saw as not
+  // indexable is secondary (`isSecondaryFinding`), never something to fix first.
   const urls = await db.crawls.listUrls({
     crawlId,
     view: 'all',
     issue,
-    limit: secondaryPossible ? EXAMPLE_CANDIDATES : REPORT_EXAMPLES,
+    pendingIssue: true,
+    limit: REPORT_EXAMPLES,
     offset: 0,
   })
-  if (!secondaryPossible) return urls.map((url) => url.url)
-  const audits = await db.crawls.auditOf(
-    crawlId,
-    urls.map((url) => url.urlHash),
-  )
-  const notIndexable = new Set(
-    audits.filter((row) => row.indexability === 'not-indexable').map((row) => row.urlHash),
-  )
-  return urls
-    .filter((url) => !notIndexable.has(url.urlHash))
-    .slice(0, REPORT_EXAMPLES)
-    .map((url) => url.url)
+  return urls.map((url) => url.url)
 }
 
 /**

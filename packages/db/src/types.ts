@@ -618,6 +618,12 @@ export interface CrawlUrlQuery {
    */
   issue?: string
   /**
+   * With `issue`: only the URLs where it is pending, the ones `issueCounts().pages` counts. A
+   * search-result finding on a URL the analysis saw as not indexable is secondary
+   * (`isSecondaryFinding`) and left out; a URL whose indexability is unknown or not recorded stays.
+   */
+  pendingIssue?: boolean
+  /**
    * Only URLs with a finding a rule accepts: this issue, or any (`ANY_ACCEPTED`). Like `issue`, the
    * `view` is ignored.
    */

@@ -1,3 +1,4 @@
+import { isPageIssueId, isSecondaryFinding } from '@seotools/core/crawl/issues'
 import { sameExtraction } from '@seotools/core/crawl/extraction'
 import { CAPACITY_KEY, CAPACITY_UPGRADE_KEY } from '@seotools/core/capacity'
 import { recordRenderSlots, summarizeCapacity, type CapacityUpgrade } from '../capacity'
@@ -388,11 +389,31 @@ export function createPgDatabase(options: {
 
   /** The hashes of the URLs of a crawl that have an issue, and of those a filter on the audit keeps. */
   const subqueries = (crawlId: string) => ({
-    withIssue: (issue: string) =>
+    withIssue: (issue: string, pending: boolean) =>
       db
         .select({ urlHash: crawlUrlIssues.urlHash })
         .from(crawlUrlIssues)
-        .where(and(eq(crawlUrlIssues.crawlId, crawlId), eq(crawlUrlIssues.issue, issue))),
+        .where(
+          and(
+            eq(crawlUrlIssues.crawlId, crawlId),
+            eq(crawlUrlIssues.issue, issue),
+            // Secondary (`isSecondaryFinding`): on a URL the crawl saw as not indexable.
+            pending && isPageIssueId(issue) && isSecondaryFinding(issue, 'not-indexable')
+              ? notInArray(
+                  crawlUrlIssues.urlHash,
+                  db
+                    .select({ urlHash: crawlUrlAudit.urlHash })
+                    .from(crawlUrlAudit)
+                    .where(
+                      and(
+                        eq(crawlUrlAudit.crawlId, crawlId),
+                        eq(crawlUrlAudit.indexability, 'not-indexable'),
+                      ),
+                    ),
+                )
+              : undefined,
+          ),
+        ),
     withAccepted: (issue: string | null) =>
       db
         .select({ urlHash: crawlUrlAcceptedIssues.urlHash })

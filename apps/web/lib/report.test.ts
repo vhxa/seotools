@@ -162,6 +162,24 @@ describe('loadReport', () => {
     expect(report.fixFirst?.some((item) => item.issue === 'nofollow')).toBe(false)
   })
 
+  it('finds pending examples even behind many secondary findings', async () => {
+    // 60 not-indexable pages come first in the default order (by URL at the same depth).
+    await analysedCrawl(db, domainId, [
+      { path: '/', issues: [] },
+      ...Array.from({ length: 60 }, (_, i) => ({
+        path: `/a${String(i).padStart(2, '0')}`,
+        issues: [SEO_ISSUE],
+        indexability: 'not-indexable' as const,
+      })),
+      { path: '/z1', issues: [SEO_ISSUE] },
+      { path: '/z2', issues: [SEO_ISSUE] },
+    ])
+    const report = await loadReport(db, domain(), { build })
+    const item = report.fixFirst?.find((row) => row.issue === SEO_ISSUE)
+    expect(item?.pages).toBe(2)
+    expect(item?.examples).toEqual(['https://report.test/z1', 'https://report.test/z2'])
+  })
+
   it('compares with the previous full crawl the way the Issues page does', async () => {
     await analysedCrawl(db, domainId, [{ path: '/', issues: [] }])
     await analysedCrawl(db, domainId, [{ path: '/', issues: [SEO_ISSUE] }])

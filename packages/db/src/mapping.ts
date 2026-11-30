@@ -965,7 +965,8 @@ export function crawlUrlWhere(
   columns: CrawlUrlColumns,
   query: CrawlUrlQuery,
   subqueries: {
-    withIssue: (issue: string) => SQLWrapper
+    /** `pending`: leave out the URLs where the issue is secondary (`isSecondaryFinding`). */
+    withIssue: (issue: string, pending: boolean) => SQLWrapper
     /** The hashes of the URLs with an accepted finding: this issue, or any when it is `null`. */
     withAccepted: (issue: string | null) => SQLWrapper
     withAudit: (filter: AuditFilter) => SQLWrapper
@@ -985,7 +986,9 @@ export function crawlUrlWhere(
     pattern
       ? sql`(lower(${columns.url}) like ${pattern} escape '!' or lower(${columns.title}) like ${pattern} escape '!')`
       : undefined,
-    query.issue ? inArray(columns.urlHash, subqueries.withIssue(query.issue)) : undefined,
+    query.issue
+      ? inArray(columns.urlHash, subqueries.withIssue(query.issue, query.pendingIssue === true))
+      : undefined,
     query.accepted
       ? inArray(
           columns.urlHash,
