@@ -110,7 +110,7 @@ This is exactly what CI (`.github/workflows/ci.yml`) runs, in three parallel job
 # job `check`, which also has a PostgreSQL service in TEST_POSTGRES_URL
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm db:check && pnpm release:check && pnpm test && pnpm build
 
-pnpm exec playwright install chromium   # once, for the two jobs below; their browser tests skip without it
+pnpm exec playwright install chromium   # once, for both jobs below; without it integration tests skip
 pnpm test:integration                   # job `browser`
 pnpm build && pnpm test:e2e             # job `e2e`
 ```
