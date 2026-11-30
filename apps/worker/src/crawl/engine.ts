@@ -187,6 +187,7 @@ export async function runCrawl(
       JSON.stringify([
         // Change this version if the paired extractor or identity contract changes.
         3,
+        EXTRACTION_VERSION,
         userAgent,
         Object.entries(headers?.headers ?? {}).sort(),
         settings.ignoredParameters,
