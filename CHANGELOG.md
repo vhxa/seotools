@@ -57,13 +57,15 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ### Upgrade notes
 
-- The migration drops the finding states table. To go back to 0.9, restore the backup taken
-  before updating. The first analysis after updating makes formerly dismissed findings count
-  again in retained crawls where they are still detected.
-
-- This version adds a migration to record how crawls extracted pages. Going back requires restoring
-  the pre-update backup.
-- Startup reanalysis applies the updated robots.txt and HTML coverage checks to stored crawls.
+- Three migrations run at startup: they drop the finding states table, record how each crawl read
+  its pages and add the stored comparisons. Going back to 0.9 requires restoring the backup taken
+  before updating.
+- After starting, the worker analyses retained crawls again (updated robots.txt and HTML coverage
+  checks; formerly dismissed findings count again where they are still detected) and explains the
+  latest comparisons again. Until it finishes, pages work comparisons out as before.
+- The first crawl after updating is compared with the previous one with page and link findings
+  unverified, because seotools changed how it reads pages. Crawls made with the same version
+  compare as usual.
 
 ## [0.9.0] - 2026-11-27
 
