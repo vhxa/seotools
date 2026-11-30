@@ -46,11 +46,7 @@ describe('the schedule', () => {
 })
 
 describe('backupDue', () => {
-  const due = (
-    frequency: BackupFrequency,
-    success: number | null,
-    failure: number | null = null,
-  ) =>
+  const due = (frequency: BackupFrequency, success: number | null, failure: number | null = null) =>
     backupDue({
       frequency,
       lastSuccessAt: success === null ? null : ago(success),

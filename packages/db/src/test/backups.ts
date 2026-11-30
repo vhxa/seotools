@@ -33,7 +33,10 @@ export function describeBackups(getDb: () => Database) {
       const db = getDb()
       const added = await db.backups.add(ok('2026-03-01T10:00:00Z', { size: 5_000_000_000 }))
       expect(await db.backups.get(added.id)).toEqual(added)
-      expect(added).toEqual({ id: added.id, ...ok('2026-03-01T10:00:00Z', { size: 5_000_000_000 }) })
+      expect(added).toEqual({
+        id: added.id,
+        ...ok('2026-03-01T10:00:00Z', { size: 5_000_000_000 }),
+      })
       expect(await db.backups.get('nothing')).toBeNull()
     })
 
@@ -70,9 +73,9 @@ export function describeBackups(getDb: () => Database) {
       const notAfter = at('2026-03-05T00:00:00Z')
       expect((await db.backups.latest({ status: 'ok' }))?.id).toBe(ahead.id)
       expect((await db.backups.latest({ status: 'ok', notAfter }))?.id).toBe(manual.id)
-      expect(
-        (await db.backups.latest({ status: 'ok', trigger: 'scheduled', notAfter }))?.id,
-      ).toBe(scheduled.id)
+      expect((await db.backups.latest({ status: 'ok', trigger: 'scheduled', notAfter }))?.id).toBe(
+        scheduled.id,
+      )
       expect(await db.backups.latest({ status: 'failed' })).toBeNull()
     })
 
@@ -113,7 +116,11 @@ export function describeBackups(getDb: () => Database) {
       expect(await db.backups.request('scheduled')).toBe(true)
       const [next] = await db.jobs.claim({ workerId: 'w', limit: 5 })
       // A new job: nothing is left of the one before.
-      expect(next).toMatchObject({ attempts: 1, lastError: null, payload: { trigger: 'scheduled' } })
+      expect(next).toMatchObject({
+        attempts: 1,
+        lastError: null,
+        payload: { trigger: 'scheduled' },
+      })
       await db.jobs.complete({ id: next!.id, workerId: 'w', result: { done: true } })
       expect(await db.backups.request('manual')).toBe(true)
       expect((await db.jobs.get(BACKUP_JOB_ID))?.result).toBeNull()
