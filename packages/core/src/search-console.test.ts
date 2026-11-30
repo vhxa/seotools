@@ -141,9 +141,10 @@ describe('Search Console OAuth', () => {
   })
 
   it('only exchanges concurrent callbacks once and encrypts the connection', async () => {
-    const fetcher = vi.fn(async (_url, init) => {
+    const fetcher = vi.fn(async (url, init) => {
       expect(init?.redirect).toBe('error')
       expect(init?.body).toMatchObject(expect.any(URLSearchParams))
+      if (String(url).endsWith('/revoke')) return Response.json({})
       expect((init?.body as URLSearchParams).get('code_verifier')).toHaveLength(43)
       return Response.json(tokens())
     }) satisfies typeof fetch
@@ -164,6 +165,9 @@ describe('Search Console OAuth', () => {
     expect(saved?.value).not.toContain(secret)
     expect(await settings.save('new-client', 'replacement')).toBe('saved')
     expect((await settings.status()).state).toBe('not-connected')
+    // The old client's grant was revoked.
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(String(fetcher.mock.calls[1]?.[0])).toBe('https://oauth2.googleapis.com/revoke')
   })
 
   it('refreshes once per token and stops after invalid_grant until a reconnect', async () => {
@@ -202,6 +206,75 @@ describe('Search Console OAuth', () => {
       'connected',
     )
     expect(await settings.disconnect()).toBe('revoke-failed')
+    expect((await settings.status()).state).toBe('not-connected')
+  })
+})
+
+describe('Grants seotools does not keep', () => {
+  /** A fake Google that answers the code exchange with `exchange` and records revocations. */
+  function google(exchange: () => Record<string, unknown>, revokeStatus = 200) {
+    const revoked: string[] = []
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      const body = init?.body as URLSearchParams
+      if (String(url).endsWith('/revoke')) {
+        revoked.push(body.get('token')!)
+        return Response.json({}, { status: revokeStatus })
+      }
+      return Response.json(body.get('grant_type') === 'authorization_code' ? exchange() : tokens())
+    })
+    return { fetcher, revoked }
+  }
+
+  it.each([
+    ['missing-scope', () => ({ ...tokens(), scope: 'openid email' }), 'fixture-refresh'],
+    ['missing-refresh-token', () => ({ ...tokens(), refresh_token: undefined }), 'fixture-access'],
+    [
+      'invalid-response',
+      () => ({ ...tokens(), id_token: 'header.not-json.signature' }),
+      'fixture-refresh',
+    ],
+  ])('are revoked after a %s callback', async (result, exchange, token) => {
+    const { fetcher, revoked } = google(exchange)
+    const { settings, state } = await setup(fetcher)
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      result,
+    )
+    expect(revoked).toEqual([token])
+    expect((await settings.status()).state).toBe('not-connected')
+  })
+
+  it('are revoked when the configuration changed during the exchange', async () => {
+    let racing: (() => Promise<unknown>) | undefined
+    const { fetcher, revoked } = google(() => tokens())
+    const exchange = fetcher.getMockImplementation()!
+    fetcher.mockImplementation(async (url, init) => {
+      await racing?.()
+      return exchange(url, init)
+    })
+    const { settings, state } = await setup(fetcher)
+    racing = () => settings.save(clientId, 'another-secret')
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      'invalid-state',
+    )
+    racing = undefined
+    expect(revoked).toEqual(['fixture-refresh'])
+    expect((await settings.status()).state).toBe('not-connected')
+  })
+
+  it.each([
+    [200, 'saved'],
+    [503, 'saved-revoke-failed'],
+  ])('are revoked when the client ID changes (revocation %i)', async (status, result) => {
+    const { fetcher, revoked } = google(() => tokens(), status)
+    const { settings, state } = await setup(fetcher)
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      'connected',
+    )
+    // A new secret for the same client keeps the connection and its grant.
+    expect(await settings.save(clientId, 'rotated-secret')).toBe('saved')
+    expect(revoked).toEqual([])
+    expect(await settings.save('other-client.example.test', 'other-secret')).toBe(result)
+    expect(revoked).toEqual(['fixture-refresh'])
     expect((await settings.status()).state).toBe('not-connected')
   })
 })

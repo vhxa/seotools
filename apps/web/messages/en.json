@@ -4729,6 +4729,7 @@
       "client-rejected": "Google rejected the OAuth client: check the client ID and secret, then save them again.",
       "invalid": "Enter a client ID and secret.",
       "saved": "OAuth client saved.",
+      "saved-revoke-failed": "OAuth client saved. Google could not revoke the previous client’s access: you can remove it from that Google account.",
       "conflict": "The configuration changed. Reload and try again.",
       "disconnected": "Google account disconnected.",
       "revoke-failed": "The connection was removed here. Google could not revoke access. You can remove access from your Google account."

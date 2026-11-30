@@ -22,6 +22,7 @@ const results = [
   'client-rejected',
   'invalid',
   'saved',
+  'saved-revoke-failed',
   'conflict',
   'disconnected',
   'revoke-failed',

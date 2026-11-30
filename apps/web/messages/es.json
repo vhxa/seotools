@@ -4729,6 +4729,7 @@
       "client-rejected": "Google rechazó el cliente OAuth: revisa el ID y el secreto del cliente y vuelve a guardarlos.",
       "invalid": "Introduce el ID y el secreto de cliente.",
       "saved": "Cliente OAuth guardado.",
+      "saved-revoke-failed": "Cliente OAuth guardado. Google no pudo revocar el acceso del cliente anterior: puedes retirarlo desde esa cuenta de Google.",
       "conflict": "La configuración ha cambiado. Recarga la página e inténtalo de nuevo.",
       "disconnected": "Cuenta de Google desconectada.",
       "revoke-failed": "Se ha eliminado la conexión en esta aplicación. Google no ha podido revocar el acceso. Puedes retirarlo desde tu cuenta de Google."

@@ -47,7 +47,9 @@ and [Search Console property types](https://support.google.com/webmasters/answer
   removing a link deletes the old property’s data from that domain.
 - The OAuth client credentials and refresh token are encrypted at rest. The worker keeps access
   tokens in memory. An administrator can **Disconnect** in **Administration → Integrations** to
-  clear the local token and ask Google to revoke it. If revocation fails, revoke the grant in your
-  Google account. If Google expires or revokes the grant, the integration asks you to reconnect.
+  clear the local token and ask Google to revoke it. Changing the client ID does the same, since a
+  refresh token belongs to its client, and seotools also revokes access it was granted but will not
+  keep (for example without the Search Console scope). If revocation fails, revoke the grant in
+  your Google account. If Google expires or revokes the grant, the integration asks you to reconnect.
   If Google rejects the OAuth client itself (a changed secret or a deleted client), syncing stops
   and Integrations asks you to check the client ID and secret; saving them again resumes it.

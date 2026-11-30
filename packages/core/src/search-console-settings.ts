@@ -44,6 +44,17 @@ export type GoogleCallbackResult =
   | 'invalid-response'
   | 'client-rejected'
 
+/** The payload of an ID token, or `null` when it is not a readable JWT. */
+function idTokenPayload(token: string): unknown {
+  const parts = token.split('.')
+  if (parts.length !== 3 || !parts[1]) return null
+  try {
+    return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as unknown
+  } catch {
+    return null
+  }
+}
+
 export function createSearchConsoleSettings(
   store: AtomicSettingsStore,
   secret: string,
@@ -72,6 +83,16 @@ export function createSearchConsoleSettings(
 
   function update(row: StoredSetting | null, config: Config) {
     return store.compareAndSet(SEARCH_CONSOLE_CONFIG, row, encode(config))
+  }
+
+  /** Best-effort revocation of a grant seotools no longer keeps: whether Google confirmed it. */
+  async function revoked(token: string) {
+    try {
+      await client.revoke(token)
+      return true
+    } catch {
+      return false
+    }
   }
 
   /** Records that Google refused the client, for this exact saved configuration only. */
@@ -109,12 +130,17 @@ export function createSearchConsoleSettings(
         !config.clientRejected
       )
         return 'saved'
+      const kept = config?.clientId === clientId
       const next = {
         ...credentials.data,
         id: randomUUID(),
-        connection: config?.clientId === clientId ? config.connection : undefined,
+        connection: kept ? config.connection : undefined,
       }
-      return (await update(row, next)) ? 'saved' : 'conflict'
+      if (!(await update(row, next))) return 'conflict'
+      // A refresh token belongs to its client: the old grant is useless now, so ask Google to end it.
+      const dropped = kept ? undefined : config?.connection?.refreshToken
+      if (dropped && !(await revoked(dropped))) return 'saved-revoke-failed'
+      return 'saved'
     },
     async begin(redirectUri: string, sessionId: string, now?: number) {
       const { config } = await read()
@@ -158,54 +184,61 @@ export function createSearchConsoleSettings(
       if (!code || code.length > 4096 || !config || config.id !== attempt.configId)
         return 'invalid-state'
       if (config.clientRejected) return 'client-rejected'
+      let response: Awaited<ReturnType<Client['exchange']>>
       try {
-        const response = await client.exchange(config, code, attempt.verifier, redirectUri)
-        if (!response.refresh_token) return 'missing-refresh-token'
-        const scopes = response.scope?.split(/\s+/).filter(Boolean) ?? []
-        if (!scopes.includes(SEARCH_CONSOLE_SCOPE)) return 'missing-scope'
-        // OIDC Core 3.1.3.7 allows TLS server validation in place of signature verification
-        // for the ID token received directly from Google's token endpoint.
-        const parts = response.id_token.split('.')
-        const payload: unknown =
-          parts.length === 3 && parts[1]
-            ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
-            : null
-        const claims = z
-          .object({
-            email: z.email(),
-            aud: z.literal(config.clientId),
-            iss: z.enum(['https://accounts.google.com', 'accounts.google.com']),
-            exp: z.number().gt(Math.floor(now / 1000)),
-          })
-          .safeParse(payload)
-        if (!claims.success) return 'invalid-response'
-        const connection = {
-          id: randomUUID(),
-          refreshToken: response.refresh_token,
-          email: claims.data.email,
-          scopes,
-          connectedAt: new Date(now).toISOString(),
-          connectedBy: userId,
-          reconnect: false,
-        }
-        if (!(await update(row, { ...config, id: randomUUID(), connection })))
-          return 'invalid-state'
-        access = {
-          connectionId: connection.id,
-          token: response.access_token,
-          expiresAt: now + response.expires_in * 1000,
-        }
-        return 'connected'
+        response = await client.exchange(config, code, attempt.verifier, redirectUri)
       } catch (error) {
         if (error instanceof SearchConsoleError && error.category === 'client-rejected') {
           await rejectClient(row, config)
           return 'client-rejected'
         }
-        return error instanceof SyntaxError ||
-          (error instanceof SearchConsoleError && error.category === 'invalid-response')
+        return error instanceof SearchConsoleError && error.category === 'invalid-response'
           ? 'invalid-response'
           : 'exchange-failed'
       }
+      // Google granted access, but seotools will not keep it: end that grant (best effort).
+      const refuse = async (result: GoogleCallbackResult) => {
+        await revoked(response.refresh_token ?? response.access_token)
+        return result
+      }
+      if (!response.refresh_token) return refuse('missing-refresh-token')
+      const scopes = response.scope?.split(/\s+/).filter(Boolean) ?? []
+      if (!scopes.includes(SEARCH_CONSOLE_SCOPE)) return refuse('missing-scope')
+      // OIDC Core 3.1.3.7 allows TLS server validation in place of signature verification
+      // for the ID token received directly from Google's token endpoint.
+      const claims = z
+        .object({
+          email: z.email(),
+          aud: z.literal(config.clientId),
+          iss: z.enum(['https://accounts.google.com', 'accounts.google.com']),
+          exp: z.number().gt(Math.floor(now / 1000)),
+        })
+        .safeParse(idTokenPayload(response.id_token))
+      if (!claims.success) return refuse('invalid-response')
+      const connection = {
+        id: randomUUID(),
+        refreshToken: response.refresh_token,
+        email: claims.data.email,
+        scopes,
+        connectedAt: new Date(now).toISOString(),
+        connectedBy: userId,
+        reconnect: false,
+      }
+      // Lost to a concurrent change of the configuration (or the store failed): the grant would
+      // be kept nowhere.
+      const saved = await update(row, { ...config, id: randomUUID(), connection }).catch(
+        async (error: unknown) => {
+          await refuse('invalid-state')
+          throw error
+        },
+      )
+      if (!saved) return refuse('invalid-state')
+      access = {
+        connectionId: connection.id,
+        token: response.access_token,
+        expiresAt: now + response.expires_in * 1000,
+      }
+      return 'connected'
     },
     async disconnect() {
       const { row, config } = await read()
