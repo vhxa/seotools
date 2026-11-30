@@ -231,6 +231,13 @@ summary {
   body:has([data-report]) {
     background: white;
   }
+  /* An open dialog (the share dialog shows the live link) never reaches the paper. */
+  body:has([data-report]) [data-slot='dialog-portal'],
+  body:has([data-report]) [data-slot='dialog-overlay'],
+  body:has([data-report]) [data-slot='dialog-content'],
+  body:has([data-report]) [data-slot='alert-dialog-portal'],
+  body:has([data-report]) [data-slot='alert-dialog-overlay'],
+  body:has([data-report]) [data-slot='alert-dialog-content'],
   body:has([data-report]) [data-slot='sidebar'],
   body:has([data-report]) [data-slot='sidebar-inset'] > header,
   body:has([data-report]) #secondary-sidebar-slot {

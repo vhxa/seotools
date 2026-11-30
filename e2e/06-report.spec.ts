@@ -100,6 +100,13 @@ test.describe('the report, as an editor', () => {
     await expect(field).toHaveValue(/\/r\/[A-Za-z0-9_-]{43}$/)
     const url = await field.inputValue()
     await screen(page, 'share-created')
+    // Printed while the dialog shows the link: the paper has the report, never the link.
+    await page.emulateMedia({ media: 'print' })
+    await expect(field).toBeHidden()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByRole('heading', { name: `SEO report: ${HOST}`, level: 1 })).toBeVisible()
+    await page.emulateMedia({ media: 'screen' })
+    await expect(field).toBeVisible()
     await dialog.getByRole('button', { name: 'Done' }).click()
     // The list never shows the link again, only a label.
     const row = links.getByRole('row').nth(1)
