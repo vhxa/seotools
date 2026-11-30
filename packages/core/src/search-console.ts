@@ -11,6 +11,8 @@ const ROW_LIMIT = 25_000
 export const searchConsoleFailures = [
   'not-connected',
   'reconnect',
+  /** Google's token endpoint refused the OAuth client itself: the installation's, not a property's. */
+  'client-rejected',
   'forbidden',
   'not-found',
   'quota',
@@ -166,6 +168,8 @@ const errorSchema = z.object({
 function failure(status: number, body: unknown) {
   const error = errorSchema.safeParse(body).data?.error
   if (error === 'invalid_grant') return 'reconnect'
+  // RFC 6749 5.2: the client ID or secret is wrong, the client was deleted or may not use the flow.
+  if (error === 'invalid_client' || error === 'unauthorized_client') return 'client-rejected'
   if (
     status === 429 ||
     (typeof error === 'object' &&
@@ -253,6 +257,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
       const category = failure(response.status, body)
       if (
         category === 'reconnect' ||
+        category === 'client-rejected' ||
         attempt >= retries ||
         (response.status < 500 && response.status !== 429)
       ) {

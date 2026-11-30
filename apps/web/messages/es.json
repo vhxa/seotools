@@ -4695,6 +4695,7 @@
     "states": {
       "not-connected": "No hay ninguna cuenta de Google conectada",
       "reconnect": "Vuelve a conectar la cuenta de Google en Administración → Integraciones.",
+      "client-rejected": "Google rechazó el cliente OAuth: un administrador debe revisar el ID y el secreto del cliente en Administración → Integraciones.",
       "forbidden": "Google no ha concedido acceso a esta propiedad.",
       "not-found": "Google no ha encontrado el recurso solicitado.",
       "quota": "Se ha alcanzado la cuota de la API de Google.",
@@ -4725,6 +4726,7 @@
       "missing-refresh-token": "Google no ha concedido acceso sin conexión. Vuelve a conectarte y concede el acceso.",
       "missing-scope": "Al conectarte, permite el acceso de lectura a Search Console.",
       "invalid-response": "Google ha devuelto una respuesta que no se ha podido leer.",
+      "client-rejected": "Google rechazó el cliente OAuth: revisa el ID y el secreto del cliente y vuelve a guardarlos.",
       "invalid": "Introduce el ID y el secreto de cliente.",
       "saved": "Cliente OAuth guardado.",
       "conflict": "La configuración ha cambiado. Recarga la página e inténtalo de nuevo.",

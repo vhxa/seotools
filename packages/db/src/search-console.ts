@@ -11,6 +11,7 @@ export type SearchConsoleOutcome = SearchConsoleFailure | 'success' | 'no-data' 
 export const SEARCH_CONSOLE_CONNECTION_OUTCOMES = [
   'reconnect',
   'not-connected',
+  'client-rejected',
 ] as const satisfies readonly SearchConsoleOutcome[]
 export interface SearchConsoleProgress {
   step: 'latest' | 'daily' | 'current' | 'previous' | 'inspection'

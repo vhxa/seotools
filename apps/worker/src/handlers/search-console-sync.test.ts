@@ -296,6 +296,34 @@ it('stops at Google’s inspection quota and preserves the published snapshot', 
   })
 })
 
+it('records a rejected OAuth client once for the installation and stops syncing', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  onTestFinished(() => void vi.useRealTimers())
+  vi.setSystemTime(clock)
+  let rejected = false
+  const f = fixture({
+    refresh: () =>
+      rejected ? Response.json({ error: 'invalid_client' }, { status: 401 }) : undefined,
+  })
+  await f.connect()
+  await runQueued(f)
+  clock += 21 * 3600_000
+  vi.setSystemTime(clock)
+  rejected = true
+  expect(await tickUntilQueued(f, 0)).toBe(clock)
+  const refreshes = () =>
+    f.fetcher.mock.calls.filter(([, init]) =>
+      String(init?.body).includes('grant_type=refresh_token'),
+    ).length
+  const before = refreshes()
+  await runQueued(f)
+  expect(refreshes() - before).toBe(1)
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('client-rejected')
+  expect((await f.settings.status()).state).toBe('client-rejected')
+  clock += 21 * 3600_000
+  expect(await tickUntilQueued(f, 10 * 60_000)).toBeNull()
+})
+
 it('keeps a URL Google refuses to inspect, goes on with the next and waits 7 days to retry it', async () => {
   const refused = `${SITE}/refused`
   const f = fixture({

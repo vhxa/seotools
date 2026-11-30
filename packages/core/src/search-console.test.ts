@@ -206,6 +206,57 @@ describe('Search Console OAuth', () => {
   })
 })
 
+describe('A rejected OAuth client', () => {
+  it.each([
+    [401, 'invalid_client'],
+    [400, 'unauthorized_client'],
+  ])(
+    'becomes the installation’s state on refresh (%i %s), until the client is saved again',
+    async (status, error) => {
+      let rejected = false
+      const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+        const flow = (init?.body as URLSearchParams).get('grant_type')
+        return flow === 'refresh_token' && rejected
+          ? Response.json(
+              { error, error_description: 'The OAuth client was not found.' },
+              { status },
+            )
+          : Response.json(tokens())
+      })
+      const { settings, store, client, state } = await setup(fetcher)
+      expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+        'connected',
+      )
+      rejected = true
+      const worker = createSearchConsoleSettings(store, settingsSecret, client)
+      await expect(worker.token()).rejects.toMatchObject({ category: 'client-rejected' })
+      expect(fetcher).toHaveBeenCalledTimes(2)
+      expect(await worker.status()).toMatchObject({
+        state: 'client-rejected',
+        email: 'account@example.test',
+      })
+      // No request is made again with a client Google refused.
+      await expect(worker.token()).rejects.toMatchObject({ category: 'client-rejected' })
+      expect(fetcher).toHaveBeenCalledTimes(2)
+      // Saving the same values again (fixed at Google) keeps the account and clears the state.
+      rejected = false
+      expect(await settings.save(clientId, '')).toBe('saved')
+      expect((await settings.status()).state).toBe('connected')
+      expect((await worker.token()).token).toBe('fixture-access')
+    },
+  )
+
+  it('is reported by the callback when Google refuses the code exchange', async () => {
+    const { settings, state } = await setup(async () =>
+      Response.json({ error: 'invalid_client' }, { status: 401 }),
+    )
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      'client-rejected',
+    )
+    expect((await settings.status()).state).toBe('client-rejected')
+  })
+})
+
 describe('Search Console request and identity rules', () => {
   it('filters unverified, cross-domain, other subdomain and unsupported prefix properties', () => {
     const host = 'example.test'

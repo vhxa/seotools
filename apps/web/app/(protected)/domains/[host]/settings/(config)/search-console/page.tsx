@@ -38,7 +38,9 @@ export default async function SearchConsoleSettingsPage({
       <CardContent className="grid gap-4">
         {!status.connected && (
           <p className="text-sm text-muted-foreground">
-            {t(status.state === 'reconnect' ? 'states.reconnect' : 'adminConnect')}{' '}
+            {status.state === 'reconnect' || status.state === 'client-rejected'
+              ? t(`states.${status.state}`)
+              : t('adminConnect')}{' '}
             {viewer.role === 'admin' && (
               <Link href="/system/integrations" className="underline">
                 {t('integrations')}

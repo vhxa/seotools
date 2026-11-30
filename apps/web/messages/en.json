@@ -4695,6 +4695,7 @@
     "states": {
       "not-connected": "Google account not connected",
       "reconnect": "Reconnect the Google account in Administration → Integrations.",
+      "client-rejected": "Google rejected the OAuth client: an administrator must check the client ID and secret in Administration → Integrations.",
       "forbidden": "Google did not grant access to this property.",
       "not-found": "Google could not find the requested resource.",
       "quota": "Google’s API quota was reached.",
@@ -4725,6 +4726,7 @@
       "missing-refresh-token": "Google did not grant offline access. Connect again and allow access.",
       "missing-scope": "Allow read access to Search Console when connecting.",
       "invalid-response": "Google returned an unreadable response.",
+      "client-rejected": "Google rejected the OAuth client: check the client ID and secret, then save them again.",
       "invalid": "Enter a client ID and secret.",
       "saved": "OAuth client saved.",
       "conflict": "The configuration changed. Reload and try again.",

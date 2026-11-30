@@ -19,6 +19,7 @@ const results = [
   'missing-refresh-token',
   'missing-scope',
   'invalid-response',
+  'client-rejected',
   'invalid',
   'saved',
   'conflict',
@@ -49,8 +50,8 @@ export async function SearchConsoleCard({ result }: { result?: string }) {
         <p className="text-sm">
           {status.state === 'connected'
             ? t('connectedAs', { email: status.email ?? '' })
-            : status.state === 'reconnect'
-              ? t('states.reconnect')
+            : status.state === 'reconnect' || status.state === 'client-rejected'
+              ? t(`states.${status.state}`)
               : status.unreadable
                 ? t('unreadable')
                 : status.clientId

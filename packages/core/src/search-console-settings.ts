@@ -16,6 +16,8 @@ export const SEARCH_CONSOLE_CONFIG = 'integrations.search-console'
 const ATTEMPT = 'integrations.search-console-oauth-attempt'
 const configSchema = googleClientSchema.extend({
   id: z.string(),
+  /** Google's token endpoint refused this client ID and secret: nothing is requested until saved again. */
+  clientRejected: z.boolean().optional(),
   connection: z
     .object({
       id: z.string(),
@@ -40,6 +42,7 @@ export type GoogleCallbackResult =
   | 'missing-refresh-token'
   | 'missing-scope'
   | 'invalid-response'
+  | 'client-rejected'
 
 export function createSearchConsoleSettings(
   store: AtomicSettingsStore,
@@ -71,6 +74,11 @@ export function createSearchConsoleSettings(
     return store.compareAndSet(SEARCH_CONSOLE_CONFIG, row, encode(config))
   }
 
+  /** Records that Google refused the client, for this exact saved configuration only. */
+  async function rejectClient(row: StoredSetting | null, config: Config) {
+    await update(row, { ...config, clientRejected: true })
+  }
+
   return {
     async status() {
       const { row, config } = await read()
@@ -78,11 +86,13 @@ export function createSearchConsoleSettings(
         clientId: config?.clientId ?? '',
         unreadable: Boolean(row && !config),
         email: config?.connection?.email ?? null,
-        state: config?.connection?.reconnect
-          ? ('reconnect' as const)
-          : config?.connection
-            ? ('connected' as const)
-            : ('not-connected' as const),
+        state: config?.clientRejected
+          ? ('client-rejected' as const)
+          : config?.connection?.reconnect
+            ? ('reconnect' as const)
+            : config?.connection
+              ? ('connected' as const)
+              : ('not-connected' as const),
       }
     },
     async save(clientId: string, replacement: string) {
@@ -92,7 +102,12 @@ export function createSearchConsoleSettings(
         clientSecret: replacement || (config?.clientId === clientId ? config.clientSecret : ''),
       })
       if (!credentials.success) return 'invalid'
-      if (config?.clientId === clientId && config.clientSecret === credentials.data.clientSecret)
+      // Saving the same values again clears a rejection: the client may have been fixed at Google.
+      if (
+        config?.clientId === clientId &&
+        config.clientSecret === credentials.data.clientSecret &&
+        !config.clientRejected
+      )
         return 'saved'
       const next = {
         ...credentials.data,
@@ -142,6 +157,7 @@ export function createSearchConsoleSettings(
       const { row, config } = await read()
       if (!code || code.length > 4096 || !config || config.id !== attempt.configId)
         return 'invalid-state'
+      if (config.clientRejected) return 'client-rejected'
       try {
         const response = await client.exchange(config, code, attempt.verifier, redirectUri)
         if (!response.refresh_token) return 'missing-refresh-token'
@@ -181,6 +197,10 @@ export function createSearchConsoleSettings(
         }
         return 'connected'
       } catch (error) {
+        if (error instanceof SearchConsoleError && error.category === 'client-rejected') {
+          await rejectClient(row, config)
+          return 'client-rejected'
+        }
         return error instanceof SyntaxError ||
           (error instanceof SearchConsoleError && error.category === 'invalid-response')
           ? 'invalid-response'
@@ -200,14 +220,17 @@ export function createSearchConsoleSettings(
       }
     },
     async assertCurrent(connectionId: string) {
-      const connection = (await read()).config?.connection
+      const { config } = await read()
+      const connection = config?.connection
       if (connection?.id !== connectionId) throw new SearchConsoleError('not-connected')
+      if (config?.clientRejected) throw new SearchConsoleError('client-rejected')
       if (connection.reconnect) throw new SearchConsoleError('reconnect')
     },
     async token(signal?: AbortSignal, beforeRequest?: () => Promise<void>) {
       const { row, config } = await read()
       const connection = config?.connection
       if (!config || !connection) throw new SearchConsoleError('not-connected')
+      if (config.clientRejected) throw new SearchConsoleError('client-rejected')
       if (connection.reconnect) throw new SearchConsoleError('reconnect')
       if (access?.connectionId === connection.id && Date.now() < access.expiresAt - 60_000) {
         return access
@@ -222,6 +245,7 @@ export function createSearchConsoleSettings(
             async () => {
               const current = (await read()).config
               if (current?.id !== config.id) throw new SearchConsoleError('not-connected')
+              if (current.clientRejected) throw new SearchConsoleError('client-rejected')
               if (current.connection?.reconnect) throw new SearchConsoleError('reconnect')
               if (beforeRequest) await beforeRequest()
             },
@@ -235,6 +259,9 @@ export function createSearchConsoleSettings(
         } catch (error) {
           if (error instanceof SearchConsoleError && error.category === 'reconnect') {
             await update(row, { ...config, connection: { ...connection, reconnect: true } })
+          }
+          if (error instanceof SearchConsoleError && error.category === 'client-rejected') {
+            await rejectClient(row, config)
           }
           throw error
         }
