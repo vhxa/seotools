@@ -776,11 +776,15 @@ export function describeComparisonReasons(
       const robots = '/robots.txt'
       const sitemap = '/caf%C3%A9.xml'
       const { rows } = await explained(
-        { '/': {}, [robots]: { source: 'robots', kind: 'file' } },
+        { '/': {}, [robots]: { source: 'robots', kind: 'resource' } },
         {
           '/': {},
-          [robots]: { source: 'robots', kind: 'file', links: [{ to: sitemap, kind: 'sitemap' }] },
-          [sitemap]: { source: 'sitemap-file', kind: 'file' },
+          [robots]: {
+            source: 'robots',
+            kind: 'resource',
+            links: [{ to: sitemap, kind: 'sitemap' }],
+          },
+          [sitemap]: { source: 'sitemap-file', kind: 'resource' },
         },
         { target: { extractionVersion: 2 } },
       )

@@ -2939,7 +2939,7 @@
       "incomplete": "a crawl stopped at its URL limit and this finding depends on other pages",
       "catalog": "the issue catalogs differ",
       "audit": "the audit configuration or the expectation for the URL differs",
-      "extractionVersion": "seotools changed how it reads pages",
+      "extractionVersion": "seotools changed how it reads pages and crawl files",
       "unobserved": "a crawl could not completely observe the input this check needs",
       "basis": "one crawl read the served HTML and the other the rendered page: only findings about the server's answer can be compared"
     },
@@ -3106,7 +3106,7 @@
       "settings": {
         "renderingMode": "rendering",
         "renderWaitMs": "rendering wait",
-        "extractionVersion": "seotools changed how it reads pages",
+        "extractionVersion": "seotools changed how it reads pages and crawl files",
         "renderOmittedHosts": "hosts left out of rendering",
         "ignoredParameters": "ignored parameters",
         "includePrefixes": "paths to include",
@@ -3825,7 +3825,7 @@
       "ignoredAdded": "Now ignores{count, plural, one { parameter} other { parameters}} {parameters}{more, plural, =0 {} other { and # more}}",
       "ignoredRemoved": "No longer ignores{count, plural, one { parameter} other { parameters}} {parameters}{more, plural, =0 {} other { and # more}}",
       "settings": "Crawl settings changed: {settings}",
-      "extractionVersion": "Seotools changed how it reads pages",
+      "extractionVersion": "Seotools changed how it reads pages and crawl files",
       "catalog": "Issue checks changed",
       "rules": "Rules changed",
       "setting": {

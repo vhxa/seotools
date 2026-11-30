@@ -2939,7 +2939,7 @@
       "incomplete": "un rastreo se detuvo en su límite de URL y este hallazgo depende de otras páginas",
       "catalog": "los catálogos de problemas difieren",
       "audit": "la configuración de auditoría o la expectativa de la URL difieren",
-      "extractionVersion": "seotools cambió la forma de leer las páginas",
+      "extractionVersion": "seotools cambió la forma de leer las páginas y los archivos del rastreo",
       "unobserved": "un rastreo no pudo observar por completo los datos que necesita esta comprobación",
       "basis": "un rastreo leyó el HTML recibido y el otro la página renderizada: solo se pueden comparar los hallazgos sobre la respuesta del servidor"
     },
@@ -3106,7 +3106,7 @@
       "settings": {
         "renderingMode": "renderizado",
         "renderWaitMs": "espera del renderizado",
-        "extractionVersion": "seotools cambió la forma de leer las páginas",
+        "extractionVersion": "seotools cambió la forma de leer las páginas y los archivos del rastreo",
         "renderOmittedHosts": "hosts excluidos del renderizado",
         "ignoredParameters": "parámetros ignorados",
         "includePrefixes": "rutas a incluir",
@@ -3825,7 +3825,7 @@
       "ignoredAdded": "Ahora ignora{count, plural, one { el parámetro} other { los parámetros}} {parameters}{more, plural, =0 {} other { y # más}}",
       "ignoredRemoved": "Ya no ignora{count, plural, one { el parámetro} other { los parámetros}} {parameters}{more, plural, =0 {} other { y # más}}",
       "settings": "Cambiaron los ajustes del rastreo: {settings}",
-      "extractionVersion": "Seotools cambió la forma de leer las páginas",
+      "extractionVersion": "Seotools cambió la forma de leer las páginas y los archivos del rastreo",
       "catalog": "Cambiaron las comprobaciones de problemas",
       "rules": "Cambiaron las reglas",
       "setting": {
