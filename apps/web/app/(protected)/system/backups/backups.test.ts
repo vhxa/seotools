@@ -1,6 +1,8 @@
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -233,12 +235,50 @@ describe('the actions', () => {
     expect(await deleteBackupAction({}, form({ id }))).toEqual({ done: true })
   })
 
-  it('keep the record of a file that cannot be deleted', async () => {
+  it.each([
+    ['another file', (path: string) => writeFileSync(path, 'something else, of another length')],
+    ['a directory', (path: string) => mkdirSync(path)],
+    [
+      'a link',
+      (path: string) => {
+        writeFileSync(join(root, 'target'), CONTENT)
+        symlinkSync(join(root, 'target'), path)
+      },
+    ],
+  ])('delete only the record when %s is under the name now', async (_, put) => {
     const { id } = await record()
-    // A directory under that name cannot be unlinked.
-    mkdirSync(join(directory, NAME))
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await deleteBackupAction({}, form({ id }))).toEqual({ error: 'failed' })
-    expect(await db.backups.get(id)).not.toBeNull()
+    const path = join(directory, NAME)
+    put(path)
+    const before = lstatSync(path)
+
+    expect(await deleteBackupAction({}, form({ id }))).toEqual({ done: true })
+
+    expect(await db.backups.get(id)).toBeNull()
+    // What pruning would leave alone is left alone here too.
+    expect(lstatSync(path)).toMatchObject({ ino: before.ino, size: before.size })
   })
+
+  it('delete the record of a file that is already gone', async () => {
+    const { id } = await record()
+    expect(await deleteBackupAction({}, form({ id }))).toEqual({ done: true })
+    expect(await db.backups.get(id)).toBeNull()
+  })
+
+  // Root may unlink from a directory that is read-only, so there is nothing to prove as root.
+  it.skipIf(process.getuid?.() === 0)(
+    'keep the record of a file that cannot be deleted',
+    async () => {
+      const { id } = await record()
+      writeFileSync(join(directory, NAME), CONTENT)
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      chmodSync(directory, 0o500)
+      try {
+        expect(await deleteBackupAction({}, form({ id }))).toEqual({ error: 'failed' })
+      } finally {
+        chmodSync(directory, 0o700)
+      }
+      expect(await db.backups.get(id)).not.toBeNull()
+      expect(existsSync(join(directory, NAME))).toBe(true)
+    },
+  )
 })

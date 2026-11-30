@@ -54,7 +54,8 @@ download one. seotools never sends a backup anywhere.
 size. Any other file in the directory stays, including backups whose record was lost, as after a
 restore. (It also removes its own unfinished `*.db.partial` files left by a stopped worker.)
 A backup whose file is gone or has changed is shown as such, does not count towards the number
-kept, and cannot be downloaded.
+kept, and cannot be downloaded. Deleting one removes only its entry: a changed file stays on the
+server.
 
 **When it does not work.** **Administration → Status** warns, while scheduled backups are on, when
 the last scheduled one failed or none has succeeded in two days (two weeks if weekly). A failed

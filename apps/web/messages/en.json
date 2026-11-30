@@ -4753,6 +4753,7 @@
       "title": "Delete this backup?",
       "description": "The file of the backup of {when} is deleted from the server. This cannot be undone.",
       "recordOnly": "The entry of {when} is removed from the list. It has no file to delete.",
+      "changed": "Only the entry of {when} is removed from the list. The file {name} has changed since the backup was made, so it stays on the server: remove it yourself if you do not want it.",
       "replaced": "It is the latest scheduled backup, so a new one will be made soon.",
       "submit": "Delete backup",
       "pending": "Deleting…",

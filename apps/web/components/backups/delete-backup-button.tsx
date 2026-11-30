@@ -10,13 +10,16 @@ import { Button } from '@/components/ui/button'
 export function DeleteBackupButton({
   id,
   when,
-  hasFile,
+  file,
+  fileName,
   replaced,
 }: {
   id: string
   /** The date of the backup, as the table shows it. */
   when: string
-  hasFile: boolean
+  /** What happens to its file: deleted with it, left because it changed, or there is none. */
+  file: 'deleted' | 'kept' | 'none'
+  fileName: string | null
   /** It is what the schedule counts from: deleting it makes a new one due. */
   replaced: boolean
 }) {
@@ -41,7 +44,13 @@ export function DeleteBackupButton({
           title={t('title')}
           description={
             <div className="grid gap-2">
-              <p>{t(hasFile ? 'description' : 'recordOnly', { when })}</p>
+              <p className="break-words">
+                {file === 'deleted'
+                  ? t('description', { when })
+                  : file === 'kept'
+                    ? t('changed', { when, name: fileName ?? '' })
+                    : t('recordOnly', { when })}
+              </p>
               {replaced && <p>{t('replaced')}</p>}
             </div>
           }

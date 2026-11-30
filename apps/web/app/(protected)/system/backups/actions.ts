@@ -1,7 +1,7 @@
 'use server'
 
 import { backupScheduleSchema } from '@seotools/core'
-import { deleteBackupFile, saveBackupSchedule } from '@seotools/db'
+import { backupFileState, deleteBackupFile, saveBackupSchedule } from '@seotools/db'
 import { revalidatePath } from 'next/cache'
 import { getTranslations } from 'next-intl/server'
 import type { ManageState } from '@/app/(protected)/system/companies/actions'
@@ -42,7 +42,11 @@ export async function saveBackupScheduleAction(
   return { saved: true }
 }
 
-/** Deletes a backup's file and then its record: a file that cannot be deleted keeps its record. */
+/**
+ * Deletes a backup's file and then its record: a file that cannot be deleted keeps its record. Only
+ * the copy that was recorded is deleted. Whatever else is under its name now (`changed`) stays, as
+ * when old backups are pruned, and only the record goes.
+ */
 export async function deleteBackupAction(
   _previous: ManageState,
   formData: FormData,
@@ -55,7 +59,10 @@ export async function deleteBackupAction(
   const backup = await db.backups.get(String(formData.get('id') ?? ''))
   if (backup) {
     try {
-      if (backup.fileName !== null) await deleteBackupFile(location.directory, backup.fileName)
+      // Looked at now, not when the page was drawn.
+      if ((await backupFileState(location.directory, backup)) === 'present') {
+        await deleteBackupFile(location.directory, backup.fileName!)
+      }
     } catch (error) {
       console.error('Could not delete a backup file', error)
       return { error: t('failed') }

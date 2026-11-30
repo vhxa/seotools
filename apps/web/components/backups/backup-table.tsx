@@ -114,7 +114,8 @@ export async function BackupTable({
                     <DeleteBackupButton
                       id={backup.id}
                       when={when}
-                      hasFile={status === 'ok' || status === 'changed'}
+                      file={status === 'ok' ? 'deleted' : status === 'changed' ? 'kept' : 'none'}
+                      fileName={backup.fileName}
                       replaced={backup.id === replacedId}
                     />
                   </div>

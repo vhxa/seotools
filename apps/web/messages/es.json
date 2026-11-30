@@ -4753,6 +4753,7 @@
       "title": "¿Borrar esta copia?",
       "description": "Se borrará del servidor el archivo de la copia del {when}. No se puede deshacer.",
       "recordOnly": "Se quitará de la lista la entrada del {when}. No tiene ningún archivo que borrar.",
+      "changed": "Solo se quitará de la lista la entrada del {when}. El archivo {name} ha cambiado desde que se hizo la copia, así que se queda en el servidor: bórralo tú si no lo quieres.",
       "replaced": "Es la última copia programada, así que pronto se hará otra.",
       "submit": "Borrar copia",
       "pending": "Borrando…",
