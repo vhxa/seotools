@@ -161,10 +161,10 @@ it('keeps human dismissal kinds in compact history without confusing rule accept
   )
   expect(historyTrace(row)).toMatchObject({
     accepted: ['title-missing', 'noindex'],
-    dismissed: ['title-missing'],
+    legacyDismissals: ['title-missing'],
   })
   expect(historyTrace({ ...row, accepted: '["noindex"]' })).toMatchObject({
     accepted: ['noindex'],
-    dismissed: [],
+    legacyDismissals: [],
   })
 })

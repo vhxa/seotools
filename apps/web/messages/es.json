@@ -388,8 +388,8 @@
         "note": "El rastreo del {when} encontró esto en esta URL; la recomprobación no."
       },
       "accepted": {
-        "title": "Aceptados o descartados ({count})",
-        "note": "El rastreo sigue detectándolos. Una regla los acepta o una persona los descartó; en ninguno de los casos están corregidos.",
+        "title": "Hallazgos aceptados ({count})",
+        "note": "Estos hallazgos se detectaron y se registraron como aceptados.",
         "wasPending": "El rastreo lo informó como pendiente"
       },
       "notComparable": {
@@ -507,8 +507,8 @@
       "unmark": "Quitar de prioritarias"
     },
     "accepted": {
-      "title": "Aceptados o descartados",
-      "help": "El rastreo sigue detectándolos. Una regla los acepta o una persona los descartó; en ninguno de los casos están corregidos.",
+      "title": "Hallazgos aceptados",
+      "help": "Estos hallazgos se detectaron y se registraron como aceptados.",
       "viewAll": "Ver todas las URLs con algún hallazgo aceptado"
     }
   },
@@ -675,20 +675,10 @@
         "participation": "Auditoría: {value}",
         "intent": "{value}",
         "rule": "Decididas por una regla",
-        "accepted": "Aceptados o descartados: {value}",
-        "state": "Estado: {value}",
+        "accepted": "Hallazgos aceptados: {value}",
         "rendering": "Renderizado: {value}"
       },
-      "anyFinding": "cualquier hallazgo",
-      "states": {
-        "pending": "Pendiente",
-        "in-progress": "En curso",
-        "dismissed": "Descartado"
-      },
-      "acceptanceKinds": {
-        "rule": "Aceptado por una regla",
-        "dismissal": "Descartado por una persona"
-      }
+      "anyFinding": "cualquier hallazgo"
     },
     "advancedFilters": "Filtros avanzados e incidencias",
     "filtersMenu": "Filtros",
@@ -763,9 +753,9 @@
       "details": "Detalles",
       "evidenceTotal": "Evidencias encontradas",
       "evidenceSamples": "Ejemplos de evidencia",
-      "findingState": "Estado",
+      "findingState": "Clasificación",
       "acceptedBecause": "Motivo de la aceptación",
-      "acceptedFindings": "Aceptados o descartados",
+      "acceptedFindings": "Hallazgos aceptados",
       "linkTo": "Enlaza a",
       "linkKind": "Tipo de enlace",
       "linkStatus": "Estado de la URL enlazada",
@@ -781,9 +771,6 @@
       "lcp": "LCP (usuarios reales, móvil)",
       "inp": "INP (usuarios reales, móvil)",
       "cls": "CLS (usuarios reales, móvil)",
-      "note": "Nota de la decisión",
-      "decisionBy": "Descartado por",
-      "decisionAt": "Fecha del descarte",
       "rendering": "Renderizado"
     },
     "values": {
@@ -792,12 +779,10 @@
       "atLeast": "Al menos {total, number}",
       "evidenceNotStored": "No guardada en este rastreo",
       "pending": "Pendiente",
-      "accepted": "Aceptado por una regla",
+      "accepted": "Aceptado",
       "yes": "Sí",
       "no": "No",
-      "secondary": "Secundario (página no indexable)",
-      "dismissed": "Descartado",
-      "inProgress": "En curso"
+      "secondary": "Secundario (página no indexable)"
     },
     "filters": {
       "view": "Vista: {value}"
@@ -889,8 +874,8 @@
     "recheckAvailable": "Reverificada {when} · ver resultados separados",
     "noPendingIssues": "Nada pendiente en esta URL.",
     "accepted": {
-      "title": "Aceptados o descartados ({count})",
-      "note": "El rastreo los sigue viendo. Una regla dice que son lo esperado, así que no están pendientes, y tampoco corregidos.",
+      "title": "Hallazgos aceptados ({count})",
+      "note": "Estos hallazgos se detectaron y se registraron como aceptados.",
       "condition": "Una regla indica {condition}: {requirement}.",
       "expectation": "Una regla espera que esta URL no sea indexable.",
       "origin": "Una regla espera que esta URL no sea indexable, así que lo que enlaza o a lo que apunta no aporta nada nuevo.",
@@ -898,7 +883,8 @@
       "ruleRemoved": "La regla ya no existe.",
       "related": "{total, plural, one {# URL a la que apunta} other {# URLs a las que apunta}}",
       "elsewhereTitle": "Las reglas de esta URL afectan a otras URLs ({total, number})",
-      "elsewhereNote": "Lo que una regla declara de esta URL acepta estos hallazgos de las URLs que apuntan a ella. Los primeros:"
+      "elsewhereNote": "Lo que una regla declara de esta URL acepta estos hallazgos de las URLs que apuntan a ella. Los primeros:",
+      "historical": "Aceptado en su momento."
     },
     "notRequested": {
       "excluded": "No solicitada: excluida por la configuración de rastreo",
@@ -2480,8 +2466,7 @@
       "label": "Configuración de auditoría",
       "rules": "Reglas",
       "languages": "Directorios de idioma",
-      "thresholds": "Umbrales",
-      "dismissed": "Descartados"
+      "thresholds": "Umbrales"
     },
     "create": "Crear regla",
     "sections": {
@@ -2937,9 +2922,7 @@
       "persistent": "Sigue detectado",
       "persistentHint": "Detectado por ambos rastreos.",
       "accepted": "Aceptado por una regla",
-      "acceptedHint": "El rastreo posterior lo sigue viendo y una regla dice que es lo esperado. No se ha corregido.",
-      "dismissed": "Descartado",
-      "dismissedHint": "Descartado por una persona; el rastreo sigue detectándolo."
+      "acceptedHint": "El rastreo posterior lo sigue viendo y una regla dice que es lo esperado. No se ha corregido."
     },
     "reasons": {
       "pruned": "un rastreo fue podado",
@@ -2952,7 +2935,6 @@
       "catalog": "los catálogos de problemas difieren",
       "audit": "la configuración de auditoría o la expectativa de la URL difieren",
       "unobserved": "un rastreo no pudo observar por completo los datos que necesita esta comprobación",
-      "dismissed": "Una persona descartó este hallazgo.",
       "basis": "un rastreo leyó el HTML recibido y el otro la página renderizada: solo se pueden comparar los hallazgos sobre la respuesta del servidor"
     },
     "rowsShown": "{shown, number} de {matching, number} URLs mostradas",
@@ -4338,36 +4320,6 @@
       "groupsRemoved": "Grupos de agentes eliminados",
       "groupsChanged": "Grupos de agentes modificados"
     }
-  },
-  "FindingStates": {
-    "title": "Descartados y en curso",
-    "empty": "No hay estados guardados.",
-    "domain": "Todo el dominio",
-    "state": "Estado del hallazgo",
-    "all": "Todos los estados",
-    "pending": "Pendiente",
-    "in-progress": "En curso",
-    "dismissed": "Descartado",
-    "actions": "Acciones del hallazgo",
-    "note": "Nota (opcional)",
-    "restore": "Volver a pendiente",
-    "dismiss": "Descartar",
-    "dismissDomain": "Descartar en todo el dominio",
-    "confirmDomain": "¿Descartar este problema de importancia alta en todo el dominio? Dejará de contar como pendiente.",
-    "saved": "Guardado. Los resultados pueden estar recalculándose.",
-    "invalid": "Elige un hallazgo y un estado válidos, con una nota de hasta 1000 caracteres.",
-    "limit": "Cada dominio admite hasta 2000 estados. Selecciona menos URL o restaura estados existentes.",
-    "by": "Decisión de {name}, {date}",
-    "dismissedByPerson": "Descartado por una persona; el rastreo sigue detectándolo.",
-    "deletedUser": "Usuario eliminado",
-    "inProgressCount": "{count} en curso",
-    "dismissedCount": "{count, plural, one {# descartada} other {# descartadas}}",
-    "dismissedBy": "Descartado por {name}, {date}",
-    "more": "{count, plural, one {# decisión más} other {# decisiones más}} en Ajustes → Auditoría → Descartados.",
-    "noteLabel": "Nota: {note}",
-    "formerMember": "un antiguo miembro",
-    "decisionChanged": "La decisión ha cambiado desde este análisis.",
-    "unknownDate": "fecha no registrada"
   },
   "RenderBrowser": {
     "title": "Navegador para renderizar JavaScript",

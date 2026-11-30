@@ -20,6 +20,18 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ## [Unreleased]
 
+### Breaking
+
+- Finding states (in progress and dismissed) and their notes are removed. Dismissed findings
+  become pending again after updating if the audit still detects them. To leave URLs out of the
+  audit, set a rule or URL exception in **Settings → Audit**.
+
+### Upgrade notes
+
+- The migration drops the finding states table. To go back to 0.9, restore the backup taken
+  before updating. The first analysis after updating makes formerly dismissed findings count
+  again in retained crawls where they are still detected.
+
 ## [0.9.0] - 2026-11-27
 
 ### Breaking

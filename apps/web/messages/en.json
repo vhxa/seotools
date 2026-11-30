@@ -388,8 +388,8 @@
         "note": "The crawl of {when} found these at this URL; the recheck does not."
       },
       "accepted": {
-        "title": "Accepted or dismissed ({count})",
-        "note": "The crawl still sees these findings. A rule accepts them or a person dismissed them; neither means fixed.",
+        "title": "Accepted findings ({count})",
+        "note": "These findings were observed and recorded as accepted.",
         "wasPending": "The crawl reported it as pending"
       },
       "notComparable": {
@@ -507,8 +507,8 @@
       "unmark": "Remove from priority"
     },
     "accepted": {
-      "title": "Accepted or dismissed",
-      "help": "The crawl still sees these findings. A rule accepts them or a person dismissed them; neither means fixed.",
+      "title": "Accepted findings",
+      "help": "These findings were observed and recorded as accepted.",
       "viewAll": "View every URL with an accepted finding"
     }
   },
@@ -675,20 +675,10 @@
         "participation": "Audit: {value}",
         "intent": "{value}",
         "rule": "Decided by one rule",
-        "accepted": "Accepted or dismissed: {value}",
-        "state": "State: {value}",
+        "accepted": "Accepted findings: {value}",
         "rendering": "Rendering: {value}"
       },
-      "anyFinding": "any finding",
-      "states": {
-        "pending": "Pending",
-        "in-progress": "In progress",
-        "dismissed": "Dismissed"
-      },
-      "acceptanceKinds": {
-        "rule": "Accepted by a rule",
-        "dismissal": "Dismissed by a person"
-      }
+      "anyFinding": "any finding"
     },
     "advancedFilters": "Advanced filters and issues",
     "filtersMenu": "Filters",
@@ -763,9 +753,9 @@
       "details": "Details",
       "evidenceTotal": "Evidence found",
       "evidenceSamples": "Evidence samples",
-      "findingState": "State",
+      "findingState": "Disposition",
       "acceptedBecause": "Accepted because",
-      "acceptedFindings": "Accepted or dismissed",
+      "acceptedFindings": "Accepted findings",
       "linkTo": "Links to",
       "linkKind": "Link type",
       "linkStatus": "Linked URL status",
@@ -781,9 +771,6 @@
       "lcp": "LCP (field, phone)",
       "inp": "INP (field, phone)",
       "cls": "CLS (field, phone)",
-      "note": "Decision note",
-      "decisionBy": "Dismissed by",
-      "decisionAt": "Dismissed at",
       "rendering": "Rendering"
     },
     "values": {
@@ -792,12 +779,10 @@
       "atLeast": "At least {total, number}",
       "evidenceNotStored": "Not stored in this crawl",
       "pending": "Pending",
-      "accepted": "Accepted by a rule",
+      "accepted": "Accepted",
       "yes": "Yes",
       "no": "No",
-      "secondary": "Secondary (page not indexable)",
-      "dismissed": "Dismissed",
-      "inProgress": "In progress"
+      "secondary": "Secondary (page not indexable)"
     },
     "filters": {
       "view": "View: {value}"
@@ -889,8 +874,8 @@
     "recheckAvailable": "Rechecked {when} · view separate results",
     "noPendingIssues": "Nothing pending on this URL.",
     "accepted": {
-      "title": "Accepted or dismissed ({count})",
-      "note": "The crawl still sees these. A rule says they are expected, so they are not pending, and they are not fixed.",
+      "title": "Accepted findings ({count})",
+      "note": "These findings were observed and recorded as accepted.",
       "condition": "A rule states {condition}: {requirement}.",
       "expectation": "A rule expects this URL not to be indexable.",
       "origin": "A rule expects this URL not to be indexable, so what it points at or what links to it is not news.",
@@ -898,7 +883,8 @@
       "ruleRemoved": "The rule no longer exists.",
       "related": "{total, plural, one {# URL it points at} other {# URLs it points at}}",
       "elsewhereTitle": "Rules of this URL act on other URLs ({total, number})",
-      "elsewhereNote": "What a rule declares of this URL accepts these findings of the URLs that point at it. The first ones:"
+      "elsewhereNote": "What a rule declares of this URL accepts these findings of the URLs that point at it. The first ones:",
+      "historical": "Accepted at the time."
     },
     "notRequested": {
       "excluded": "Not requested: excluded by the crawl settings",
@@ -2480,8 +2466,7 @@
       "label": "Audit settings",
       "rules": "Rules",
       "languages": "Language directories",
-      "thresholds": "Thresholds",
-      "dismissed": "Dismissed"
+      "thresholds": "Thresholds"
     },
     "create": "Create rule",
     "sections": {
@@ -2937,9 +2922,7 @@
       "persistent": "Still reported",
       "persistentHint": "Reported by both crawls.",
       "accepted": "Accepted by a rule",
-      "acceptedHint": "The later crawl still sees it, and a rule says it is expected. It was not fixed.",
-      "dismissed": "Dismissed",
-      "dismissedHint": "Dismissed by a person; the crawl still sees this finding."
+      "acceptedHint": "The later crawl still sees it, and a rule says it is expected. It was not fixed."
     },
     "reasons": {
       "pruned": "a crawl was pruned",
@@ -2952,7 +2935,6 @@
       "catalog": "the issue catalogs differ",
       "audit": "the audit configuration or the expectation for the URL differs",
       "unobserved": "a crawl could not completely observe the input this check needs",
-      "dismissed": "A person dismissed this finding.",
       "basis": "one crawl read the served HTML and the other the rendered page: only findings about the server's answer can be compared"
     },
     "rowsShown": "{shown, number} of {matching, number} URLs shown",
@@ -4338,36 +4320,6 @@
       "groupsRemoved": "User-agent groups removed",
       "groupsChanged": "User-agent groups changed"
     }
-  },
-  "FindingStates": {
-    "title": "Dismissed and in progress",
-    "empty": "No saved finding states.",
-    "domain": "Whole domain",
-    "state": "Finding state",
-    "all": "All states",
-    "pending": "Pending",
-    "in-progress": "In progress",
-    "dismissed": "Dismissed",
-    "actions": "Finding actions",
-    "note": "Note (optional)",
-    "restore": "Restore to pending",
-    "dismiss": "Dismiss",
-    "dismissDomain": "Dismiss across the domain",
-    "confirmDomain": "Dismiss this high-importance issue across the whole domain? It will no longer count as pending.",
-    "saved": "Saved. Results may be recalculating.",
-    "invalid": "Choose a valid finding and state, with a note of at most 1,000 characters.",
-    "limit": "A domain can save at most 2,000 finding states. Select fewer URLs or restore existing states.",
-    "by": "Set by {name}, {date}",
-    "dismissedByPerson": "Dismissed by a person; the crawl still sees this finding.",
-    "deletedUser": "Deleted user",
-    "inProgressCount": "{count} in progress",
-    "dismissedCount": "{count} dismissed",
-    "dismissedBy": "Dismissed by {name}, {date}",
-    "more": "{count, plural, one {# more decision} other {# more decisions}} in Settings → Audit → Dismissed.",
-    "noteLabel": "Note: {note}",
-    "formerMember": "a former member",
-    "decisionChanged": "The decision has changed since this analysis.",
-    "unknownDate": "date not recorded"
   },
   "RenderBrowser": {
     "title": "Browser for JavaScript rendering",

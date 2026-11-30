@@ -29,7 +29,6 @@ export const CLIENT_NAMESPACES: readonly string[] = [
   'Email',
   'Export',
   'FavouriteDomain',
-  'FindingStates',
   'Header',
   'Help',
   'HttpStatus',

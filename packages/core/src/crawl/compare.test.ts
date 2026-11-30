@@ -958,17 +958,27 @@ it('never labels findings new, resolved or reappeared across changed URL identit
   }
 })
 
-it('never calls a dismissal fixed or an undismissal new, including compact traces', () => {
-  const base = { crawl: facts(), url: url(['title-missing']) }
-  const target = {
-    crawl: facts(),
-    url: url([], { dismissed: new Set(['title-missing']), accepted: new Set(['title-missing']) }),
-  }
-  expect(observe('title-missing', target)).toEqual({ presence: 'unknown', reason: 'dismissed' })
-  expect(classifyFinding('title-missing', { base, target })).toMatchObject({ kind: 'dismissed' })
-  expect(classifyFinding('title-missing', { base: target, target: base })).toMatchObject({
+it('treats a legacy manual acceptance compared with a pending finding as an audit change', () => {
+  const issue = 'title-missing'
+  const pending = seen([issue])
+  const accepted = seen([], { legacyDismissals: new Set([issue]), accepted: new Set([issue]) })
+  expect(observe(issue, accepted)).toEqual({ presence: 'unknown', reason: 'audit' })
+  expect(
+    classifyFinding(issue, { base: accepted, target: pending, earlier: [pending] }),
+  ).toMatchObject({
     kind: 'unverified',
-    reasons: ['dismissed'],
+    reportedBy: 'target',
+    reasons: ['audit'],
+  })
+  expect(classifyFinding(issue, { base: pending, target: accepted })).toMatchObject({
+    kind: 'unverified',
+    reportedBy: 'base',
+    reasons: ['audit'],
+  })
+  expect(
+    classifyFinding(issue, { base: pending, target: pending, between: [accepted] }),
+  ).toMatchObject({
+    kind: 'persistent',
   })
 })
 

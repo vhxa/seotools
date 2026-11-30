@@ -940,8 +940,7 @@ export function crawlUrlWhere(
   subqueries: {
     withIssue: (issue: string) => SQLWrapper
     /** The hashes of the URLs with an accepted finding: this issue, or any when it is `null`. */
-    withAccepted: (issue: string | null, kind?: CrawlUrlQuery['acceptanceKind']) => SQLWrapper
-    withState?: (state: string, issue?: string) => SQLWrapper
+    withAccepted: (issue: string | null) => SQLWrapper
     withAudit: (filter: AuditFilter) => SQLWrapper
     /** The hashes of the URLs whose render is in one of these states, or of every rendered URL. */
     withRender: (states: readonly RenderState[] | null) => SQLWrapper
@@ -959,19 +958,11 @@ export function crawlUrlWhere(
     pattern
       ? sql`(lower(${columns.url}) like ${pattern} escape '!' or lower(${columns.title}) like ${pattern} escape '!')`
       : undefined,
-    query.issue && query.state !== 'dismissed'
-      ? inArray(columns.urlHash, subqueries.withIssue(query.issue))
-      : undefined,
-    query.state && subqueries.withState
-      ? inArray(columns.urlHash, subqueries.withState(query.state, query.issue))
-      : undefined,
+    query.issue ? inArray(columns.urlHash, subqueries.withIssue(query.issue)) : undefined,
     query.accepted
       ? inArray(
           columns.urlHash,
-          subqueries.withAccepted(
-            query.accepted === ANY_ACCEPTED ? null : query.accepted,
-            query.acceptanceKind,
-          ),
+          subqueries.withAccepted(query.accepted === ANY_ACCEPTED ? null : query.accepted),
         )
       : undefined,
     hasAuditFilter(query) ? inArray(columns.urlHash, subqueries.withAudit(query)) : undefined,
@@ -1217,7 +1208,7 @@ export function historyTrace(row: {
     snapshot,
     issues: list(row.issues).map((issue) => ({ urlHash: row.urlHash, issue })),
     accepted: storedAccepted(row.accepted).map((r) => (typeof r === 'string' ? r : r.issue)),
-    dismissed: storedAccepted(row.accepted).flatMap((r) =>
+    legacyDismissals: storedAccepted(row.accepted).flatMap((r) =>
       typeof r === 'string' ? [] : [r.issue],
     ),
     audit:
@@ -1856,7 +1847,7 @@ export function foldTraces(
   const auditBy = new Map(
     audits.map(({ crawlId, ...audit }) => [key(crawlId, audit.urlHash), audit]),
   )
-  const dismissedBy = new Map<string, string[]>()
+  const legacyDismissalsBy = new Map<string, string[]>()
   const acceptedBy = new Map<string, string[]>()
   for (const { crawlId, urlHash, issue, details } of accepted) {
     const k = key(crawlId, urlHash)
@@ -1865,7 +1856,7 @@ export function foldTraces(
       (parseJson(details) as { acceptance?: { kind?: string } } | null)?.acceptance?.kind ===
         'dismissal'
     )
-      dismissedBy.set(k, [...(dismissedBy.get(k) ?? []), issue])
+      legacyDismissalsBy.set(k, [...(legacyDismissalsBy.get(k) ?? []), issue])
     acceptedBy.set(k, [...(acceptedBy.get(k) ?? []), issue])
   }
   return urls.flatMap(({ crawlId, urlHash, url, ...row }) => {
@@ -1880,7 +1871,7 @@ export function foldTraces(
         snapshot,
         issues: issuesBy.get(k) ?? [],
         accepted: acceptedBy.get(k) ?? [],
-        dismissed: dismissedBy.get(k) ?? [],
+        legacyDismissals: legacyDismissalsBy.get(k) ?? [],
         audit: auditBy.get(k) ?? null,
       },
     ]

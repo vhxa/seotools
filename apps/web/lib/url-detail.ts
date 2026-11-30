@@ -1,4 +1,3 @@
-import type { FindingStateRecord } from '@seotools/db'
 import { auditResultsState, type AuditResultsState } from '@seotools/core/crawl/audit'
 import type {
   Crawl,
@@ -28,7 +27,6 @@ import { RENDER_DETAIL_SAMPLE, renderViewOf, type RenderView } from './url-rende
 const MAX_ACCEPTED_ELSEWHERE = 10
 
 export interface UrlDetailData {
-  findingStates?: FindingStateRecord[]
   render: CrawlUrlRender | null
   automaticCheck: boolean
   crawl: Crawl
@@ -177,7 +175,6 @@ export async function loadUrlDetail(input: {
     configVersion: config.version,
   })
   return {
-    findingStates: config.findingStates,
     automaticCheck: (await automaticFileChecks(db.crawls, crawl.id, [url])).has(urlHash),
     crawl,
     url,

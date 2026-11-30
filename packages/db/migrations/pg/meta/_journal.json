@@ -295,6 +295,13 @@
       "when": 1795722343143,
       "tag": "0041_capacity_upgrade",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796030564910,
+      "tag": "0042_remove_finding_states",
+      "breakpoints": true
     }
   ]
 }

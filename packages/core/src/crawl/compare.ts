@@ -510,7 +510,6 @@ export const readsOwnDocument = (issue: string) =>
 
 /** Why a crawl cannot say whether a URL has an issue. */
 export type UnknownReason =
-  | 'dismissed'
   | 'pruned'
   | 'unanalysed'
   | 'not-seen'
@@ -538,8 +537,8 @@ export interface UrlEvidence {
   conditions: string
   /** Ids of the issues reported for it. */
   issues: ReadonlySet<string>
-  /** Ids of the issues the crawl saw and a rule accepts: not reported, and not fixed either. */
-  dismissed?: ReadonlySet<string>
+  /** Legacy manual acceptances make this issue incomparable to a pending finding. */
+  legacyDismissals?: ReadonlySet<string>
   accepted?: ReadonlySet<string>
 }
 
@@ -578,7 +577,7 @@ export function observe(issue: string, { crawl, url }: Evidence): Observation {
   if (!url.requested) return unknown('not-requested')
   if (url.participation === 'excluded') return unknown('excluded')
   if (url.participation === null) return unknown('participation')
-  if (url.dismissed?.has(issue)) return unknown('dismissed')
+  if (url.legacyDismissals?.has(issue)) return unknown('audit')
   // A crawl that never recorded what the check reads cannot say the URL does not have the issue.
   // A rendered-basis analysis also lists, per URL, what its document left unknown and the findings
   // that depend on those (`documentUnobserved`), whatever their basis.
@@ -664,7 +663,6 @@ export const FINDING_CHANGES = [
   'reappeared',
   'resolved',
   'accepted',
-  'dismissed',
   'excluded',
   'audited',
   'unverified',
@@ -708,16 +706,12 @@ export function classifyFinding(
   ): FindingChange => ({ issue, kind, reportedBy, reasons })
 
   // Policy decisions remain identifiable even when the observation mode also changed.
-  if (a.presence === 'present' && b.presence === 'unknown' && b.reason === 'dismissed')
-    return change('dismissed', 'base')
   if (a.presence === 'present' && b.presence === 'unknown' && b.reason === 'excluded')
     return change('excluded', 'base')
   if (b.presence === 'present' && a.presence === 'unknown' && a.reason === 'excluded')
     return change('audited', 'target')
   const reported = (evidence: Evidence) =>
-    evidence.url?.participation !== 'excluded' &&
-    !evidence.url?.dismissed?.has(issue) &&
-    evidence.url?.issues.has(issue)
+    evidence.url?.participation !== 'excluded' && evidence.url?.issues.has(issue)
   const baseReported = reported(input.base)
   const targetReported = reported(input.target)
   const reportedBy = baseReported ? (targetReported ? 'both' : 'base') : 'target'
@@ -760,7 +754,6 @@ export function classifyFinding(
     }
     // The later crawl cannot say.
     if (b.presence === 'unknown') {
-      if (b.reason === 'dismissed') return change('dismissed', 'base')
       return b.reason === 'excluded'
         ? change('excluded', 'base')
         : change('unverified', 'base', [b.reason])
@@ -865,7 +858,7 @@ export interface TraceLike {
   urlHash: string
   snapshot: { state: string }
   issues: readonly { issue: string }[]
-  dismissed?: readonly string[] | undefined
+  legacyDismissals?: readonly string[] | undefined
   accepted?: readonly string[] | undefined
   audit: {
     participation: AuditParticipation
@@ -889,7 +882,7 @@ export function urlEvidenceOf(trace: TraceLike): UrlEvidence {
     conditions: conditionsKey(trace.audit?.conditions ?? {}),
     issues: new Set(trace.issues.map(({ issue }) => issue)),
     accepted: new Set(trace.accepted ?? []),
-    dismissed: new Set(trace.dismissed ?? []),
+    legacyDismissals: new Set(trace.legacyDismissals ?? []),
   }
 }
 
