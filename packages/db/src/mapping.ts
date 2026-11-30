@@ -29,6 +29,10 @@ import {
   ALERT_KINDS,
   DEFAULT_CRAWL_SETTINGS,
   JOB_TYPES,
+  BACKUP_JOB_ID,
+  MAX_BACKUP_ERROR_LENGTH,
+  backupCreatePayload,
+  type BackupTrigger,
   LINK_CONTEXT_LIMITS,
   LINK_REGIONS,
   MAX_DELIVERY_ERROR_LENGTH,
@@ -124,6 +128,8 @@ import type {
   Verification,
   VerificationAnswer,
   VerifiedUrl,
+  ActiveBackup,
+  NewBackup,
 } from './types'
 
 export interface JobRow {
@@ -565,6 +571,35 @@ export function alertJobValues(crawlId: string, now: Date) {
     updatedAt: now,
   }
 }
+
+// --- backups -------------------------------------------------------------
+/** The row of the one backup job: queued anew only when the one before has finished. */
+export const backupJobValues = (trigger: BackupTrigger, now = new Date()) => ({
+  id: BACKUP_JOB_ID,
+  type: JOB_TYPES.backupCreate,
+  payload: JSON.stringify({ trigger }),
+  status: 'pending' as const,
+  attempts: 0,
+  maxAttempts: 3,
+  runAt: now,
+  lockedAt: null,
+  lockedBy: null,
+  lastError: null,
+  result: null,
+  createdAt: now,
+  updatedAt: now,
+})
+
+export const toActiveBackup = (row: { status: string; payload: string }): ActiveBackup => ({
+  status: row.status as ActiveBackup['status'],
+  trigger: backupCreatePayload.parse(parseJson(row.payload)).trigger,
+})
+
+export const backupRow = (backup: NewBackup) => ({
+  ...backup,
+  id: randomUUID(),
+  error: backup.error === null ? null : cleanText(backup.error, MAX_BACKUP_ERROR_LENGTH),
+})
 
 // --- email and alerts ----------------------------------------------------
 export const toMailDelivery = (row: {

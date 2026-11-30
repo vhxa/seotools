@@ -6,6 +6,7 @@ import {
   type RenderFilter,
   type RenderObservation,
 } from '@seotools/core/crawl/render-state'
+import { describeBackups } from './backups'
 import { describeBotAccess } from './bot-access'
 import { describeAuditModel } from './audit-model'
 import { describeIncidents } from './incidents'
@@ -109,6 +110,7 @@ export function describeDatabaseContract(
       (id) => legacy.acceptNofollow(id, true),
     )
     describeIncidents(() => db)
+    describeBackups(() => db)
 
     describe('capacity initialization', () => {
       const recommended = { renders: 4, crawls: 2 }

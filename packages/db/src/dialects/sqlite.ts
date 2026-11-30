@@ -37,6 +37,7 @@ import {
   AUDIT_SEMANTICS,
   DEFAULT_CRAWL_SETTINGS,
   JOB_TYPES,
+  BACKUP_JOB_ID,
   nextScheduledRun,
   type CrawlLinkKind,
 } from '@seotools/core'
@@ -204,6 +205,9 @@ import {
 } from '../mapping'
 import {
   alertColumns,
+  backupJobValues,
+  backupRow,
+  toActiveBackup,
   alertJobId,
   vitalsJobId,
   vitalsJobValues,
@@ -245,6 +249,7 @@ import type {
 
 const {
   jobs,
+  backups,
   mailDeliveries,
   alertSubscriptions,
   alertNotices,
@@ -1909,6 +1914,81 @@ export function createSqliteDatabase(options: {
           ),
         )
         return db.delete(jobs).where(and(old, notInUse)).run().changes
+      },
+    },
+
+    backups: {
+      async request(trigger) {
+        const values = backupJobValues(trigger)
+        // One statement: of two requests at once, only one finds no job that has not finished.
+        const queued = db
+          .insert(jobs)
+          .values(values)
+          .onConflictDoUpdate({
+            target: jobs.id,
+            set: values,
+            setWhere: inArray(jobs.status, ['completed', 'failed']),
+          })
+          .returning({ id: jobs.id })
+          .all()
+        return queued.length > 0
+      },
+      async active() {
+        const row = db
+          .select({ status: jobs.status, payload: jobs.payload })
+          .from(jobs)
+          .where(and(eq(jobs.id, BACKUP_JOB_ID), inArray(jobs.status, ['pending', 'running'])))
+          .get()
+        return row ? toActiveBackup(row) : null
+      },
+      async add(backup) {
+        const [row] = db.insert(backups).values(backupRow(backup)).returning().all()
+        return row!
+      },
+      async get(id) {
+        return db.select().from(backups).where(eq(backups.id, id)).get() ?? null
+      },
+      async successful() {
+        return db
+          .select()
+          .from(backups)
+          .where(eq(backups.status, 'ok'))
+          .orderBy(desc(backups.createdAt), desc(backups.id))
+          .all()
+      },
+      async failed(limit) {
+        return db
+          .select()
+          .from(backups)
+          .where(eq(backups.status, 'failed'))
+          .orderBy(desc(backups.createdAt), desc(backups.id))
+          .limit(limit)
+          .all()
+      },
+      async latest({ status, trigger, notAfter }) {
+        const row = db
+          .select()
+          .from(backups)
+          .where(
+            and(
+              eq(backups.status, status),
+              trigger ? eq(backups.trigger, trigger) : undefined,
+              notAfter ? lte(backups.createdAt, notAfter) : undefined,
+            ),
+          )
+          .orderBy(desc(backups.createdAt), desc(backups.id))
+          .limit(1)
+          .get()
+        return row ?? null
+      },
+      async remove(id) {
+        return db.delete(backups).where(eq(backups.id, id)).run().changes > 0
+      },
+      async pruneFailed(before) {
+        return db
+          .delete(backups)
+          .where(and(eq(backups.status, 'failed'), lt(backups.createdAt, before)))
+          .run().changes
       },
     },
 

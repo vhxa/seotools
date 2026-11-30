@@ -1,5 +1,6 @@
 import type { SearchConsoleOutcome } from '../search-console'
 import {
+  bigint,
   boolean,
   doublePrecision,
   index,
@@ -940,6 +941,30 @@ export const mailDeliveries = pgTable(
     createdAt: ts('created_at').notNull().$defaultFn(now),
   },
   (t) => [index('mail_deliveries_created_idx').on(t.createdAt)],
+)
+
+/**
+ * What is known about each backup of a SQLite database (Administration → Backups). A PostgreSQL
+ * installation makes none; the table exists so that both schemas stay the same.
+ */
+export const backups = pgTable(
+  'backups',
+  {
+    id: text('id').primaryKey(),
+    fileName: text('file_name'),
+    size: bigint('size', { mode: 'number' }),
+    createdAt: ts('created_at').notNull(),
+    finishedAt: ts('finished_at').notNull(),
+    status: text('status', { enum: ['ok', 'failed'] }).notNull(),
+    error: text('error'),
+    trigger: text('trigger', { enum: ['scheduled', 'manual'] }).notNull(),
+    appVersion: text('app_version').notNull(),
+    migrations: integer('migrations'),
+  },
+  (t) => [
+    uniqueIndex('backups_file_name_idx').on(t.fileName),
+    index('backups_created_idx').on(t.status, t.createdAt),
+  ],
 )
 
 /**

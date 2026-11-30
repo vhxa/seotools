@@ -1,5 +1,6 @@
 export * from './capacity'
 export * from './admin'
+export * from './backup-files'
 export { DomainArchivedError } from './archive'
 export * from './bootstrap'
 export * from './changes'

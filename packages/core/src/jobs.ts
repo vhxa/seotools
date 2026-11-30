@@ -1,3 +1,4 @@
+import { BACKUP_TRIGGERS } from './backups'
 import { z } from './zod'
 
 export const JOB_STATUSES = ['pending', 'running', 'completed', 'failed'] as const
@@ -50,7 +51,18 @@ export const JOB_TYPES = {
    * two crawls stored. Requests nothing. One per pair (`compareExplainJobId`).
    */
   compareExplain: 'compare.explain',
+  /** Makes a verified copy of a SQLite database (`BACKUP_JOB_ID`: one at a time). */
+  backupCreate: 'backup.create',
 } as const
+
+/**
+ * The id of every backup job. A single row means one backup queued or running at a time, whoever
+ * asks: `db.backups.request` replaces it only once it has finished.
+ */
+export const BACKUP_JOB_ID = 'backup.create'
+
+export const backupCreatePayload = z.object({ trigger: z.enum(BACKUP_TRIGGERS) })
+export type BackupCreatePayload = z.infer<typeof backupCreatePayload>
 
 export const exampleEchoPayload = z.object({
   message: z.string().max(500).default('hello from seotools'),
