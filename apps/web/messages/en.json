@@ -753,7 +753,6 @@
       "details": "Details",
       "evidenceTotal": "Evidence found",
       "evidenceSamples": "Evidence samples",
-      "findingState": "Disposition",
       "acceptedBecause": "Accepted because",
       "acceptedFindings": "Accepted findings",
       "linkTo": "Links to",
@@ -771,7 +770,8 @@
       "lcp": "LCP (field, phone)",
       "inp": "INP (field, phone)",
       "cls": "CLS (field, phone)",
-      "rendering": "Rendering"
+      "rendering": "Rendering",
+      "findingDisposition": "Disposition"
     },
     "values": {
       "internal": "This site",
@@ -2796,7 +2796,8 @@
       "cells": {
         "present": "{when}: reported",
         "absent": "{when}: not reported",
-        "unknown": "{when}: cannot say ({reason})"
+        "unknown": "{when}: cannot say ({reason})",
+        "accepted": "{when}: accepted at the time"
       },
       "timeline": {
         "title": "Findings over time",
@@ -3857,8 +3858,8 @@
     "secondary": "+{count, number} on non-indexable pages",
     "secondaryOnly": "{count, plural, one {# URL} other {# URLs}} on non-indexable pages",
     "accepted": {
-      "title": "Accepted by a rule",
-      "help": "The crawl still sees these, and a rule says they are expected. They are not pending, and they are not fixed: remove the rule and they count again.",
+      "title": "Accepted findings",
+      "help": "These findings were observed and recorded as accepted.",
       "viewAll": "View every URL with an accepted finding"
     },
     "filters": {

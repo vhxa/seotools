@@ -753,7 +753,6 @@
       "details": "Detalles",
       "evidenceTotal": "Evidencias encontradas",
       "evidenceSamples": "Ejemplos de evidencia",
-      "findingState": "Clasificación",
       "acceptedBecause": "Motivo de la aceptación",
       "acceptedFindings": "Hallazgos aceptados",
       "linkTo": "Enlaza a",
@@ -771,7 +770,8 @@
       "lcp": "LCP (usuarios reales, móvil)",
       "inp": "INP (usuarios reales, móvil)",
       "cls": "CLS (usuarios reales, móvil)",
-      "rendering": "Renderizado"
+      "rendering": "Renderizado",
+      "findingDisposition": "Clasificación"
     },
     "values": {
       "internal": "Este sitio",
@@ -2796,7 +2796,8 @@
       "cells": {
         "present": "{when}: detectado",
         "absent": "{when}: no detectado",
-        "unknown": "{when}: no se puede saber ({reason})"
+        "unknown": "{when}: no se puede saber ({reason})",
+        "accepted": "{when}: aceptado en su momento"
       },
       "timeline": {
         "title": "Hallazgos a lo largo del tiempo",
@@ -3857,8 +3858,8 @@
     "secondary": "+{count, number} en páginas no indexables",
     "secondaryOnly": "{count, plural, one {# URL} other {# URLs}} en páginas no indexables",
     "accepted": {
-      "title": "Aceptados por una regla",
-      "help": "El rastreo sigue viéndolos y una regla dice que se esperan. No están pendientes ni arreglados: quita la regla y vuelven a contar.",
+      "title": "Hallazgos aceptados",
+      "help": "Estos hallazgos se detectaron y se registraron como aceptados.",
       "viewAll": "Ver todas las URL con un hallazgo aceptado"
     },
     "filters": {

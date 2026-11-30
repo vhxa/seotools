@@ -172,6 +172,9 @@ export async function loadUrlDetail(input: {
     crawl,
     crawledAt: url.fetchedAt,
     crawlIssues: issues.map(({ issue }) => issue),
+    legacyAccepted: accepted.flatMap(({ issue, acceptance }) =>
+      acceptance.kind === 'dismissal' ? [issue] : [],
+    ),
     configVersion: config.version,
   })
   return {

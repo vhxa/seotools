@@ -715,6 +715,11 @@ export function classifyFinding(
   const baseReported = reported(input.base)
   const targetReported = reported(input.target)
   const reportedBy = baseReported ? (targetReported ? 'both' : 'base') : 'target'
+  if (
+    (baseReported && input.target.url?.legacyDismissals?.has(issue)) ||
+    (targetReported && input.base.url?.legacyDismissals?.has(issue))
+  )
+    return change('unverified', reportedBy, ['audit'])
   if (basisChanged(issue, input.base.crawl, input.target.crawl) && (baseReported || targetReported))
     return change('unverified', reportedBy, ['basis'])
   if (a.presence === 'unknown' && b.presence === 'unknown') {

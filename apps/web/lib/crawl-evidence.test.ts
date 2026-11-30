@@ -82,6 +82,7 @@ describe('urlEvidenceOf', () => {
       conditions: '',
       issues: new Set(['noindex']),
       accepted: new Set(),
+      legacyDismissals: new Set(),
     })
   })
 

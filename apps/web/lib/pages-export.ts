@@ -411,7 +411,7 @@ export const FINDINGS_COLUMNS: readonly FindingColumn[] = [
   })),
   { header: 'url', cell: ({ row }) => row.url.url },
   {
-    header: 'findingState',
+    header: 'findingDisposition',
     cell: ({ acceptance, issue, row }, c) =>
       tr(
         c,

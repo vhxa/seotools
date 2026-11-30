@@ -28,7 +28,6 @@ import {
   isoSeconds,
   rawParamsOf,
   type ExportContext,
-  type ExportUrl,
   type ExportSource,
   type Translate,
 } from './pages-export'
@@ -1097,7 +1096,7 @@ describe('what a rule accepts', () => {
   it('stays out of the findings file unless the list asks for it', () => {
     const rows = asObjects('findings', exportRecords('findings', row, context()).join(''))
     expect(rows.map((r) => r['Finding ID'])).toEqual(['client-error'])
-    expect(rows[0]).toMatchObject({ State: 'Pending', 'Accepted because': '' })
+    expect(rows[0]).toMatchObject({ Disposition: 'Pending', 'Accepted because': '' })
   })
 
   it('says it is accepted, why, and what it is about, and is never told as pending', () => {
@@ -1106,7 +1105,7 @@ describe('what a rule accepts', () => {
       exportRecords('findings', row, context({ onlyAccepted: 'all' })).join(''),
     )
     expect(rows.map((r) => r['Finding ID'])).toEqual(['hreflang-noindex'])
-    expect(rows[0]!.State).toBe('Accepted by a rule')
+    expect(rows[0]!.Disposition).toBe('Accepted')
     expect(rows[0]!['Accepted because']).toContain('points at')
     expect(rows[0]!['Evidence samples']).toBe('https://example.com/t')
   })
