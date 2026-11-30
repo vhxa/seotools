@@ -26,6 +26,18 @@ export const STATIC_SECURITY_HEADERS: readonly { key: string; value: string }[] 
 ]
 
 /**
+ * What a shared report (`/r/<token>`) adds, over the static headers: its address holds the token,
+ * so it is never sent on as a referrer, the page is never cached by anyone but the browser showing
+ * it (and not even kept by it), and no search engine indexes, follows or archives it. Set both in
+ * `next.config.ts` and in `proxy.ts`, so whichever Next applies last says the same.
+ */
+export const SHARED_REPORT_HEADERS: readonly { key: string; value: string }[] = [
+  { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
+  { key: 'Referrer-Policy', value: 'no-referrer' },
+  { key: 'Cache-Control', value: 'private, no-store' },
+]
+
+/**
  * Two years; only ever sent when the app is served over HTTPS. Never `includeSubDomains`: that the
  * app is served over HTTPS says nothing about other services under its domain, which a browser
  * would then refuse to reach over HTTP.

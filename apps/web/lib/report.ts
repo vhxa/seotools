@@ -1,0 +1,263 @@
+import type { BuildInfo, VitalMetrics } from '@seotools/core'
+import { auditResultsState } from '@seotools/core/crawl/audit'
+import type { UnknownReason } from '@seotools/core/crawl/compare'
+import {
+  PAGE_ISSUE_IDS,
+  SEO_CONTENT_ISSUES,
+  isPageIssueId,
+  type PageIssueId,
+} from '@seotools/core/crawl/issues'
+import {
+  compareWithPreviousStored,
+  type CrawlComparison,
+  type Database,
+  type Domain,
+} from '@seotools/db'
+import {
+  basisChanges,
+  dashboardTiles,
+  trendBasisOf,
+  type BasisChange,
+  type DashboardTile,
+} from './dashboard'
+import { homePriorities } from './domain-home'
+import { issueChangeBlock, orderIssueCounts } from './pages-issues'
+import { isRenderedCrawl } from './rendering'
+
+/** Issue types in the "Fix first" list of a report. */
+export const REPORT_FIX_FIRST = 15
+/** Example URLs per issue type in a report. */
+export const REPORT_EXAMPLES = 5
+/**
+ * URLs read per issue to find examples that are pending: a search-result finding on a page the
+ * crawl saw as not indexable is secondary (`isSecondaryFinding`), never something to fix first.
+ */
+const EXAMPLE_CANDIDATES = 50
+
+export interface ReportFixItem {
+  issue: PageIssueId
+  /** Distinct URLs with it, as the Issues page counts them (`issueCounts().pages`). */
+  pages: number
+  /** Up to `REPORT_EXAMPLES` full URLs that have it pending, shallowest first. */
+  examples: string[]
+}
+
+export interface ReportChangeRow {
+  issue: PageIssueId
+  fresh: number
+  back: number
+  resolved: number
+}
+
+/** What changed since the previous full crawl, as far as it can be told. */
+export type ReportChanges =
+  /** No earlier full crawl with results to compare with. */
+  | { kind: 'none' }
+  /** The two crawls did not measure the same thing (`basisChanges`): no difference is shown. */
+  | { kind: 'notComparable'; baseAt: Date; changes: BasisChange[] }
+  /** Findings could not be compared at all, for these reasons (in `CrawlCompare.reasons`). */
+  | { kind: 'findingsUnknown'; baseAt: Date; reasons: UnknownReason[] }
+  | {
+      kind: 'compared'
+      baseAt: Date
+      /** Issues whose changes are known and not zero, in importance order. */
+      rows: ReportChangeRow[]
+      /** Issue types whose changes cannot be told, and why; never counted as new or resolved. */
+      unknown: { issues: number; cut: boolean; reasons: UnknownReason[] }
+    }
+
+export type ReportState =
+  /** No full crawl with results. */
+  | 'noCrawl'
+  /** Its detailed results were pruned: only the figures remain. */
+  | 'pruned'
+  /** It was not checked for issues. */
+  | 'notChecked'
+  /** Its analysis is behind the current audit configuration (pending or failed). */
+  | 'stale'
+  | 'current'
+
+export interface ReportData {
+  host: string
+  generatedAt: Date
+  crawl: {
+    finishedAt: Date
+    rendered: boolean
+    /** It stopped at its URL limit: the figures do not cover the whole site. */
+    incomplete: boolean
+    urlsCount: number
+  } | null
+  state: ReportState
+  tiles: DashboardTile[]
+  unknownIndexability: number
+  changes: ReportChanges | null
+  /** `null` unless `state` is `current`. */
+  fixFirst: ReportFixItem[] | null
+  /** Findings the audit rules accept, which are not listed as something to fix. */
+  accepted: number
+  /** The origin's Core Web Vitals collected with this crawl; `null` when none were. */
+  vitals: { phone: VitalMetrics | null; desktop: VitalMetrics | null } | null
+}
+
+/**
+ * Everything a report shows of a domain's latest full crawl, read with the same definitions as the
+ * dashboard (figures), the Issues page (counts, comparison) and the domain's vitals. Reads only.
+ */
+export async function loadReport(
+  db: Database,
+  domain: Pick<Domain, 'id' | 'host'>,
+  options: { build: BuildInfo; now?: Date },
+): Promise<ReportData> {
+  const generatedAt = options.now ?? new Date()
+  const [latest, config] = await Promise.all([
+    db.crawls.latestWithResults(domain.id, 'full'),
+    db.audit.config(domain.id),
+  ])
+  const base: ReportData = {
+    host: domain.host,
+    generatedAt,
+    crawl: null,
+    state: 'noCrawl',
+    tiles: dashboardTiles(null),
+    unknownIndexability: 0,
+    changes: null,
+    fixFirst: null,
+    accepted: 0,
+    vitals: null,
+  }
+  if (!latest) return base
+
+  const audit = auditResultsState(latest, config)
+  const checked = latest.pagesWithType !== null
+  const state: ReportState = latest.pruned
+    ? 'pruned'
+    : !checked
+      ? 'notChecked'
+      : audit.kind === 'current'
+        ? 'current'
+        : 'stale'
+  const report: ReportData = {
+    ...base,
+    crawl: {
+      finishedAt: latest.finishedAt ?? latest.createdAt,
+      rendered: isRenderedCrawl(latest),
+      incomplete: latest.status === 'incomplete',
+      urlsCount: latest.urlsCount,
+    },
+    state,
+    tiles: dashboardTiles(latest),
+    unknownIndexability: latest.pagesAudit?.unknownIndexability ?? 0,
+  }
+
+  const vitals = await db.vitals.origins(latest.id)
+  const factor = (name: string) =>
+    vitals.find((row) => row.formFactor === name && row.status === 'collected') ?? null
+  const phone = factor('PHONE')
+  const desktop = factor('DESKTOP')
+  if (phone || desktop) report.vitals = { phone, desktop }
+
+  if (latest.pruned || !checked) return report
+
+  const [counts, acceptedCounts, comparison] = await Promise.all([
+    db.crawls.issueCounts(latest.id),
+    db.crawls.acceptedCounts(latest.id),
+    compareWithPreviousStored({ db, target: latest, build: options.build }),
+  ])
+  report.accepted = acceptedCounts
+    .filter((row) => isPageIssueId(row.issue))
+    .reduce((sum, row) => sum + row.pages, 0)
+  report.changes = reportChanges(latest, comparison, counts)
+
+  const priorities = homePriorities(latest, audit, counts, REPORT_FIX_FIRST)
+  if (priorities) {
+    report.fixFirst = await Promise.all(
+      priorities.map(async ({ issue, pages }) => ({
+        issue,
+        pages,
+        examples: await pendingExamples(db, latest.id, issue),
+      })),
+    )
+  }
+  return report
+}
+
+/** Up to `REPORT_EXAMPLES` URLs that have the issue pending, in the pages table's default order. */
+async function pendingExamples(db: Database, crawlId: string, issue: PageIssueId) {
+  const secondaryPossible = SEO_CONTENT_ISSUES.has(issue)
+  const urls = await db.crawls.listUrls({
+    crawlId,
+    view: 'all',
+    issue,
+    limit: secondaryPossible ? EXAMPLE_CANDIDATES : REPORT_EXAMPLES,
+    offset: 0,
+  })
+  if (!secondaryPossible) return urls.map((url) => url.url)
+  const audits = await db.crawls.auditOf(
+    crawlId,
+    urls.map((url) => url.urlHash),
+  )
+  const notIndexable = new Set(
+    audits.filter((row) => row.indexability === 'not-indexable').map((row) => row.urlHash),
+  )
+  return urls
+    .filter((url) => !notIndexable.has(url.urlHash))
+    .slice(0, REPORT_EXAMPLES)
+    .map((url) => url.url)
+}
+
+/**
+ * What changed since the previous full crawl, saying only what is known: nothing when the crawls
+ * did not measure the same thing, and only the issues whose changes can be told otherwise (the
+ * same rule as the Issues page, `issueChangeBlock`). Pure.
+ */
+export function reportChanges(
+  latest: Parameters<typeof trendBasisOf>[0],
+  comparison: CrawlComparison,
+  counts: { issue: string; pages: number }[],
+): ReportChanges {
+  const previous = comparison.base
+  if (!previous) return { kind: 'none' }
+  const baseAt = previous.finishedAt ?? previous.createdAt
+  const changes = basisChanges(trendBasisOf(previous), trendBasisOf(latest))
+  if (changes.length > 0) return { kind: 'notComparable', baseAt, changes }
+  if (!comparison.findings) {
+    const reasons = new Set<UnknownReason>()
+    for (const issue of PAGE_ISSUE_IDS) {
+      const block = issueChangeBlock(comparison, issue)
+      if (block && !block.cut) for (const reason of block.reasons) reasons.add(reason)
+    }
+    return { kind: 'findingsUnknown', baseAt, reasons: [...reasons] }
+  }
+  // Every issue the crawl has or whose findings changed: each is either known or unknown.
+  const issues = new Set<PageIssueId>(
+    [
+      ...counts.filter((row) => row.pages > 0).map((row) => row.issue),
+      ...comparison.byIssue.keys(),
+    ].filter(isPageIssueId),
+  )
+  const rows: ReportChangeRow[] = []
+  const unknown = { issues: 0, cut: false, reasons: new Set<UnknownReason>() }
+  for (const issue of issues) {
+    const block = issueChangeBlock(comparison, issue)
+    if (block) {
+      unknown.issues += 1
+      if (block.cut) unknown.cut = true
+      else for (const reason of block.reasons) unknown.reasons.add(reason)
+      continue
+    }
+    const tally = comparison.byIssue.get(issue)
+    if (tally && tally.fresh + tally.back + tally.resolved > 0) {
+      rows.push({ issue, fresh: tally.fresh, back: tally.back, resolved: tally.resolved })
+    }
+  }
+  return {
+    kind: 'compared',
+    baseAt,
+    // Importance first, as everywhere; then the most changes, then the id.
+    rows: orderIssueCounts(
+      rows.map((row) => ({ ...row, pages: row.fresh + row.back + row.resolved })),
+      'importance',
+    ).map(({ issue, fresh, back, resolved }) => ({ issue, fresh, back, resolved })),
+    unknown: { issues: unknown.issues, cut: unknown.cut, reasons: [...unknown.reasons] },
+  }
+}

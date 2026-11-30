@@ -102,13 +102,55 @@ describe('pages and routes', () => {
   })
 })
 
+describe('pages and routes outside the signed-in area', () => {
+  /**
+   * Reachable without a session on purpose, each authorised some other way. Anything else outside
+   * `(protected)` must check the session itself. A new public page is a decision: add it here with
+   * what authorises it, and to `PUBLIC_PATHS` in `proxy.ts`.
+   */
+  const PUBLIC = new Map([
+    ['login/page.tsx', 'signing in'],
+    ['setup/page.tsx', 'only while no account exists (`createFirstAdmin`)'],
+    ['forgot-password/page.tsx', 'asks for an email; answers the same for any address'],
+    ['set-password/page.tsx', 'the single-use token of the link'],
+    // Shared report: the token of the link is the authorization (`openReportLink`: unknown,
+    // expired, revoked and archived all answer the same 404).
+    ['r/[token]/page.tsx', 'the token of a report link'],
+    ['api/health/route.ts', 'reports only status, version and reachability'],
+    ['api/auth/[...all]/route.ts', 'better-auth itself'],
+  ])
+  const outside = filesUnder(APP)
+    .filter((path) => /(page\.tsx|route\.ts)$/.test(path) && !path.startsWith(PROTECTED))
+    .map(name)
+
+  it('are public on purpose or check the session', () => {
+    expect(outside.length).toBeGreaterThanOrEqual(PUBLIC.size)
+    for (const file of outside) {
+      if (PUBLIC.has(file)) continue
+      expect(readFileSync(join(APP, file), 'utf8'), file).toMatch(
+        /require(Session|Viewer|Admin|Domain|DomainEditor)\(/,
+      )
+    }
+  })
+
+  it('lists only public pages that exist', () => {
+    for (const file of PUBLIC.keys()) expect(outside, file).toContain(file)
+  })
+
+  it('are the paths the proxy lets through without a session', () => {
+    const proxy = readFileSync(join(APP, '..', 'proxy.ts'), 'utf8')
+    const paths = proxy.match(/const PUBLIC_PATHS = \/\^\\\/\(([^)]*)\)/)?.[1]?.split('|')
+    expect(paths).toEqual(['login', 'setup', 'forgot-password', 'set-password', 'r'])
+  })
+})
+
 describe('what a viewer is offered', () => {
   const sources = [...filesUnder(APP), ...filesUnder(join(APP, '..', 'components'))].filter(
     (path) => /\.tsx$/.test(path),
   )
   /** Imports a value (not only a type) from the actions of a domain. */
   const usesDomainActions = (source: string) =>
-    /import\s+(?!type\b)[^';]*?from\s+'@\/app\/\(protected\)\/domains\/\[host\]\/(actions|audit-actions|verify-actions|link-actions|bot-actions)'/s.test(
+    /import\s+(?!type\b)[^';]*?from\s+'@\/app\/\(protected\)\/domains\/\[host\]\/(actions|audit-actions|verify-actions|link-actions|bot-actions|report-actions)'/s.test(
       source,
     )
   /** Reads nothing but values: it does not change the domain, so a viewer may use it. */

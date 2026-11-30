@@ -5,6 +5,7 @@ import {
   CircleAlertIcon,
   FileCode2Icon,
   FileTextIcon,
+  FileChartColumnIcon,
   FolderTreeIcon,
   LayoutGridIcon,
   LayoutListIcon,
@@ -188,6 +189,7 @@ export function AppSidebar({
           icon: FileTextIcon,
         },
         { label: t('structure'), href: `/domains/${activeHost}/structure`, icon: FolderTreeIcon },
+        { label: t('report'), href: `/domains/${activeHost}/report`, icon: FileChartColumnIcon },
         // One link: the list, the comparison and the rechecks are tabs of the area.
         { label: t('crawls'), href: `/domains/${activeHost}/crawls`, icon: TargetIcon },
         {

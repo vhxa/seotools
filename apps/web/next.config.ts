@@ -4,7 +4,7 @@ import type { NextConfig } from 'next'
 import createNextIntlPlugin from 'next-intl/plugin'
 import pkg from '../../package.json' with { type: 'json' }
 import { webEnvSchema } from '../../packages/core/src/env'
-import { STATIC_SECURITY_HEADERS } from './lib/security-headers'
+import { SHARED_REPORT_HEADERS, STATIC_SECURITY_HEADERS } from './lib/security-headers'
 
 // Next only reads .env from apps/web; load the monorepo-root .env too (dev only, no-op in prod).
 const rootDir = fileURLToPath(new URL('../..', import.meta.url))
@@ -54,7 +54,11 @@ const config: NextConfig = {
   // The same on every response, static files included. The Content-Security-Policy and HSTS depend
   // on the request or on run-time settings, so `proxy.ts` sets them.
   async headers() {
-    return [{ source: '/:path*', headers: [...STATIC_SECURITY_HEADERS] }]
+    return [
+      { source: '/:path*', headers: [...STATIC_SECURITY_HEADERS] },
+      // Last, so it wins for a shared report (`proxy.ts` sets the same).
+      { source: '/r/:path*', headers: [...SHARED_REPORT_HEADERS] },
+    ]
   },
   // Old addresses keep working (links in emails already sent, bookmarks): companies moved under
   // Administration, the pages overview became the dashboard of the domain and the pages of a domain
