@@ -237,7 +237,11 @@ async function compareCrawls(
   for (const view of VIEWS) {
     for (const change of ['gained', 'lost'] as const) {
       // Every changed URL in the listing's order, read once; their findings a batch at a time.
-      const changed = await db.crawls.listCompared({ ...ids, view, change })
+      // One past the cap is enough to know a capped comparison was cut.
+      const changed = await db.crawls.listCompared(
+        { ...ids, view, change },
+        input.exact ? undefined : maximum + 1,
+      )
       longest = Math.max(longest, changed.length)
       if (changed.length > maximum) result.cut = true
       for (let offset = 0; offset < Math.min(changed.length, maximum); offset += BATCH) {

@@ -340,15 +340,21 @@ export function createPgDatabase(options: {
           ) as T['$inferInsert'][],
         )
         .prepare(`insert_rows_${getTableName(table)}_${count}`)
+    // Only the full-size statement is prepared: the server keeps every prepared text for the life
+    // of the connection, and a leftover batch has a new size almost every time.
     const full = rows.length >= size ? statement(size) : null
     for (let start = 0; start < rows.length; start += size) {
       const batch = rows.slice(start, start + size)
+      if (batch.length < size || !full) {
+        await tx.insert(table).values(batch)
+        continue
+      }
       const values: Record<string, unknown> = {}
       batch.forEach((row, i) => {
         for (const column of columns)
           values[`${column}:${i}`] = (row as Record<string, unknown>)[column]
       })
-      await (batch.length === size && full ? full : statement(batch.length)).execute(values)
+      await full.execute(values)
     }
   }
 
@@ -3957,7 +3963,7 @@ export function createPgDatabase(options: {
         )
       },
 
-      async listCompared(query) {
+      async listCompared(query, limit) {
         const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
         if (!comparison) return []
         const pair =
@@ -3968,15 +3974,16 @@ export function createPgDatabase(options: {
         if (query.change === 'configuration') {
           if (!pair) return []
           const list = explanationList(query, pair)
-          return await db
+          const listed = db
             .select(columns)
             .from(crawlComparisonUrls)
             .innerJoin(crawlUrls, list.join)
             .where(list.where)
             .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+          return await (limit === undefined ? listed : listed.limit(limit))
         }
         const plan = comparePlan(query)
-        return await db
+        const listed = db
           .select(columns)
           .from(crawlUrls)
           .leftJoin(
@@ -4001,6 +4008,7 @@ export function createPgDatabase(options: {
             ),
           )
           .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+        return await (limit === undefined ? listed : listed.limit(limit))
       },
 
       async countCompared(query) {

@@ -1135,7 +1135,11 @@ export interface CrawlRepository {
    * address: one statement for a reader that walks them all (`compareWithPrevious`), where paging
    * would evaluate and sort every changed URL again for each page.
    */
-  listCompared(query: CrawlComparisonQuery): Promise<{ urlHash: string; url: string }[]>
+  listCompared(
+    query: CrawlComparisonQuery,
+    /** At most this many, the first in that order. */
+    limit?: number,
+  ): Promise<{ urlHash: string; url: string }[]>
   /**
    * What changed since the crawl before, as the worker stored it for this crawl (`changes.ts`), with
    * the key it was computed under; `null` if none is stored.

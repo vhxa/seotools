@@ -191,6 +191,8 @@ async function main() {
     ),
   )
   // The record of sent email is capped by count and age, so it cannot grow forever.
+  // Set once the startup pass has stored what changed since the crawl before (see below).
+  let summariesStored = false
   const pruneDeliveries = ifCurrent(() =>
     db.incidents
       .prune(new Date(Date.now() - 90 * 86400000))
@@ -209,8 +211,17 @@ async function main() {
       )
       .catch((err) => log.error({ err }, 'could not prune the record of sent email or old history'))
       // What changed since the crawl before, stored again where an ended history or a deleted
-      // crawl changed it (current ones cost a few reads).
-      .then(() => refreshChangeSummaries({ db, log: log.child({ lane: 'comparison' }) }))
+      // crawl changed it (current ones cost a few reads). Not before the startup pass below, which
+      // waits for the analyses an update asks for.
+      .then(() =>
+        summariesStored
+          ? refreshChangeSummaries({
+              db,
+              log: log.child({ lane: 'comparison' }),
+              stopped: () => stopping,
+            })
+          : 0,
+      )
       .catch((err) => log.error({ err }, 'could not store what changed since the crawl before'))
       .then(() =>
         db.jobs.prune({
@@ -283,6 +294,9 @@ async function main() {
       }),
     )
     .catch((err) => log.error({ err }, 'could not store what changed since the crawl before'))
+    .finally(() => {
+      summariesStored = true
+    })
 
   const shutdown = async (signal: string) => {
     if (stopping) return

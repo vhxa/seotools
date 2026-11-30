@@ -4057,7 +4057,7 @@ export function createSqliteDatabase(options: {
         )
       },
 
-      async listCompared(query) {
+      async listCompared(query, limit) {
         const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
         if (!comparison) return []
         const pair =
@@ -4074,6 +4074,7 @@ export function createSqliteDatabase(options: {
             .innerJoin(crawlUrls, list.join)
             .where(list.where)
             .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+            .limit(limit ?? -1)
             .all()
         }
         const plan = comparePlan(query)
@@ -4102,6 +4103,7 @@ export function createSqliteDatabase(options: {
             ),
           )
           .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+          .limit(limit ?? -1)
           .all()
       },
 

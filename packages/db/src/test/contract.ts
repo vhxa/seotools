@@ -6139,6 +6139,10 @@ export function describeDatabaseContract(
                 const all = await db.crawls.listCompared(query)
                 expect(all).toEqual(paged)
                 expect(all).toHaveLength(await db.crawls.countCompared(query))
+                // A limit keeps the first ones, in the same order.
+                for (const limit of [0, 1, 2]) {
+                  expect(await db.crawls.listCompared(query, limit)).toEqual(paged.slice(0, limit))
+                }
                 listed += all.length
               }
             }
