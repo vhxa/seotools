@@ -1359,6 +1359,20 @@ export function createSqliteDatabase(options: {
         .all()
       return rows.map(mapInspection)
     },
+    async inspectedHashes(domainId, hashes) {
+      if (hashes.length === 0) return []
+      const rows = db
+        .select({ hash: searchConsoleInspections.urlHash })
+        .from(searchConsoleInspections)
+        .where(
+          and(
+            eq(searchConsoleInspections.domainId, domainId),
+            inArray(searchConsoleInspections.urlHash, hashes),
+          ),
+        )
+        .all()
+      return rows.map((row) => row.hash)
+    },
     async inspection(domainId, hash) {
       const row = db
         .select()
@@ -1424,7 +1438,18 @@ export function createSqliteDatabase(options: {
             eq(crawlUrls.statusCode, 200),
             gt(crawlUrls.seq, after),
             eq(crawlUrlAudit.indexability, 'indexable'),
-            eq(crawlUrlAudit.sitemapObserved, 'present'),
+            exists(
+              db
+                .select({ target: crawlUrlLinks.target })
+                .from(crawlUrlLinks)
+                .where(
+                  and(
+                    eq(crawlUrlLinks.crawlRef, crawls.ref),
+                    eq(crawlUrlLinks.target, crawlUrls.seq),
+                    eq(crawlUrlLinks.kind, 'sitemap'),
+                  ),
+                ),
+            ),
           ),
         )
         .orderBy(asc(crawlUrls.seq))
@@ -1434,11 +1459,6 @@ export function createSqliteDatabase(options: {
     },
   }
 
-  /**
-   * Removes the jobs that work on these domains: their crawls' and rechecks'. The domain's rows
-   * go by cascade, and a job that finds its crawl gone has nothing left to do; deleting the job
-   * too means a running one is not retried, and a queued one never starts.
-   */
   const recordFiles = (
     tx: Pick<typeof db, 'select' | 'insert' | 'update'>,
     domainId: string,
@@ -1548,6 +1568,11 @@ export function createSqliteDatabase(options: {
     }
   }
 
+  /**
+   * Removes the jobs that work on these domains: their crawls' and rechecks'. The domain's rows
+   * go by cascade, and a job that finds its crawl gone has nothing left to do; deleting the job
+   * too means a running one is not retried, and a queued one never starts.
+   */
   const removeJobsOf = (tx: Pick<typeof db, 'select' | 'delete'>, domainIds: string[]) => {
     if (domainIds.length === 0) return
     const ids = [

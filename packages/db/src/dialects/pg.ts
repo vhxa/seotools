@@ -1355,6 +1355,19 @@ export function createPgDatabase(options: {
         .offset(offset)
       return rows.map(mapInspection)
     },
+    async inspectedHashes(domainId, hashes) {
+      if (hashes.length === 0) return []
+      const rows = await db
+        .select({ hash: searchConsoleInspections.urlHash })
+        .from(searchConsoleInspections)
+        .where(
+          and(
+            eq(searchConsoleInspections.domainId, domainId),
+            inArray(searchConsoleInspections.urlHash, hashes),
+          ),
+        )
+      return rows.map((row) => row.hash)
+    },
     async inspection(domainId, hash) {
       const row = (
         await db
@@ -1419,7 +1432,18 @@ export function createPgDatabase(options: {
             eq(crawlUrls.statusCode, 200),
             gt(crawlUrls.seq, after),
             eq(crawlUrlAudit.indexability, 'indexable'),
-            eq(crawlUrlAudit.sitemapObserved, 'present'),
+            exists(
+              db
+                .select({ target: crawlUrlLinks.target })
+                .from(crawlUrlLinks)
+                .where(
+                  and(
+                    eq(crawlUrlLinks.crawlRef, crawls.ref),
+                    eq(crawlUrlLinks.target, crawlUrls.seq),
+                    eq(crawlUrlLinks.kind, 'sitemap'),
+                  ),
+                ),
+            ),
           ),
         )
         .orderBy(asc(crawlUrls.seq))

@@ -124,6 +124,7 @@ export interface SearchConsoleRepository {
     byTraffic?: boolean,
   ): Promise<SearchConsolePage[]>
   inspections(domainId: string, limit: number, offset: number): Promise<SearchConsoleInspection[]>
+  inspectedHashes(domainId: string, hashes: string[]): Promise<string[]>
   inspection(domainId: string, hash: string): Promise<SearchConsoleInspection | null>
   pagesAtPath(
     id: string,
