@@ -1255,6 +1255,8 @@ export const searchConsoleInspections = sqliteTable(
     url: text('url').notNull(),
     inspectedAt: ts('inspected_at').notNull(),
     result: text('result').notNull(),
+    /** Google's HTTP status when it refused to inspect this URL (the result is then empty). */
+    refusedStatus: integer('refused_status'),
   },
   (t) => [
     primaryKey({ columns: [t.domainId, t.urlHash] }),

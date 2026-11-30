@@ -1267,7 +1267,13 @@ export function createSqliteDatabase(options: {
           }
           if (change.inspection) {
             const { result, ...row } = change.inspection
-            const values = { ...row, domainId, result: JSON.stringify(result) }
+            // A later inspection replaces a refusal, and the other way round.
+            const values = {
+              ...row,
+              domainId,
+              result: JSON.stringify(result),
+              refusedStatus: row.refusedStatus ?? null,
+            }
             tx.insert(searchConsoleInspections)
               .values(values)
               .onConflictDoUpdate({
@@ -1398,6 +1404,7 @@ export function createSqliteDatabase(options: {
           and(
             eq(searchConsoleInspections.domainId, domainId),
             inArray(searchConsoleInspections.urlHash, hashes),
+            isNull(searchConsoleInspections.refusedStatus),
           ),
         )
         .all()

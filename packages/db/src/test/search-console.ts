@@ -118,6 +118,33 @@ export function describeSearchConsole(getDb: () => Database) {
     ).not.toContain(id)
   })
 
+  it('keeps refusals apart from inspections and replaces one with the other', async () => {
+    const db = getDb()
+    const result = await createCompany(db, { name: 'Refusal', domain: 'refusal.example.com' })
+    if (!result.ok) throw new Error('test domain')
+    const { id } = result.domain
+    const { now, lease, workerId, page } = await searchConsoleFixture(
+      db,
+      id,
+      'https://refusal.example.com/',
+    )
+    await db.jobs.claim({ workerId, now, limit: 1, types: ['search-console.sync'] })
+    const refusal = { ...page, inspectedAt: now, result: {}, refusedStatus: 400 }
+    expect(await db.searchConsole.write(lease, { inspection: refusal })).toBe(true)
+    expect(await db.searchConsole.inspectedHashes(id, [page.urlHash])).toEqual([])
+    expect(await db.searchConsole.inspection(id, page.urlHash)).toMatchObject({
+      refusedStatus: 400,
+    })
+    await db.searchConsole.write(lease, {
+      inspection: { ...page, inspectedAt: now, result: { verdict: 'PASS' } },
+    })
+    expect(await db.searchConsole.inspectedHashes(id, [page.urlHash])).toEqual([page.urlHash])
+    expect(await db.searchConsole.inspection(id, page.urlHash)).toMatchObject({
+      refusedStatus: null,
+      result: { verdict: 'PASS' },
+    })
+  })
+
   describe('Search Console OAuth settings', () => {
     it('only exchanges the stored revision once', async () => {
       const { settings } = getDb()

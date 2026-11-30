@@ -21,7 +21,11 @@ export const searchConsoleFailures = [
 ] as const
 export type SearchConsoleFailure = (typeof searchConsoleFailures)[number]
 export class SearchConsoleError extends Error {
-  constructor(readonly category: SearchConsoleFailure) {
+  /** `status`: Google's HTTP status when it answered with an error (never a token or a body). */
+  constructor(
+    readonly category: SearchConsoleFailure,
+    readonly status?: number,
+  ) {
     super(category)
     this.name = 'SearchConsoleError'
   }
@@ -252,7 +256,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
         attempt >= retries ||
         (response.status < 500 && response.status !== 429)
       ) {
-        throw new SearchConsoleError(category)
+        throw new SearchConsoleError(category, response.status)
       }
       await delay(retryDelay(response.headers.get('retry-after'), attempt), undefined, {
         signal,

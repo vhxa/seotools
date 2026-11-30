@@ -64,8 +64,14 @@ export interface SearchConsoleInspection {
   urlHash: string
   baseHash: string
   url: string
+  /** When Google inspected the URL, or refused to. */
   inspectedAt: Date
   result: SearchInspection
+  /**
+   * Google's HTTP status when it refused to inspect this URL (a 4xx for this URL alone); `result`
+   * is then empty. It is skipped for 7 days like an inspection, and never counts as inspected.
+   */
+  refusedStatus?: number | null
 }
 export interface SearchConsoleLease {
   domainId: string
@@ -147,6 +153,7 @@ export interface SearchConsoleRepository {
     limit: number,
     after?: string | null,
   ): Promise<SearchConsoleInspection[]>
+  /** Which of these URLs Google inspected (a refusal is not an inspection). */
   inspectedHashes(domainId: string, hashes: string[]): Promise<string[]>
   inspection(domainId: string, hash: string): Promise<SearchConsoleInspection | null>
   pagesAtPath(

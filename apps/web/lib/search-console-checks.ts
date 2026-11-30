@@ -249,7 +249,9 @@ export async function searchConsoleChecks({
     const rows = await db.searchConsole.inspections(domainId, BATCH, after)
     after = rows.at(-1)?.urlHash ?? null
     const evidence = await crawlEvidence(db, crawl, host, rows)
-    for (const { url, inspectedAt, result } of rows) {
+    for (const { url, inspectedAt, result, refusedStatus } of rows) {
+      // Google refused to inspect it: it was not inspected, and says nothing either way.
+      if (refusedStatus != null) continue
       const observed = find(evidence, url)
       inspections++
       if (!firstInspection || inspectedAt < firstInspection) firstInspection = inspectedAt

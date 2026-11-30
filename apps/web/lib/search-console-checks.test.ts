@@ -322,3 +322,30 @@ it('reads every inspection once while the worker saves new ones between batches'
   expect(during?.inspections).toBe(before?.inspections)
   expect(during?.checks.canonical.count).toBe(before?.checks.canonical.count)
 })
+
+it('never counts a URL Google refused to inspect as inspected, and shows the refusal', async () => {
+  const snapshot = await publish()
+  const lease = { domainId, property, workerId, runKey: searchConsoleRunKey({ createdAt: time }) }
+  const input = { db, crawl, snapshot, domainId, host, page: 1, pageSize: 10 }
+  const before = (await searchConsoleChecks(input))!
+  await db.searchConsole.write(lease, {
+    inspection: { ...metricsPage('/orphan'), inspectedAt: time, result: {}, refusedStatus: 400 },
+  })
+  const after = (await searchConsoleChecks(input))!
+  expect(after.inspections).toBe(before.inspections)
+  expect(after.inspectedVisitors).toBe(before.inspectedVisitors)
+  expect(after.checks.canonical.count).toBe(before.checks.canonical.count)
+  expect(after.checks['not-indexed'].count).toBe(before.checks['not-indexed'].count)
+  expect(await urlSearchConsole(db, crawl, host, origin + '/orphan')).toMatchObject({
+    inspection: { refusedStatus: 400, result: {} },
+  })
+  // A later inspection replaces the refusal.
+  await db.searchConsole.write(lease, {
+    inspection: { ...metricsPage('/orphan'), inspectedAt: time, result: { verdict: 'PASS' } },
+  })
+  expect((await searchConsoleChecks(input))!.inspectedVisitors).toBe(before.inspectedVisitors + 1)
+  expect((await urlSearchConsole(db, crawl, host, origin + '/orphan'))?.inspection).toMatchObject({
+    refusedStatus: null,
+    result: { verdict: 'PASS' },
+  })
+})

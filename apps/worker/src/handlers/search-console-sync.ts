@@ -30,6 +30,11 @@ import { JobInterruptedError, type JobHandler } from '../types'
 const HOUR = 3600_000
 const BATCH = 250
 const MIN_INSPECTION_INTERVAL = 200
+/**
+ * Refusals in a row that end the step for the whole domain: Google refusing one URL is about that
+ * URL, refusing every one says something is wrong with the requests or the property.
+ */
+const REFUSALS_IN_A_ROW = 10
 const API_ROW_WARNING = 50_000
 // Google caps each day of a search type at 50,000 rows. A 28-day request can never exceed this.
 const WINDOW_ROW_LIMIT = API_ROW_WARNING * 28
@@ -179,6 +184,26 @@ export function createSearchConsoleSyncHandler({
       await active()
     }
 
+    /** The property is still one of this domain's for the connected account, as Google says now. */
+    const propertyGranted = async () =>
+      eligibleProperties(
+        domain.host,
+        await client.sites(await googleToken(), signal, beforeRequest),
+      ).includes(lease.property)
+
+    /**
+     * Google's status when it refused to inspect one URL: a 4xx about that URL. Not quota, token or
+     * connection errors, which concern every URL; a 403 only once Google still lists the property.
+     */
+    const refusalOf = async (error: unknown) => {
+      if (!(error instanceof SearchConsoleError) || error.status === undefined) return null
+      const { category, status } = error
+      if (category !== 'http' && category !== 'forbidden' && category !== 'not-found') return null
+      if (status < 400 || status >= 500 || status === 401 || status === 429) return null
+      if (status === 403 && !(await propertyGranted())) throw new SearchConsoleError('forbidden')
+      return status
+    }
+
     try {
       if (link.runKey !== lease.runKey) {
         await save({
@@ -198,11 +223,7 @@ export function createSearchConsoleSyncHandler({
         progress = newProgress(access.connectionId)
         await save({ abandonIncomplete: true, link: { progress, outcome: null } })
       }
-      const properties = eligibleProperties(
-        domain.host,
-        await client.sites(await googleToken(), signal, beforeRequest),
-      )
-      if (!properties.includes(lease.property)) throw new SearchConsoleError('forbidden')
+      if (!(await propertyGranted())) throw new SearchConsoleError('forbidden')
 
       if (progress.step === 'latest') {
         const today = googleDay(now())
@@ -299,6 +320,7 @@ export function createSearchConsoleSyncHandler({
       if ((await repo.link(domainId))?.quotaDay === day) return finish('inspection-quota', true)
       if (!link.budget) return finish('success', true)
       let lastSent = -Infinity
+      let refusals = 0
       for await (const url of inspectionCandidates(db, domainId, snapshot.id)) {
         await active()
         if (!propertyContains(lease.property, domain.host, url)) continue
@@ -314,18 +336,29 @@ export function createSearchConsoleSyncHandler({
         if (!(await repo.write(lease, { reserveInspection: { day: inspectionDay } }, now()))) break
         await active()
         lastSent = now().getTime()
+        let result
         try {
-          const result = await client.inspect(token, lease.property, url, signal, beforeRequest)
-          progress = { ...progress, inspected: progress.inspected + 1 }
-          await save({
-            inspection: { urlHash, baseHash, url, inspectedAt: now(), result },
-            link: { progress },
-          })
+          result = await client.inspect(token, lease.property, url, signal, beforeRequest)
         } catch (error) {
-          if (!(error instanceof SearchConsoleError) || error.category !== 'quota') throw error
-          await save({ link: { quotaDay: inspectionDay } })
-          return finish('inspection-quota', true)
+          if (error instanceof SearchConsoleError && error.category === 'quota') {
+            await save({ link: { quotaDay: inspectionDay } })
+            return finish('inspection-quota', true)
+          }
+          const refusedStatus = await refusalOf(error)
+          if (refusedStatus === null || !(error instanceof SearchConsoleError)) throw error
+          // Kept like an inspection, so the URL waits 7 days instead of blocking every later one.
+          await save({
+            inspection: { urlHash, baseHash, url, inspectedAt: now(), result: {}, refusedStatus },
+          })
+          if (++refusals >= REFUSALS_IN_A_ROW) return finish(error.category)
+          continue
         }
+        refusals = 0
+        progress = { ...progress, inspected: progress.inspected + 1 }
+        await save({
+          inspection: { urlHash, baseHash, url, inspectedAt: now(), result },
+          link: { progress },
+        })
       }
       return finish('success', true)
     } catch (error) {

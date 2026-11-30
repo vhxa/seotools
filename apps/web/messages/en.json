@@ -4783,6 +4783,7 @@
     "noReportedImpressions": "Google reported no impressions for this URL in the window.",
     "inspectedAt": "Inspected {date}",
     "notInspected": "Not inspected yet",
+    "inspectionRefused": "Google refused to inspect this URL on {date} (HTTP {status}). It is tried again after 7 days.",
     "outsideProperty": "Outside the linked property",
     "metrics": {
       "clicks": "Clicks",

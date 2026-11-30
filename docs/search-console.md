@@ -39,7 +39,9 @@ and [Search Console property types](https://support.google.com/webmasters/answer
 - URL Inspection checks Google's indexed copy. Set a budget from 0 to 2,000 per day in the domain
   settings. The default is 200. The API quota is [2,000 inspections per property per day](https://developers.google.com/webmaster-tools/limits),
   shared with other tools. seotools checks priority URLs first, then pages by traffic, then
-  indexable sitemap URLs. It skips URLs inspected in the last seven days.
+  indexable sitemap URLs. It skips URLs inspected in the last seven days. When Google refuses to
+  inspect one URL, seotools records the refusal, shows it in the URL drawer and tries that URL
+  again after seven days; ten refusals in a row end that day's inspections for the domain.
 - seotools sends the selected property and the URLs it inspects to Google. It stores daily
   totals, the latest two completed page snapshots and the latest inspection per URL. Changing or
   removing a link deletes the old property’s data from that domain.

@@ -4783,6 +4783,7 @@
     "noReportedImpressions": "Google no ha informado de impresiones para esta URL en el periodo.",
     "inspectedAt": "Inspección del {date}",
     "notInspected": "Aún no se ha inspeccionado",
+    "inspectionRefused": "Google rechazó inspeccionar esta URL el {date} (HTTP {status}). Se volverá a intentar pasados 7 días.",
     "outsideProperty": "Fuera de la propiedad vinculada",
     "metrics": {
       "clicks": "Clics",

@@ -1,4 +1,5 @@
 import {
+  crawlUrlHash,
   createLogger,
   createSearchConsoleClient,
   createSearchConsoleSettings,
@@ -293,6 +294,90 @@ it('stops at Google’s inspection quota and preserves the published snapshot', 
     outcome: 'inspection-quota',
     quotaDay: '2026-03-12',
   })
+})
+
+it('keeps a URL Google refuses to inspect, goes on with the next and waits 7 days to retry it', async () => {
+  const refused = `${SITE}/refused`
+  const f = fixture({
+    budget: 5,
+    pages: [refused, `${SITE}/fine`],
+    hook: (stage) =>
+      stage === 'inspection' && f.inspected.at(-1) === refused
+        ? Response.json({ error: { code: 400, status: 'INVALID_ARGUMENT' } }, { status: 400 })
+        : undefined,
+  })
+  await f.connect()
+  const job = await claim()
+  await f.handler()(job, ctx())
+  expect(f.inspected).toEqual([refused, `${SITE}/fine`])
+  expect(await db.searchConsole.link(domainId)).toMatchObject({
+    outcome: 'success',
+    lastInspected: 1,
+  })
+  expect(await db.searchConsole.inspection(domainId, crawlUrlHash(refused))).toMatchObject({
+    refusedStatus: 400,
+    result: {},
+  })
+  await db.jobs.complete({ id: job.id, workerId: job.lockedBy! })
+  expect((await db.jobs.get(job.id))?.attempts).toBe(1)
+
+  clock += 24 * 3600_000
+  expect(await db.searchConsole.queue(domainId, 3600_000, now())).toBe('queued')
+  await runQueued(f)
+  expect(f.inspected).toHaveLength(2)
+
+  clock += 7 * 24 * 3600_000
+  expect(await db.searchConsole.queue(domainId, 3600_000, now())).toBe('queued')
+  await runQueued(f)
+  expect(f.inspected.slice(2)).toEqual([refused, `${SITE}/fine`])
+})
+
+it('keeps a 403 for one URL only while Google still lists the property', async () => {
+  const [first, second] = [`${SITE}/first-403`, `${SITE}/second`]
+  let revoked = false
+  const forbidden = () =>
+    Response.json({ error: { code: 403, status: 'PERMISSION_DENIED' } }, { status: 403 })
+  const f = fixture({
+    budget: 5,
+    pages: [first, second],
+    hook: (stage) => {
+      if (stage === 'sites' && revoked) return Response.json({ siteEntry: [] })
+      if (stage !== 'inspection') return undefined
+      if (f.inspected.at(-1) === first) return forbidden()
+      revoked = f.inspected.length > 2
+      return revoked ? forbidden() : undefined
+    },
+  })
+  await f.connect()
+  await runQueued(f)
+  expect(f.inspected).toEqual([first, second])
+  expect(await db.searchConsole.inspection(domainId, crawlUrlHash(first))).toMatchObject({
+    refusedStatus: 403,
+  })
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('success')
+
+  // The account lost the property during the next sync: that is the domain's, not one URL's.
+  clock += 8 * 24 * 3600_000
+  expect(await db.searchConsole.queue(domainId, 3600_000, now())).toBe('queued')
+  await runQueued(f)
+  expect(f.inspected).toHaveLength(4)
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('forbidden')
+  expect(
+    (await db.searchConsole.inspection(domainId, crawlUrlHash(second)))?.refusedStatus,
+  ).toBeNull()
+})
+
+it('ends the inspections for the domain when Google refuses ten URLs in a row', async () => {
+  const f = fixture({
+    budget: 20,
+    pages: Array.from({ length: 12 }, (_, i) => `${SITE}/refused-${i}`),
+    hook: (stage) => (stage === 'inspection' ? Response.json({}, { status: 400 }) : undefined),
+  })
+  await f.connect()
+  await runQueued(f)
+  expect(f.inspected).toHaveLength(10)
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('http')
+  expect(await db.searchConsole.latestSnapshot(domainId)).not.toBeNull()
 })
 
 it('neither schedules nor requests Google when paused or the domain is archived', async () => {

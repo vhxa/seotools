@@ -50,7 +50,11 @@ export async function UrlSearchConsole({
           {t(data.unknown ? 'unknownMetrics' : 'noReportedImpressions')}
         </p>
       )}
-      {inspection ? (
+      {inspection?.refusedStatus != null ? (
+        <p className="text-muted-foreground">
+          {t('inspectionRefused', { date: inspected, status: String(inspection.refusedStatus) })}
+        </p>
+      ) : inspection ? (
         <div className="grid gap-1">
           <p className="font-medium">{t('inspectedAt', { date: inspected })}</p>
           <p>{inspection.result.coverageState ?? t('unknown')}</p>
