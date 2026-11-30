@@ -393,16 +393,18 @@ export function createSqliteDatabase(options: {
           and(
             eq(crawlUrlIssues.crawlId, crawlId),
             eq(crawlUrlIssues.issue, issue),
-            // Secondary (`isSecondaryFinding`): on a URL the crawl saw as not indexable.
+            // Secondary (`isSecondaryFinding`): on a URL the crawl saw as not indexable. A
+            // correlated `not exists` on the audit's primary key, never `not in (subquery)`, which
+            // PostgreSQL cannot plan as an anti join and rescans per row on large crawls.
             pending && isPageIssueId(issue) && isSecondaryFinding(issue, 'not-indexable')
-              ? notInArray(
-                  crawlUrlIssues.urlHash,
+              ? notExists(
                   db
                     .select({ urlHash: crawlUrlAudit.urlHash })
                     .from(crawlUrlAudit)
                     .where(
                       and(
-                        eq(crawlUrlAudit.crawlId, crawlId),
+                        eq(crawlUrlAudit.crawlId, crawlUrlIssues.crawlId),
+                        eq(crawlUrlAudit.urlHash, crawlUrlIssues.urlHash),
                         eq(crawlUrlAudit.indexability, 'not-indexable'),
                       ),
                     ),
