@@ -172,8 +172,14 @@ export function isRobotsAllowed(parsed: ParsedRobots, userAgent: string, path: s
   let best: RobotsRule | null = null
   let bestLength = 0
   for (const rule of rulesFor(parsed, userAgent).rules) {
-    const pattern = escapedPattern(rule.path)
-    if (!matchesEscapedPattern(pattern, path)) continue
+    let pattern = escapedPattern(rule.path)
+    if (!matchesEscapedPattern(pattern, path)) {
+      // Google's HandleAllow retries an index rule as an exact match for its directory.
+      const slash = pattern.lastIndexOf('/')
+      if (rule.type !== 'allow' || slash < 0 || !pattern.startsWith('/index.htm', slash)) continue
+      pattern = pattern.slice(0, slash + 1) + '$'
+      if (!matchesEscapedPattern(pattern, path)) continue
+    }
     if (pattern.length > bestLength || (pattern.length === bestLength && rule.type === 'allow')) {
       best = rule
       bestLength = pattern.length

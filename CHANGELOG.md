@@ -38,7 +38,8 @@ which moves the entries of `[Unreleased]` into the new version.
 
 - Unicode byte order marks take precedence over conflicting charset declarations, keeping served
   titles in agreement with the browser.
-- Robots.txt rules with non-ASCII paths match the corresponding percent-encoded URLs.
+- Robots.txt rules with non-ASCII paths match the corresponding percent-encoded URLs. An Allow rule
+  for an index page also matches its directory as it does in Google's matcher.
 - HTML and rendered crawls ignore references and page facts inside inert templates.
 - Finding evidence samples are stable across different discovery orders.
 - The overview identifies pages cut at the HTML body limit. Those crawls leave orphan, click depth

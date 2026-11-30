@@ -122,6 +122,24 @@ describe('isRobotsAllowed', () => {
     expect(isRobotsAllowed(robots, 'Tie', '/a')).toBe(true)
   })
 
+  it.each(['index.htm', 'index.html', 'index.html$'])(
+    'uses the directory fallback for an Allow rule ending in %s',
+    (index) => {
+      const rules = parseRobots(`User-agent: *\nDisallow: /\nAllow: /café/${index}`)
+      expect(isRobotsAllowed(rules, 'Googlebot', '/caf%C3%A9/')).toBe(true)
+      expect(isRobotsAllowed(rules, 'Googlebot', '/caf%C3%A9/index.html')).toBe(true)
+      expect(isRobotsAllowed(rules, 'Googlebot', '/caf%C3%A9/?page=2')).toBe(false)
+      expect(isRobotsAllowed(rules, 'Googlebot', '/caf%C3%A9/other')).toBe(false)
+    },
+  )
+
+  it('ranks the directory fallback by its own length and only uses it for Allow', () => {
+    const stronger = parseRobots('User-agent: *\nDisallow: /café/*$\nAllow: /café/index.html')
+    expect(isRobotsAllowed(stronger, 'Googlebot', '/caf%C3%A9/')).toBe(false)
+    const disallow = parseRobots('User-agent: *\nDisallow: /café/index.html')
+    expect(isRobotsAllowed(disallow, 'Googlebot', '/caf%C3%A9/')).toBe(true)
+  })
+
   it('allows everything when no group applies', () => {
     expect(isRobotsAllowed(parseRobots('User-agent: a\nDisallow: /'), 'b', '/x')).toBe(true)
   })
