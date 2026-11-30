@@ -128,10 +128,12 @@ it('stores the same bounded rendered inlink and outgoing samples in either disco
       }),
     )
     const issues = await db.crawls.issuesOf(crawl.id, [hash('/referrer'), hash('/hub')])
-    return issues.filter(
-      ({ issue }) =>
-        issue === 'links-only-after-rendering' || issue === 'linked-only-by-javascript',
-    )
+    return issues
+      .filter(
+        ({ issue }) =>
+          issue === 'links-only-after-rendering' || issue === 'linked-only-by-javascript',
+      )
+      .sort((a, b) => a.urlHash.localeCompare(b.urlHash) || a.issue.localeCompare(b.issue))
   }
   const evidence = await rows(paths)
   expect(evidence).toHaveLength(2)
