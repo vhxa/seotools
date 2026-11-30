@@ -53,6 +53,22 @@ test.describe('a member with a viewer grant on one domain', () => {
     await expect(page.getByText('Save settings', { exact: true })).toHaveCount(0)
   })
 
+  test('sees Search Console data and linked settings read-only', async ({ page }) => {
+    await page.goto(`${domain}/search-console`)
+    await expect(
+      page.getByRole('heading', { name: 'Google Search Console', level: 1 }),
+    ).toBeVisible()
+    await expect(page.getByText('Daily search performance')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sync now' })).toHaveCount(0)
+
+    await page.goto(`${domain}/settings/search-console`)
+    await expect(page.getByLabel('Search Console property')).toBeDisabled()
+    await expect(page.getByLabel('Search Console property')).toHaveValue(`sc-domain:${HOST}`)
+    await expect(page.getByRole('slider')).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Load eligible properties' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save Search Console settings' })).toHaveCount(0)
+  })
+
   test('reads the Crawls area without being offered to run anything', async ({ page }) => {
     await page.goto(`${domain}/crawls`)
     await expect(page.getByRole('heading', { name: 'Crawls', level: 1 })).toBeVisible()

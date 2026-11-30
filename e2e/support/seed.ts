@@ -1,3 +1,4 @@
+import { seedSearchConsoleConnection, seedSearchConsoleData } from './search-console'
 import { createLogger, ISSUE_CATALOG_VERSION } from '@seotools/core'
 import { createCompany, createDatabase, type Database } from '@seotools/db'
 import { currentAuditConfig } from '../../apps/worker/src/crawl/analysis'
@@ -35,7 +36,8 @@ const website: Record<string, Answer> = {
     canonical: `${SITE}/products`,
   }),
   [`${SITE}/old`]: moved(`${SITE}/about`),
-  [`${SITE}/sitemap.xml`]: xml(sitemapOf(['/', '/about', '/products'])),
+  [`${SITE}/orphan-search`]: page('/orphan-search', { title: 'Search fixture' }),
+  [`${SITE}/sitemap.xml`]: xml(sitemapOf(['/', '/about', '/products', '/orphan-search'])),
 }
 
 /** Creates a company with one domain and a finished full crawl, analysed by the real worker code. */
@@ -79,6 +81,8 @@ export async function seed(): Promise<Database> {
   const crawl = await db.crawls.get(started.id)
   if (crawl?.status !== 'completed') throw new Error(`the seed crawl ended ${crawl?.status}`)
   await settleJobs(db)
+  await seedSearchConsoleConnection(db, 'connected')
+  await seedSearchConsoleData(db, created.domain.id)
   return db
 }
 

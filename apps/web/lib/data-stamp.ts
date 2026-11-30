@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { SEARCH_CONSOLE_CONFIG, searchConsoleSyncJobId } from '@seotools/core'
 import { CAPACITY_HARDWARE_KEY, CAPACITY_KEY } from '@seotools/core/capacity'
 import type { Database } from '@seotools/db'
 
@@ -10,7 +12,17 @@ import type { Database } from '@seotools/db'
  * `revalidatePath`. Not the progress of a running crawl: the pages that show it refresh themselves.
  */
 export async function dataStamp(db: Database, domainId: string): Promise<string> {
-  const [crawls, rechecks, config, explanations, capacity, hardware] = await Promise.all([
+  const [
+    crawls,
+    rechecks,
+    config,
+    explanations,
+    capacity,
+    hardware,
+    searchConsole,
+    google,
+    searchJob,
+  ] = await Promise.all([
     db.crawls.list(domainId, { limit: 3 }),
     db.verifications.list(domainId, { limit: 1 }),
     db.audit.config(domainId),
@@ -18,6 +30,9 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
     db.crawls.explanationStamp(domainId),
     db.settings.get(CAPACITY_KEY),
     db.settings.get(CAPACITY_HARDWARE_KEY),
+    db.searchConsole.link(domainId),
+    db.settings.get(SEARCH_CONSOLE_CONFIG),
+    db.jobs.get(searchConsoleSyncJobId(domainId)),
   ])
   return JSON.stringify([
     crawls.map((crawl) => [
@@ -35,5 +50,8 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
     explanations,
     capacity?.value,
     hardware?.value,
+    searchConsole?.updatedAt.getTime(),
+    searchJob?.status,
+    google ? createHash('sha256').update(google.value).digest('hex') : null,
   ])
 }

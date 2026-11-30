@@ -136,7 +136,7 @@ async function publish(truncated = false) {
   const pages = ['/risk', '/nowhere', '/orphan', '/no-response', '/ignored?track=one#heading'].map(
     metricsPage,
   )
-  const metadata = { currentRows: pages.length, previousRows: 0, outside: 0, truncated }
+  const metadata = { currentRows: 0, previousRows: 0, outside: 0, truncated: false }
   await db.searchConsole.write(lease, {
     snapshot: {
       id,
@@ -150,7 +150,7 @@ async function publish(truncated = false) {
       fetchedAt: null,
       ...metadata,
     },
-    page: { id, window: 0, rows: pages, metadata },
+    page: { id, window: 0, rows: pages, outside: 0, truncated },
     publish: id,
   })
   await db.searchConsole.write(lease, {
@@ -175,7 +175,7 @@ async function publish(truncated = false) {
 it('reports each check only from stored evidence, with incomplete crawl and omitted findings called out', async () => {
   const snapshot = await publish()
   const input = { db, crawl, snapshot, domainId, host, page: 1, pageSize: 10 }
-  const { checks, visitors, inspectedVisitors } = await searchConsoleChecks(input)
+  const { checks, visitors, inspectedVisitors } = (await searchConsoleChecks(input))!
   expect(checks.risk.samples).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ url: origin + '/risk', blockers: ['http-error'], status: 404 }),
@@ -204,14 +204,14 @@ it('reports each check only from stored evidence, with incomplete crawl and omit
       auditSnapshot: { ...EMPTY_AUDIT_SNAPSHOT, unobserved: ['orphan-in-sitemap'] },
     },
   })
-  expect(withoutProof.checks['not-indexed'].count).toBe(0)
-  expect(withoutProof.checks.orphan.count).toBe(0)
+  expect(withoutProof?.checks['not-indexed'].count).toBe(0)
+  expect(withoutProof?.checks.orphan.count).toBe(0)
   const incomplete = await searchConsoleChecks({
     ...input,
     crawl: { ...crawl, status: 'incomplete' },
   })
-  expect(incomplete.checks.missing.samples).toMatchObject([{ coverage: 'incomplete' }])
-  expect(incomplete.checks.orphan.count).toBe(0)
+  expect(incomplete?.checks.missing.samples).toMatchObject([{ coverage: 'incomplete' }])
+  expect(incomplete?.checks.orphan.count).toBe(0)
 })
 
 it('only claims absence for a complete crawl with in-scope URLs and recorded settings', () => {

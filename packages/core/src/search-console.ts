@@ -212,6 +212,8 @@ function retryDelay(header: string | null, attempt: number) {
   return Number.isFinite(ms) ? Math.min(60_000, Math.max(0, ms)) : 1000 * 2 ** attempt
 }
 
+type RequestGuard = () => Promise<void>
+
 export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
   async function request<S extends z.ZodType>(
     url: string,
@@ -219,8 +221,11 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
     schema: S,
     signal?: AbortSignal,
     retries = 2,
+    beforeRequest?: RequestGuard,
   ): Promise<z.infer<S>> {
     for (let attempt = 0; ; attempt++) {
+      if (beforeRequest) await beforeRequest()
+      if (signal?.aborted) throw new SearchConsoleError('network')
       const timeout = AbortSignal.timeout(30_000)
       let response: Response
       let body: unknown
@@ -263,6 +268,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
     schema: S,
     signal?: AbortSignal,
     retries?: number,
+    beforeRequest?: RequestGuard,
   ) {
     return request(
       url,
@@ -270,6 +276,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
       schema,
       signal,
       retries,
+      beforeRequest,
     )
   }
 
@@ -280,6 +287,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
     signal?: AbortSignal,
     body?: unknown,
     retries?: number,
+    beforeRequest?: RequestGuard,
   ) {
     return request(
       `${API}/${path}`,
@@ -290,6 +298,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
       schema,
       signal,
       retries,
+      beforeRequest,
     )
   }
 
@@ -322,7 +331,12 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
         0,
       )
     },
-    refresh(client: GoogleClient, refreshToken: string, signal?: AbortSignal) {
+    refresh(
+      client: GoogleClient,
+      refreshToken: string,
+      signal?: AbortSignal,
+      beforeRequest?: RequestGuard,
+    ) {
       return postForm(
         TOKEN,
         {
@@ -332,6 +346,8 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
         },
         accessSchema,
         signal,
+        undefined,
+        beforeRequest,
       )
     },
     async revoke(refreshToken: string) {
@@ -343,13 +359,16 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
         0,
       )
     },
-    async sites(token: string, signal?: AbortSignal) {
+    async sites(token: string, signal?: AbortSignal, beforeRequest?: RequestGuard) {
       return (
         await google(
           'webmasters/v3/sites',
           token,
           z.object({ siteEntry: z.array(siteSchema).default([]) }),
           signal,
+          undefined,
+          undefined,
+          beforeRequest,
         )
       ).siteEntry
     },
@@ -361,6 +380,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
       dimension: 'page' | 'date',
       startRow = 0,
       signal?: AbortSignal,
+      beforeRequest?: RequestGuard,
     ) {
       const data = await google(
         `webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`,
@@ -376,6 +396,8 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
           rowLimit: ROW_LIMIT,
           startRow,
         },
+        undefined,
+        beforeRequest,
       )
       if (
         dimension === 'date' &&
@@ -388,7 +410,13 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
       }
       return { rows: data.rows, next: data.rows.length === ROW_LIMIT ? startRow + ROW_LIMIT : null }
     },
-    async inspect(token: string, property: string, url: string, signal?: AbortSignal) {
+    async inspect(
+      token: string,
+      property: string,
+      url: string,
+      signal?: AbortSignal,
+      beforeRequest?: RequestGuard,
+    ) {
       const data = await google(
         'v1/urlInspection/index:inspect',
         token,
@@ -396,6 +424,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
         signal,
         { inspectionUrl: url, siteUrl: property, languageCode: 'en-US' },
         0,
+        beforeRequest,
       )
       return data.inspectionResult.indexStatusResult
     },

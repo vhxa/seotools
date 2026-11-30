@@ -1,0 +1,317 @@
+import { createHash } from 'node:crypto'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  createSearchConsoleClient,
+  eligibleProperties,
+  googleAuthorization,
+  propertyContains,
+  SEARCH_CONSOLE_SCOPE,
+} from './search-console'
+import { createSearchConsoleSettings } from './search-console-settings'
+import {
+  googleDay,
+  googleDayOffset,
+  googleMonthOffset,
+  searchConsoleCrawlUrl,
+} from './search-console-data'
+import type { AtomicSettingsStore, StoredSetting } from './settings'
+
+const redirectUri = 'https://tools.example.test/api/integrations/google/callback'
+const clientId = 'client.example.test'
+const secret = 'fixture-oauth-secret'
+const settingsSecret = 'a'.repeat(32)
+const now = Date.parse('2026-09-10T09:30:00Z')
+
+function memorySettings(): AtomicSettingsStore {
+  const values = new Map<string, StoredSetting>()
+  return {
+    async get(key) {
+      return values.get(key) ?? null
+    },
+    async set(key, value, encrypted) {
+      values.set(key, { value, encrypted })
+    },
+    async delete(key) {
+      values.delete(key)
+    },
+    async compareAndSet(key, previous, next) {
+      if ((values.get(key) ?? null) !== previous) return false
+      if (next) values.set(key, next)
+      else values.delete(key)
+      return true
+    },
+  }
+}
+
+function tokens() {
+  const id = Buffer.from(
+    JSON.stringify({
+      aud: clientId,
+      iss: 'https://accounts.google.com',
+      email: 'account@example.test',
+      exp: now / 1000 + 300,
+    }),
+  ).toString('base64url')
+  return {
+    access_token: 'fixture-access',
+    token_type: 'Bearer',
+    expires_in: 3600,
+    refresh_token: 'fixture-refresh',
+    scope: `openid ${SEARCH_CONSOLE_SCOPE}`,
+    id_token: `header.${id}.signature`,
+  }
+}
+
+async function setup(fetcher: typeof fetch = async () => Response.json(tokens())) {
+  const store = memorySettings()
+  const client = createSearchConsoleClient(fetcher)
+  const settings = createSearchConsoleSettings(store, settingsSecret, client)
+  expect(await settings.save(clientId, secret)).toBe('saved')
+  const url = await settings.begin(redirectUri, 'session', now)
+  if (!url) throw new Error('test OAuth authorization was not configured')
+  return { store, client, settings, state: url.searchParams.get('state')! }
+}
+
+function params(state: string, extra: Record<string, string> = { code: 'fixture-code' }) {
+  return new URLSearchParams({ state, ...extra })
+}
+
+describe('Search Console OAuth', () => {
+  it('uses S256 PKCE, a random state and offline consent with the required scopes', () => {
+    const { url, attempt } = googleAuthorization(clientId, redirectUri, 'session', 'config', now)
+    expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: `openid email ${SEARCH_CONSOLE_SCOPE}`,
+      access_type: 'offline',
+      prompt: 'consent',
+      state: attempt.state,
+      code_challenge_method: 'S256',
+      code_challenge: createHash('sha256').update(attempt.verifier).digest('base64url'),
+    })
+    expect(attempt.expiresAt).toBe(now + 600_000)
+    expect(
+      googleAuthorization(clientId, redirectUri, 'session', 'config', now).attempt.state,
+    ).not.toBe(attempt.state)
+  })
+
+  it('rejects wrong, expired, different-session and reused states without an exchange', async () => {
+    const fetcher = vi.fn(async () => Response.json(tokens()))
+    const { settings, state } = await setup(fetcher)
+    const callback = (actual: string, session: string, time: number) =>
+      settings.callback(params(actual), redirectUri, session, 'admin', time)
+    expect(await callback('x'.repeat(43), 'session', now)).toBe('invalid-state')
+    expect(await callback(state, 'other session', now)).toBe('invalid-state')
+    expect(await callback(state, 'session', now + 600_000)).toBe('invalid-state')
+    expect(await callback(state, 'session', now)).toBe('invalid-state')
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('consumes matching denied requests without spending a code', async () => {
+    const fetcher = vi.fn()
+    const { settings, state } = await setup(fetcher)
+    expect(
+      await settings.callback(
+        params(state, { error: 'access_denied' }),
+        redirectUri,
+        'session',
+        'admin',
+        now,
+      ),
+    ).toBe('access-denied')
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      'invalid-state',
+    )
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ refresh_token: undefined }, 'missing-refresh-token'],
+    [{ scope: 'openid email' }, 'missing-scope'],
+    [{ id_token: 'invalid' }, 'invalid-response'],
+    [{ expires_in: '3600' }, 'invalid-response'],
+  ] as const)('rejects an incomplete token response %o', async (override, result) => {
+    const { settings, state } = await setup(async () => Response.json({ ...tokens(), ...override }))
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      result,
+    )
+    expect((await settings.status()).state).toBe('not-connected')
+  })
+
+  it('only exchanges concurrent callbacks once and encrypts the connection', async () => {
+    const fetcher = vi.fn(async (_url, init) => {
+      expect(init?.redirect).toBe('error')
+      expect(init?.body).toMatchObject(expect.any(URLSearchParams))
+      expect((init?.body as URLSearchParams).get('code_verifier')).toHaveLength(43)
+      return Response.json(tokens())
+    }) satisfies typeof fetch
+    const { settings, state, store } = await setup(fetcher)
+    const connect = () => settings.callback(params(state), redirectUri, 'session', 'admin', now)
+    expect((await Promise.all([connect(), connect()])).sort()).toEqual([
+      'connected',
+      'invalid-state',
+    ])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(await settings.status()).toMatchObject({
+      state: 'connected',
+      email: 'account@example.test',
+    })
+    const saved = await store.get('integrations.search-console')
+    expect(saved?.encrypted).toBe(true)
+    expect(saved?.value).not.toContain('fixture-refresh')
+    expect(saved?.value).not.toContain(secret)
+    expect(await settings.save('new-client', 'replacement')).toBe('saved')
+    expect((await settings.status()).state).toBe('not-connected')
+  })
+
+  it('refreshes once per token and stops after invalid_grant until a reconnect', async () => {
+    let revoked = false
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const flow = (init?.body as URLSearchParams).get('grant_type')
+      if (flow === 'authorization_code') return Response.json(tokens())
+      expect(flow).toBe('refresh_token')
+      return revoked
+        ? Response.json({ error: 'invalid_grant' }, { status: 400 })
+        : Response.json(tokens())
+    })
+    const { settings, store, client, state } = await setup(fetcher)
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      'connected',
+    )
+    const restarted = createSearchConsoleSettings(store, settingsSecret, client)
+    expect((await restarted.token()).token).toBe('fixture-access')
+    expect((await restarted.token()).token).toBe('fixture-access')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    revoked = true
+    const afterRevocation = createSearchConsoleSettings(store, settingsSecret, client)
+    await expect(afterRevocation.token()).rejects.toMatchObject({ category: 'reconnect' })
+    expect((await afterRevocation.status()).state).toBe('reconnect')
+    await expect(afterRevocation.token()).rejects.toMatchObject({ category: 'reconnect' })
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('disconnects locally even when revocation fails', async () => {
+    const { settings, state } = await setup(async (url) =>
+      String(url).endsWith('/revoke')
+        ? Response.json({}, { status: 503 })
+        : Response.json(tokens()),
+    )
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      'connected',
+    )
+    expect(await settings.disconnect()).toBe('revoke-failed')
+    expect((await settings.status()).state).toBe('not-connected')
+  })
+})
+
+describe('Search Console request and identity rules', () => {
+  it('filters unverified, cross-domain, other subdomain and unsupported prefix properties', () => {
+    const host = 'example.test'
+    const allowed = [
+      'sc-domain:example.test',
+      'http://example.test/a/',
+      'https://www.example.test/',
+    ]
+    const denied = [
+      'https://outside.test/',
+      'sc-domain:sub.example.test',
+      'https://sub.example.test/',
+      'https://example.test:8040/',
+      'https://example.test@outside.test/',
+    ]
+    const sites = [...allowed, ...denied].map((siteUrl) => ({
+      siteUrl,
+      permissionLevel: 'siteOwner',
+    }))
+    sites.push({
+      siteUrl: 'https://example.test/unverified/',
+      permissionLevel: 'siteUnverifiedUser',
+    })
+    expect(eligibleProperties(host, sites)).toEqual([...allowed].sort())
+    expect(propertyContains('sc-domain:example.test', host, 'https://sub.example.test/a')).toBe(
+      false,
+    )
+    expect(propertyContains(allowed[1]!, host, 'https://example.test/a/page')).toBe(false)
+    expect(propertyContains(allowed[1]!, host, 'http://example.test/a/page')).toBe(true)
+    expect(propertyContains(allowed[1]!, host, 'http://example.test/other')).toBe(false)
+  })
+
+  it.each([
+    ['https://example.test/path/', false],
+    ['https://www.example.test/path', false],
+    ['http://example.test/path', false],
+    ['https://example.test/Path', false],
+    ['https://example.test/p%61th', false],
+    ['https://example.test/path#section', true],
+    ['https://EXAMPLE.test/path?keep=no', false],
+    ['https://example.test/path?utm_source=a#here', true],
+    ['https://example.test/path?utm_source=a&gclid=b', false],
+  ])('matches %s by the crawl’s own identity', (address, same) => {
+    expect(
+      searchConsoleCrawlUrl(address, 'example.test', ['utm_*']) === 'https://example.test/path',
+    ).toBe(same)
+  })
+
+  it('preserves Pacific dates and clamps month arithmetic', () => {
+    expect(googleDay(new Date('2026-11-30T06:00:00Z'))).toBe('2026-11-29')
+    expect(googleDayOffset('2026-03-01', -1)).toBe('2026-02-28')
+    expect(googleMonthOffset('2026-03-31', -1)).toBe('2026-02-28')
+  })
+
+  it('handles retries, omission of empty rows and documented analytics parameters', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({}, { status: 429, headers: { 'Retry-After': '0' } }))
+      .mockResolvedValueOnce(Response.json({ responseAggregationType: 'byProperty' }))
+    const client = createSearchConsoleClient(fetcher)
+    await expect(
+      client.analytics('token', 'sc-domain:example.test', '2026-09-01', '2026-09-05', 'date'),
+    ).resolves.toEqual({ rows: [], next: null })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(fetcher.mock.calls[0]?.[0]).toBe(
+      'https://searchconsole.googleapis.com/webmasters/v3/sites/sc-domain%3Aexample.test/searchAnalytics/query',
+    )
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({
+      startDate: '2026-09-01',
+      endDate: '2026-09-05',
+      rowLimit: 25000,
+      dimensions: ['date'],
+      dataState: 'final',
+      startRow: 0,
+      type: 'web',
+    })
+  })
+
+  it('limits inspection arrays, classifies 403 quotas and does not retry inspection writes', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          inspectionResult: {
+            indexStatusResult: {
+              verdict: 'PASS',
+              sitemap: Array(12).fill('https://example.test/sitemap.xml'),
+              referringUrls: Array(12).fill('https://example.test/page'),
+            },
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: { errors: [{ reason: 'quotaExceeded' }] } }, { status: 403 }),
+      )
+    const client = createSearchConsoleClient(fetcher)
+    const answer = await client.inspect(
+      'token',
+      'sc-domain:example.test',
+      'https://example.test/page',
+    )
+    expect(answer.sitemap).toHaveLength(10)
+    expect(answer.referringUrls).toHaveLength(10)
+    await expect(
+      client.inspect('token', 'sc-domain:example.test', 'https://example.test/page'),
+    ).rejects.toMatchObject({ category: 'quota' })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+})

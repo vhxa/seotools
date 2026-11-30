@@ -50,6 +50,7 @@ export const CLIENT_NAMESPACES: readonly string[] = [
   'Report',
   'ResultsTable',
   'Schedules',
+  'SearchConsole',
   'SetPassword',
   'Setup',
   'Sidebar',

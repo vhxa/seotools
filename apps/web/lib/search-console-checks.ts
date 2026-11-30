@@ -278,6 +278,18 @@ export async function searchConsoleChecks({
     }
     if (rows.length < BATCH) break
   }
+  // Retention and rule reanalysis can happen while a large set of rows is being read.
+  const [verified, retained] = await Promise.all([
+    db.crawls.get(crawl.id),
+    snapshot ? db.searchConsole.snapshot(domainId, snapshot.id) : null,
+  ])
+  if (
+    !verified ||
+    verified.pruned ||
+    verified.analysisToken !== crawl.analysisToken ||
+    (snapshot && !retained?.fetchedAt)
+  )
+    return null
   return { checks, visitors, inspectedVisitors, inspections, firstInspection, lastInspection }
 }
 

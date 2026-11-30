@@ -1096,7 +1096,6 @@ export function createPgDatabase(options: {
           return 'saved'
         }
         const job = await searchConsoleJobRow(tx, domainId)
-        if (job?.status === 'running') return 'busy'
         await tx.delete(searchConsoleLinks).where(eq(searchConsoleLinks.domainId, domainId))
         if (property) {
           await tx.insert(searchConsoleLinks).values({ domainId, property, budget, updatedAt: now })
@@ -1204,24 +1203,30 @@ export function createPgDatabase(options: {
           }
         }
         if (change.page) {
-          const { id, rows, window, metadata } = change.page
+          const { id, rows, window, outside, truncated } = change.page
           const draft = and(eq(searchConsoleSnapshots.id, id), unfinished)
-          if (
-            !(
-              await tx
-                .select({ id: searchConsoleSnapshots.id })
-                .from(searchConsoleSnapshots)
-                .where(draft)
-            )[0]
-          )
-            return false
+          const header = (await tx.select().from(searchConsoleSnapshots).where(draft))[0]
+          if (!header) return false
+          let inserted = 0
           for (const batch of chunk(rows)) {
-            await tx
-              .insert(searchConsolePages)
-              .values(batch.map((row) => ({ ...row, snapshotId: id, window })))
-              .onConflictDoNothing()
+            inserted += (
+              await tx
+                .insert(searchConsolePages)
+                .values(batch.map((row) => ({ ...row, snapshotId: id, window })))
+                .onConflictDoNothing()
+                .returning({ id: searchConsolePages.urlHash })
+            ).length
           }
-          await tx.update(searchConsoleSnapshots).set(metadata).where(draft)
+          await tx
+            .update(searchConsoleSnapshots)
+            .set({
+              ...(window === 0
+                ? { currentRows: header.currentRows + inserted }
+                : { previousRows: header.previousRows + inserted }),
+              outside: header.outside + outside,
+              truncated: header.truncated || truncated || inserted !== rows.length,
+            })
+            .where(draft)
         }
         if (change.publish) {
           await tx

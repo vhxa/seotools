@@ -1,0 +1,77 @@
+import { crawlUrlHash } from '@seotools/core'
+import { createDatabase, inviteUser, redeemUserToken } from '@seotools/db'
+import { expect, test } from './support/test'
+import { ADMIN_STATE, DATABASE_URL, HOST, OTHER_HOST } from './support/env'
+import { signIn } from './support/helpers'
+
+const domain = `/domains/${HOST}`
+test.use({ storageState: ADMIN_STATE })
+
+test('shows final Search Console data, crawl checks and the URL drawer', async ({ page }) => {
+  await page.goto(`${domain}/search-console`)
+  await expect(page.getByRole('heading', { name: 'Google Search Console', level: 1 })).toBeVisible()
+  await expect(page.getByText('28 days to 2026-03-19', { exact: false })).toBeVisible()
+  await expect(page.locator('#risk').getByText('Redirect')).toBeVisible()
+  await expect(
+    page.locator('#canonical').getByText(`Google selected https://${HOST}/`),
+  ).toBeVisible()
+  await expect(
+    page.locator('#not-indexed').getByText('Discovered - currently not indexed'),
+  ).toBeVisible()
+  await expect(page.locator('#missing').getByText('Not found in this crawl')).toBeVisible()
+  await expect(page.locator('#orphan').getByRole('link', { name: '/orphan-search' })).toBeVisible()
+  await page.locator('#canonical').getByRole('link', { name: '/about' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: 'Google Search Console' })).toBeVisible()
+  await expect(dialog.getByText('Submitted and indexed')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/urls\\?url=${crawlUrlHash(`https://${HOST}/about`)}`))
+  await page.goto(`/domains/${OTHER_HOST}/search-console`)
+  await expect(page.getByText('No property linked', { exact: true })).toBeVisible()
+})
+
+test('an editor can see linked settings and load properties while the admin callback stays private', async ({
+  browser,
+}) => {
+  const editor = {
+    name: 'Ed Search',
+    email: 'ed-search@acme.test',
+    password: 'a-long-editor-password',
+  }
+  const db = await createDatabase({ url: DATABASE_URL, dialect: 'sqlite' })
+  try {
+    const grant = await db.domains.findByHost(HOST)
+    if (!grant) throw new Error('the seed domain is missing')
+    const invite = await inviteUser(db, {
+      name: editor.name,
+      email: editor.email,
+      role: 'member',
+      grants: [{ role: 'editor', domainId: grant.id, companyId: null }],
+    })
+    if (
+      !invite.ok ||
+      !(await redeemUserToken(db, { token: invite.token, password: editor.password }))
+    ) {
+      throw new Error('could not create fixture editor')
+    }
+  } finally {
+    await db.close()
+  }
+  const context = await browser.newContext({ storageState: undefined })
+  try {
+    const page = await context.newPage()
+    await signIn(page, editor)
+    await page.goto(`${domain}/settings/search-console`)
+    await expect(page.getByLabel('Search Console property')).toHaveValue(`sc-domain:${HOST}`)
+    await expect(page.getByLabel('Search Console property')).toBeEnabled()
+    await expect(page.getByRole('slider')).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Load eligible properties' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Save Search Console settings' })).toBeVisible()
+    expect(
+      (
+        await page.request.get('/api/integrations/google/callback?state=unknown&code=fixture')
+      ).status(),
+    ).toBe(404)
+  } finally {
+    await context.close()
+  }
+})

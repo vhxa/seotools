@@ -88,7 +88,8 @@ export interface SearchConsoleWrite {
     id: string
     window: 0 | 1
     rows: SearchConsolePage[]
-    metadata: Pick<SearchConsoleSnapshot, 'currentRows' | 'previousRows' | 'outside' | 'truncated'>
+    outside: number
+    truncated: boolean
   }
   publish?: string
   inspection?: SearchConsoleInspection
@@ -103,7 +104,7 @@ export interface SearchConsoleRepository {
     property: string | null,
     budget: number,
     now?: Date,
-  ): Promise<'saved' | 'busy' | 'missing'>
+  ): Promise<'saved' | 'missing'>
   due(before: Date, limit: number): Promise<string[]>
   queue(
     domainId: string,

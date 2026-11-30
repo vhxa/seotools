@@ -35,7 +35,6 @@ export function describeSearchConsole(getDb: () => Database) {
     await db.jobs.claim({ workerId, now, limit: 1, types: ['search-console.sync'] })
     expect(await db.searchConsole.active(lease)).toBe(true)
     expect(await db.searchConsole.active({ ...lease, workerId: 'stale' })).toBe(false)
-    expect(await db.searchConsole.configure(id, null, 2)).toBe('busy')
     const snapshot = {
       id: 'test-draft',
       domainId: id,
@@ -61,7 +60,8 @@ export function describeSearchConsole(getDb: () => Database) {
         id: snapshot.id,
         window: 0,
         rows: [page],
-        metadata: { currentRows: 1, previousRows: 0, outside: 0, truncated: false },
+        outside: 0,
+        truncated: false,
       },
     })
     expect(await db.searchConsole.latestSnapshot(id)).toBeNull()
@@ -80,12 +80,18 @@ export function describeSearchConsole(getDb: () => Database) {
     }
     await db.jobs.complete({ id: jobId, workerId })
     expect(await db.searchConsole.queue(id, 3600_000, later)).toBe('throttled')
+    await db.searchConsole.queue(id, 0, later)
+    await db.jobs.claim({ workerId, now: later, limit: 1, types: ['search-console.sync'] })
+    const cancelled = { ...lease, runKey: searchConsoleRunKey({ createdAt: later }) }
+    expect(await db.searchConsole.active(cancelled)).toBe(true)
     expect(await db.searchConsole.configure(id, 'sc-domain:search.example.com', 200, later)).toBe(
       'saved',
     )
     expect(await db.searchConsole.latestSnapshot(id)).toBeNull()
     expect(await db.searchConsole.latestDaily(id)).toBeNull()
-    expect(await db.searchConsole.write(lease, {})).toBe(false)
+    expect(await db.searchConsole.write(cancelled, {})).toBe(false)
+    await db.jobs.complete({ id: jobId, workerId })
+    expect((await db.jobs.get(jobId))?.status).toBe('pending')
   })
 
   describe('Search Console OAuth settings', () => {

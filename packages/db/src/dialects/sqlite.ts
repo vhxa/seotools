@@ -1093,7 +1093,6 @@ export function createSqliteDatabase(options: {
             return 'saved'
           }
           const job = searchConsoleJobRow(tx, domainId)
-          if (job?.status === 'running') return 'busy'
           tx.delete(searchConsoleLinks).where(eq(searchConsoleLinks.domainId, domainId)).run()
           if (property) {
             tx.insert(searchConsoleLinks)
@@ -1207,23 +1206,28 @@ export function createSqliteDatabase(options: {
             }
           }
           if (change.page) {
-            const { id, rows, window, metadata } = change.page
+            const { id, rows, window, outside, truncated } = change.page
             const draft = and(eq(searchConsoleSnapshots.id, id), unfinished)
-            if (
-              !tx
-                .select({ id: searchConsoleSnapshots.id })
-                .from(searchConsoleSnapshots)
-                .where(draft)
-                .get()
-            )
-              return false
+            const header = tx.select().from(searchConsoleSnapshots).where(draft).get()
+            if (!header) return false
+            let inserted = 0
             for (const batch of chunk(rows)) {
-              tx.insert(searchConsolePages)
+              inserted += tx
+                .insert(searchConsolePages)
                 .values(batch.map((row) => ({ ...row, snapshotId: id, window })))
                 .onConflictDoNothing()
-                .run()
+                .run().changes
             }
-            tx.update(searchConsoleSnapshots).set(metadata).where(draft).run()
+            tx.update(searchConsoleSnapshots)
+              .set({
+                ...(window === 0
+                  ? { currentRows: header.currentRows + inserted }
+                  : { previousRows: header.previousRows + inserted }),
+                outside: header.outside + outside,
+                truncated: header.truncated || truncated || inserted !== rows.length,
+              })
+              .where(draft)
+              .run()
           }
           if (change.publish) {
             tx.update(searchConsoleSnapshots)

@@ -199,7 +199,12 @@ export function createSearchConsoleSettings(
         return 'revoke-failed'
       }
     },
-    async token(signal?: AbortSignal) {
+    async assertCurrent(connectionId: string) {
+      const connection = (await read()).config?.connection
+      if (connection?.id !== connectionId) throw new SearchConsoleError('not-connected')
+      if (connection.reconnect) throw new SearchConsoleError('reconnect')
+    },
+    async token(signal?: AbortSignal, beforeRequest?: () => Promise<void>) {
       const { row, config } = await read()
       const connection = config?.connection
       if (!config || !connection) throw new SearchConsoleError('not-connected')
@@ -210,7 +215,17 @@ export function createSearchConsoleSettings(
       if (refreshing?.connectionId === connection.id) return refreshing.promise
       const promise = (async () => {
         try {
-          const response = await client.refresh(config, connection.refreshToken, signal)
+          const response = await client.refresh(
+            config,
+            connection.refreshToken,
+            signal,
+            async () => {
+              const current = (await read()).config
+              if (current?.id !== config.id) throw new SearchConsoleError('not-connected')
+              if (current.connection?.reconnect) throw new SearchConsoleError('reconnect')
+              if (beforeRequest) await beforeRequest()
+            },
+          )
           access = {
             connectionId: connection.id,
             token: response.access_token,

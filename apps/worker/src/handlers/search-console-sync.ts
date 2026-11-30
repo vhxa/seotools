@@ -157,29 +157,41 @@ export function createSearchConsoleSyncHandler({
     }
     const googleToken = async () => {
       await active()
-      const access = await settings.token(signal)
+      const access = await settings.token(signal, active)
       if (access.connectionId !== progress?.connectionId)
         throw new SearchConsoleError('not-connected')
       await active()
       return access.token
     }
 
+    const beforeRequest = async () => {
+      if (!progress?.connectionId) throw new SearchConsoleError('not-connected')
+      await settings.assertCurrent(progress.connectionId)
+      await active()
+    }
+
     try {
       if (link.runKey !== lease.runKey) {
         await save({
           abandonIncomplete: true,
-          link: { runKey: lease.runKey, progress, lastAttempt: now(), outcome: null },
+          link: {
+            runKey: lease.runKey,
+            progress,
+            lastAttempt: now(),
+            outcome: null,
+            lastInspected: 0,
+          },
         })
       }
       await active()
-      const access = await settings.token(signal)
+      const access = await settings.token(signal, active)
       if (progress.connectionId !== access.connectionId) {
         progress = newProgress(access.connectionId)
         await save({ abandonIncomplete: true, link: { progress, outcome: null } })
       }
       const properties = eligibleProperties(
         domain.host,
-        await client.sites(await googleToken(), signal),
+        await client.sites(await googleToken(), signal, beforeRequest),
       )
       if (!properties.includes(lease.property)) throw new SearchConsoleError('forbidden')
 
@@ -193,6 +205,7 @@ export function createSearchConsoleSyncHandler({
           'date',
           0,
           signal,
+          beforeRequest,
         )
         const finalDay = rows
           .map(({ keys: [day] }) => day)
@@ -204,7 +217,7 @@ export function createSearchConsoleSyncHandler({
       }
       const draft = await repo.snapshot(domainId, progress.snapshotId)
       if (!draft) throw new SearchConsoleError('invalid-response')
-      let snapshot: SearchConsoleSnapshot = draft
+      const snapshot = draft
 
       if (progress.step === 'daily') {
         const latest = await repo.latestDaily(domainId)
@@ -220,6 +233,7 @@ export function createSearchConsoleSyncHandler({
                 'date',
                 0,
                 signal,
+                beforeRequest,
               )
             : { rows: [] }
         progress = { ...progress, step: 'current' }
@@ -241,6 +255,7 @@ export function createSearchConsoleSyncHandler({
           'page',
           progress.startRow,
           signal,
+          beforeRequest,
         )
         const total = progress.startRow + rows.length
         const remaining = next !== null && next < WINDOW_ROW_LIMIT
@@ -253,23 +268,22 @@ export function createSearchConsoleSyncHandler({
           }
           return [{ url, urlHash: crawlUrlHash(url), baseHash, ...metrics }]
         })
-        const metadata: NonNullable<SearchConsoleWrite['page']>['metadata'] = {
-          currentRows: window === 0 ? snapshot.currentRows + pages.length : snapshot.currentRows,
-          previousRows: window === 1 ? snapshot.previousRows + pages.length : snapshot.previousRows,
-          outside: snapshot.outside + outside,
-          truncated: snapshot.truncated || total >= API_ROW_WARNING,
-        }
         progress = {
           ...progress,
           startRow: remaining ? next : 0,
           step: remaining ? progress.step : window === 0 ? 'previous' : 'inspection',
         }
         await save({
-          page: { id: snapshot.id, window, rows: pages, metadata },
+          page: {
+            id: snapshot.id,
+            window,
+            rows: pages,
+            outside,
+            truncated: total >= API_ROW_WARNING,
+          },
           ...(progress.step === 'inspection' ? { publish: snapshot.id } : {}),
           link: { progress },
         })
-        snapshot = { ...snapshot, ...metadata }
       }
 
       const day = googleDay(now())
@@ -292,7 +306,7 @@ export function createSearchConsoleSyncHandler({
         await active()
         lastSent = now().getTime()
         try {
-          const result = await client.inspect(token, lease.property, url, signal)
+          const result = await client.inspect(token, lease.property, url, signal, beforeRequest)
           progress = { ...progress, inspected: progress.inspected + 1 }
           await save({
             inspection: { urlHash, baseHash, url, inspectedAt: now(), result },
