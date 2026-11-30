@@ -42,6 +42,12 @@ const normalized = (body: string | null) =>
     .map((l) => (l.split('#')[0] ?? '').trim().replace(/\s*:\s*/, ':'))
     .filter(Boolean)
     .join('\n')
+/**
+ * A copy stored before byte order marks decided the charset may hold the same bytes read with the
+ * header's charset: their texts can differ although the site changed nothing.
+ */
+const readDifferently = (before: IncidentFile, after: IncidentFile) =>
+  after.data?.bom === true && before.data?.bom !== true
 function robotsSummary(before: IncidentFile, after: IncidentFile): string {
   const a = parseRobots(before.body ?? ''),
     b = parseRobots(after.body ?? '')
@@ -132,6 +138,7 @@ export function detectIncidents(input: {
         old &&
         answered(old) &&
         !robotsView([old]).unknown &&
+        !readDifferently(old, robot) &&
         (old.statusCode !== robot.statusCode || normalized(old.body) !== normalized(robot.body))
       )
         open.push({

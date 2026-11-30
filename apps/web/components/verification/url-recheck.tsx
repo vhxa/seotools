@@ -270,7 +270,9 @@ export async function UrlRecheck({ data }: { data: UrlDetailData }) {
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                {t('pending.note', { when: when(crawledAt) })}
+                {t(view.extractionChanged ? 'pending.noteExtraction' : 'pending.note', {
+                  when: when(crawledAt),
+                })}
               </p>
               <ul className="grid gap-3 text-sm">
                 {pending.map((issue) => (

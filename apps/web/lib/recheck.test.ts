@@ -178,9 +178,27 @@ describe('viewRecheck', () => {
       remaining: [],
       nowAccepted: [],
       appeared: ['http-url'],
-      unobserved: ['title-too-long', 'title-too-short', 'h1-missing'],
-      pendingFullCrawl: [],
+      unobserved: ['title-too-short'],
+      pendingFullCrawl: ['title-too-long', 'h1-missing'],
     })
+  })
+
+  it('keeps the crawl findings a recheck cannot settle waiting when extraction changed', () => {
+    for (const rendering of [null, { mode: 'rendered' as const }]) {
+      const view = viewRecheck({
+        ...input,
+        crawl: { ...crawl, rendering, extractionVersions: [1] },
+        crawlIssues: ['title-duplicate', 'orphan-in-sitemap', 'title-too-long'],
+        verified: verified({
+          outcome: { ...verified().outcome!, extractionVersion: 2, findings: [] },
+        }),
+      })
+      expect(view?.extractionChanged).toBe(true)
+      expect(view?.comparison).toMatchObject({ fixed: [], remaining: [], appeared: [] })
+      expect([...(view?.comparison?.pendingFullCrawl ?? [])].sort()).toEqual(
+        ['orphan-in-sitemap', 'title-duplicate', 'title-too-long'].sort(),
+      )
+    }
   })
 
   it('treats a recheck made before accepted findings were kept as saying nothing of them', () => {

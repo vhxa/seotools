@@ -404,6 +404,7 @@
         "title": "Waiting for a full crawl",
         "none": "The last full crawl found nothing at this URL that only a full crawl can settle.",
         "note": "These depend on other pages or on links. They stay as the crawl of {when} found them: a recheck does not say whether they remain.",
+        "noteExtraction": "These stay as the crawl of {when} found them: some depend on other pages or on links, and seotools has changed how it reads pages since that crawl. A recheck does not say whether they remain.",
         "badge": "Needs a full crawl"
       },
       "checkedScope": "Checked again: the HTTP response, page data, robots.txt and checks that depend only on this URL. Links from other pages, duplicates and sitemap membership still require a full crawl.",
@@ -3134,7 +3135,7 @@
         "both": "Both crawls stopped at their URL limit."
       },
       "findings": {
-        "extractionVersion": "Seotools changed how it reads pages and crawl files. Findings that depend on those readings are unverified.",
+        "extractionVersion": "Seotools changed how it reads pages and crawl files. Findings that depend on those readings are unverified, and changes of title, canonical or meta robots are not compared.",
         "usual": "Findings compare as usual.",
         "basis": "Only findings about the server's answer compare: one crawl read the HTML and the other the rendered page.",
         "unanalysed": "Findings cannot be compared: a crawl was not analysed.",

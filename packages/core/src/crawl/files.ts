@@ -85,6 +85,11 @@ export interface OpenSearchSummary {
 /** What had to be worked out when the file was fetched, because its body is not always kept. */
 export interface CrawlFileData {
   tls?: { validTo: string }
+  /**
+   * The bytes began with a byte order mark. Since extraction version 2 it decides their charset;
+   * a copy stored before (without this mark) may hold the same bytes read with another charset.
+   */
+  bom?: true
   sitemap?: SitemapSummary
   feed?: FeedSummary
   opensearch?: OpenSearchSummary

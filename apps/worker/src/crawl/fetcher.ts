@@ -297,11 +297,18 @@ export function decodeSitemapBody(body: Buffer): string {
 
 const CHARSET_PARAMETER = /;\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]*))/i
 
-/** A Unicode BOM takes precedence over the header and the first meta charset in 2 KiB. */
-export function textCharset(body: Buffer, contentType: string | undefined): string {
+/** The charset named by a Unicode byte order mark at the start of the bytes, if any. */
+export function bomCharset(body: Buffer): 'utf-8' | 'utf-16le' | 'utf-16be' | null {
   if (body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf) return 'utf-8'
   if (body[0] === 0xff && body[1] === 0xfe) return 'utf-16le'
   if (body[0] === 0xfe && body[1] === 0xff) return 'utf-16be'
+  return null
+}
+
+/** A Unicode BOM takes precedence over the header and the first meta charset in 2 KiB. */
+export function textCharset(body: Buffer, contentType: string | undefined): string {
+  const bom = bomCharset(body)
+  if (bom) return bom
   const header = CHARSET_PARAMETER.exec(contentType ?? '')
   const declared =
     header?.[1] ??

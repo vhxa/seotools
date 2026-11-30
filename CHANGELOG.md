@@ -32,7 +32,8 @@ which moves the entries of `[Unreleased]` into the new version.
 
 - Comparisons across the extraction change leave findings that depend on pages, links or decoded
   robots.txt unverified. This applies to crawl comparisons and URL rechecks. The overview trend
-  also breaks across that change.
+  also breaks across that change, and a robots.txt that reads differently only because of it does
+  not raise a "robots.txt changed" alert.
 
 ### Fixed
 

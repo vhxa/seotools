@@ -38,6 +38,20 @@ describe('incident detection', () => {
     expect(result.open[1]?.details).toContain('sitemapsAdded')
     expect(result.open[1]!.details.length).toBeLessThanOrEqual(4000)
   })
+  it('does not call robots.txt changed when only the byte order mark changed how it reads', () => {
+    // The same bytes (UTF-8 BOM, `windows-1252` header) as stored before and after BOMs decided.
+    const legacy = {
+      ...file('\u00ef\u00bb\u00bfUser-agent: *\nDisallow: /caf\u00c3\u00a9'),
+      data: null,
+    }
+    const now = { ...file('User-agent: *\nDisallow: /caf\u00e9'), data: { bom: true as const } }
+    expect(observe({ previous: [legacy], files: [now] }).open).toEqual([])
+    // Both read the same way: a real edit is still reported.
+    const edited = { ...file('User-agent: *\nDisallow: /'), data: { bom: true as const } }
+    expect(observe({ previous: [now], files: [edited] }).open.map((i) => i.kind)).toContain(
+      'robots-changed',
+    )
+  })
   it('ignores whitespace and comment-only edits', () => {
     expect(
       observe({ files: [file(' # hello\nUser-agent : * # comment\n Disallow:   ')] }).open,

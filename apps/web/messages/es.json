@@ -404,6 +404,7 @@
         "title": "Pendiente de un rastreo completo",
         "none": "El último rastreo completo no encontró en esta URL nada que solo un rastreo completo pueda determinar.",
         "note": "Dependen de otras páginas o de enlaces. Quedan como los dejó el rastreo del {when}: una recomprobación no dice si siguen ahí.",
+        "noteExtraction": "Quedan como los dejó el rastreo del {when}: algunos dependen de otras páginas o de enlaces, y seotools ha cambiado desde entonces cómo lee las páginas. Una recomprobación no dice si siguen ahí.",
         "badge": "Necesita un rastreo completo"
       },
       "checkedScope": "Comprobado de nuevo: la respuesta HTTP, los datos de página, robots.txt y las comprobaciones que dependen solo de esta URL. Los enlaces de otras páginas, los duplicados y la presencia en sitemaps siguen requiriendo un rastreo completo.",
@@ -3134,7 +3135,7 @@
         "both": "Ambos rastreos se detuvieron en su límite de URLs."
       },
       "findings": {
-        "extractionVersion": "Seotools ha cambiado cómo lee las páginas y los archivos del rastreo. No se han podido verificar los cambios en los hallazgos que dependen de esa lectura.",
+        "extractionVersion": "Seotools ha cambiado cómo lee las páginas y los archivos del rastreo. No se han podido verificar los cambios en los hallazgos que dependen de esa lectura, y no se comparan los cambios de título, canonical ni meta robots.",
         "usual": "Los hallazgos se comparan con normalidad.",
         "basis": "Solo se comparan los hallazgos sobre la respuesta del servidor: un rastreo leyó el HTML y el otro la página renderizada.",
         "unanalysed": "Los hallazgos no se pueden comparar: un rastreo no se analizó.",
