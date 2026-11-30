@@ -14,7 +14,7 @@ import {
   type Translate,
 } from '@/lib/pages-export'
 import { listingOf, parseDetailQuery, unappliedFilters } from '@/lib/pages-query'
-import { isRenderedCrawl } from '@/lib/rendering'
+import { isRenderedCrawl, servedTruncatedCount } from '@/lib/rendering'
 import { requireDomain } from '@/lib/workspace'
 import { dynamicTranslator } from '@/lib/dynamic-translator'
 
@@ -59,23 +59,12 @@ export async function GET(
   const unapplied = unappliedFilters(query, {
     auditData: crawl.pagesAudit != null,
     rendered: isRenderedCrawl(crawl),
+    servedTruncated: servedTruncatedCount(crawl) > 0,
   })
   const listing = { crawlId: crawl.id, ...listingOf(query, unapplied) }
   const expected = await db.crawls.countListed(listing)
   const moment = crawlMoment(crawl)
 
-  const findingStates = (await db.audit.config(domain.id)).findingStates
-  const people = [
-    ...new Set((crawl.auditSnapshot?.dismissals ?? []).flatMap((d) => (d.setBy ? [d.setBy] : []))),
-  ]
-  const decisionNames = new Map(
-    await Promise.all(
-      people.map(
-        async (id) =>
-          [id, (await db.users.get(id))?.name ?? translate('FindingStates.formerMember')] as const,
-      ),
-    ),
-  )
   const pieces = exportCsv({
     kind,
     source: db.crawls,
@@ -84,17 +73,13 @@ export async function GET(
     expected,
     signal: request.signal,
     context: {
-      findingStates,
-      decisionNames,
-      onlyAcceptedKind: query.acceptanceKind,
       host: domain.host,
       crawlId: crawl.id,
       ignoredParameters: crawl.ignoredParameters ?? [],
       crawlDate: moment,
       filters: describeListing(query, unapplied, translate),
-      onlyState: query.state,
-      onlyIssue: query.state === 'dismissed' ? null : query.issue,
-      onlyAccepted: query.state === 'dismissed' ? (query.issue ?? 'all') : query.accepted,
+      onlyIssue: query.issue,
+      onlyAccepted: query.accepted,
       analysed: crawl.pagesByWorstIssue !== null,
       rendered: isRenderedCrawl(crawl),
       translate,

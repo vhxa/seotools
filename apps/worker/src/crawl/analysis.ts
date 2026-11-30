@@ -1,3 +1,4 @@
+import { refreshChangeSummary } from './change-summary'
 import { getWorkerBuildInfo } from '../build-info'
 import { unobservedCanonicalDifferences } from './render-differences'
 import {
@@ -50,8 +51,8 @@ export interface CrawlAnalysis {
 
 /** The audit configuration of a domain as it is now, in one consistent read. */
 export async function currentAuditConfig(db: Database, domainId: string): Promise<AuditSnapshot> {
-  const { version, rules, languages, thresholds, findingStates } = await db.audit.config(domainId)
-  return auditSnapshotOf(version, rules, languages, thresholds, findingStates)
+  const { version, rules, languages, thresholds } = await db.audit.config(domainId)
+  return auditSnapshotOf(version, rules, languages, thresholds)
 }
 
 /**
@@ -198,7 +199,7 @@ export async function analyseCrawl(
   // Loading captures retain positive findings; their persisted renderCoverage.unsettled makes
   // absent non-page-local document/graph findings unobserved in compare.observe (including alerts).
   if (crawl.rendering?.mode !== 'rendered') unobserved.push(...PAGE_ISSUES_IDS_FOR_RENDERING)
-  else if (site.rendersUnobserved > 0) unobserved.push(...RENDERED_GRAPH_ISSUES)
+  if (site.rendersUnobserved > 0) unobserved.push(...RENDERED_GRAPH_ISSUES)
   const saved = await db.crawls.saveAnalysis({
     crawlId,
     issues,
@@ -210,10 +211,11 @@ export async function analyseCrawl(
     audit: {
       snapshot: {
         ...config,
+        ...(crawl.rendering?.mode === 'rendered' || site.rendersUnobserved > 0
+          ? { rendersUnobserved: site.rendersUnobserved, renderCoverage: site.renderCoverage }
+          : {}),
         ...(crawl.rendering?.mode === 'rendered'
           ? {
-              rendersUnobserved: site.rendersUnobserved,
-              renderCoverage: site.renderCoverage,
               documentCoverage: {
                 complete: site.urls.filter(
                   (url) => url.contentPage && url.documentObservation === 'complete',
@@ -239,6 +241,7 @@ export async function analyseCrawl(
       urls,
     },
   })
+  if (saved) await refreshChangeSummary(db, crawl.domainId)
   return {
     pages: audit.audited + audit.excluded,
     pagesByWorstIssue,

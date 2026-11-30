@@ -33,10 +33,8 @@ Raspberry Pi to a VPS.
   every condition and what an unstated one inherits; crawl comparisons say whether their rules
   match. Expected findings appear as accepted. Set conventional thresholds (title length, thin
   content…) per domain.
-- **Finding states and changes**: mark findings in progress or dismiss them for one URL or a whole
-  domain, with a note and attribution. Dismissals stay separate from fixes and rule acceptances.
-  Filter findings, spot template-wide problems, inspect current site files and crawl differences,
-  and see who references broken or redirected targets.
+- **Findings and changes**: filter findings, spot template-wide problems, inspect current site files
+  and crawl differences, and see who references broken or redirected targets.
 - **Links and parameters**: inspect each link's text, element and part of the page, how the crawler
   found each URL, and where query parameters enter the site. Ignore selected parameter names or
   prefixes from the next crawl; review volatile/canonical suggestions, separately marked tracking
@@ -44,7 +42,8 @@ Raspberry Pi to a VPS.
 - **History and exports**: compare crawls (each URL one of them lacks says why, from what they
   stored, and can be checked again now), follow a URL's history, recheck individual URLs and
   export pages, findings, links and redirects as CSV. New crawls keep their discovery settings
-  and the builds that queued, ran and analysed them. Administration warns about mixed or outdated workers.
+  and the builds that queued, ran and analysed them. Comparisons flag changes in how seotools reads
+  pages. Administration warns about mixed or outdated workers.
 - **Crawl files and bot access**: inspect `robots.txt` with each AI bot's access, sitemaps, `llms.txt`
   and optional `ads.txt`, `security.txt`, feeds, OpenSearch and IndexNow. From robots.txt, compare
   homepage responses to published bot User-Agent strings on demand; simulated requests cannot
@@ -292,7 +291,8 @@ pnpm dev          # applies migrations, then runs web (:3000) and worker with ho
 | `pnpm build`                                                | Build everything (Next standalone + worker bundle) |
 | `pnpm lint` / `pnpm typecheck`                              | ESLint / TypeScript                                |
 | `pnpm format` / `pnpm format:check`                         | Prettier                                           |
-| `pnpm test`                                                 | Vitest                                             |
+| `pnpm test`                                                 | Vitest, without the browser tests                  |
+| `pnpm test:integration`                                     | The browser tests (need Playwright's Chromium)     |
 | `pnpm --filter @seotools/db generate --name <what_changed>` | Generate Drizzle migrations for **both** dialects  |
 | `pnpm db:check`                                             | Verify the migration files are consistent          |
 | `pnpm release:check`                                        | Package versions and `CHANGELOG.md` agree          |

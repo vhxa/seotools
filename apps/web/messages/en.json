@@ -311,6 +311,7 @@
     }
   },
   "Verification": {
+    "extractionChanged": "Seotools changed how it reads pages and crawl files. Findings that depend on those readings are unverified.",
     "starting": "Starting…",
     "recheckUrl": "Recheck this URL",
     "bulk": {
@@ -388,8 +389,8 @@
         "note": "The crawl of {when} found these at this URL; the recheck does not."
       },
       "accepted": {
-        "title": "Accepted or dismissed ({count})",
-        "note": "The crawl still sees these findings. A rule accepts them or a person dismissed them; neither means fixed.",
+        "title": "Accepted findings ({count})",
+        "note": "The crawl still sees these findings, and a rule says they are expected. They are not pending and not fixed: remove the rule and they count again.",
         "wasPending": "The crawl reported it as pending"
       },
       "notComparable": {
@@ -403,6 +404,7 @@
         "title": "Waiting for a full crawl",
         "none": "The last full crawl found nothing at this URL that only a full crawl can settle.",
         "note": "These depend on other pages or on links. They stay as the crawl of {when} found them: a recheck does not say whether they remain.",
+        "noteExtraction": "These stay as the crawl of {when} found them: some depend on other pages or on links, and seotools has changed how it reads pages since that crawl. A recheck does not say whether they remain.",
         "badge": "Needs a full crawl"
       },
       "checkedScope": "Checked again: the HTTP response, page data, robots.txt and checks that depend only on this URL. Links from other pages, duplicates and sitemap membership still require a full crawl.",
@@ -507,8 +509,8 @@
       "unmark": "Remove from priority"
     },
     "accepted": {
-      "title": "Accepted or dismissed",
-      "help": "The crawl still sees these findings. A rule accepts them or a person dismissed them; neither means fixed.",
+      "title": "Accepted findings",
+      "help": "The crawl still sees these findings, and a rule says they are expected. They are not pending and not fixed: remove the rule and they count again.",
       "viewAll": "View every URL with an accepted finding"
     }
   },
@@ -631,6 +633,9 @@
         "html-crawl": "This crawl did not render its pages, so there is no rendering state to filter by."
       },
       "rendering": {
+        "htmlCoverage": "HTML coverage",
+        "htmlAll": "Any HTML coverage",
+        "truncated": "Truncated",
         "label": "Rendering",
         "all": "Any rendering state",
         "complete": "Complete",
@@ -675,20 +680,10 @@
         "participation": "Audit: {value}",
         "intent": "{value}",
         "rule": "Decided by one rule",
-        "accepted": "Accepted or dismissed: {value}",
-        "state": "State: {value}",
+        "accepted": "Accepted findings: {value}",
         "rendering": "Rendering: {value}"
       },
-      "anyFinding": "any finding",
-      "states": {
-        "pending": "Pending",
-        "in-progress": "In progress",
-        "dismissed": "Dismissed"
-      },
-      "acceptanceKinds": {
-        "rule": "Accepted by a rule",
-        "dismissal": "Dismissed by a person"
-      }
+      "anyFinding": "any finding"
     },
     "advancedFilters": "Advanced filters and issues",
     "filtersMenu": "Filters",
@@ -763,9 +758,8 @@
       "details": "Details",
       "evidenceTotal": "Evidence found",
       "evidenceSamples": "Evidence samples",
-      "findingState": "State",
       "acceptedBecause": "Accepted because",
-      "acceptedFindings": "Accepted or dismissed",
+      "acceptedFindings": "Accepted findings",
       "linkTo": "Links to",
       "linkKind": "Link type",
       "linkStatus": "Linked URL status",
@@ -781,10 +775,8 @@
       "lcp": "LCP (field, phone)",
       "inp": "INP (field, phone)",
       "cls": "CLS (field, phone)",
-      "note": "Decision note",
-      "decisionBy": "Dismissed by",
-      "decisionAt": "Dismissed at",
-      "rendering": "Rendering"
+      "rendering": "Rendering",
+      "findingDisposition": "Disposition"
     },
     "values": {
       "internal": "This site",
@@ -792,12 +784,10 @@
       "atLeast": "At least {total, number}",
       "evidenceNotStored": "Not stored in this crawl",
       "pending": "Pending",
-      "accepted": "Accepted by a rule",
+      "accepted": "Accepted",
       "yes": "Yes",
       "no": "No",
-      "secondary": "Secondary (page not indexable)",
-      "dismissed": "Dismissed",
-      "inProgress": "In progress"
+      "secondary": "Secondary (page not indexable)"
     },
     "filters": {
       "view": "View: {value}"
@@ -889,8 +879,8 @@
     "recheckAvailable": "Rechecked {when} · view separate results",
     "noPendingIssues": "Nothing pending on this URL.",
     "accepted": {
-      "title": "Accepted or dismissed ({count})",
-      "note": "The crawl still sees these. A rule says they are expected, so they are not pending, and they are not fixed.",
+      "title": "Accepted findings ({count})",
+      "note": "The crawl still sees these findings, and a rule says they are expected. They are not pending and not fixed: remove the rule and they count again.",
       "condition": "A rule states {condition}: {requirement}.",
       "expectation": "A rule expects this URL not to be indexable.",
       "origin": "A rule expects this URL not to be indexable, so what it points at or what links to it is not news.",
@@ -898,7 +888,8 @@
       "ruleRemoved": "The rule no longer exists.",
       "related": "{total, plural, one {# URL it points at} other {# URLs it points at}}",
       "elsewhereTitle": "Rules of this URL act on other URLs ({total, number})",
-      "elsewhereNote": "What a rule declares of this URL accepts these findings of the URLs that point at it. The first ones:"
+      "elsewhereNote": "What a rule declares of this URL accepts these findings of the URLs that point at it. The first ones:",
+      "historical": "Accepted at the time."
     },
     "notRequested": {
       "excluded": "Not requested: excluded by the crawl settings",
@@ -2480,8 +2471,7 @@
       "label": "Audit settings",
       "rules": "Rules",
       "languages": "Language directories",
-      "thresholds": "Thresholds",
-      "dismissed": "Dismissed"
+      "thresholds": "Thresholds"
     },
     "create": "Create rule",
     "sections": {
@@ -2811,7 +2801,8 @@
       "cells": {
         "present": "{when}: reported",
         "absent": "{when}: not reported",
-        "unknown": "{when}: cannot say ({reason})"
+        "unknown": "{when}: cannot say ({reason})",
+        "accepted": "{when}: accepted at the time"
       },
       "timeline": {
         "title": "Findings over time",
@@ -2937,9 +2928,7 @@
       "persistent": "Still reported",
       "persistentHint": "Reported by both crawls.",
       "accepted": "Accepted by a rule",
-      "acceptedHint": "The later crawl still sees it, and a rule says it is expected. It was not fixed.",
-      "dismissed": "Dismissed",
-      "dismissedHint": "Dismissed by a person; the crawl still sees this finding."
+      "acceptedHint": "The later crawl still sees it, and a rule says it is expected. It was not fixed."
     },
     "reasons": {
       "pruned": "a crawl was pruned",
@@ -2951,8 +2940,8 @@
       "incomplete": "a crawl stopped at its URL limit and this finding depends on other pages",
       "catalog": "the issue catalogs differ",
       "audit": "the audit configuration or the expectation for the URL differs",
+      "extractionVersion": "seotools changed how it reads pages and crawl files",
       "unobserved": "a crawl could not completely observe the input this check needs",
-      "dismissed": "A person dismissed this finding.",
       "basis": "one crawl read the served HTML and the other the rendered page: only findings about the server's answer can be compared"
     },
     "rowsShown": "{shown, number} of {matching, number} URLs shown",
@@ -3118,6 +3107,7 @@
       "settings": {
         "renderingMode": "rendering",
         "renderWaitMs": "rendering wait",
+        "extractionVersion": "seotools changed how it reads pages and crawl files",
         "renderOmittedHosts": "hosts left out of rendering",
         "ignoredParameters": "ignored parameters",
         "includePrefixes": "paths to include",
@@ -3145,6 +3135,7 @@
         "both": "Both crawls stopped at their URL limit."
       },
       "findings": {
+        "extractionVersion": "Seotools changed how it reads pages and crawl files. Findings that depend on those readings are unverified, and changes of title, canonical or meta robots are not compared.",
         "usual": "Findings compare as usual.",
         "basis": "Only findings about the server's answer compare: one crawl read the HTML and the other the rendered page.",
         "unanalysed": "Findings cannot be compared: a crawl was not analysed.",
@@ -3835,6 +3826,7 @@
       "ignoredAdded": "Now ignores{count, plural, one { parameter} other { parameters}} {parameters}{more, plural, =0 {} other { and # more}}",
       "ignoredRemoved": "No longer ignores{count, plural, one { parameter} other { parameters}} {parameters}{more, plural, =0 {} other { and # more}}",
       "settings": "Crawl settings changed: {settings}",
+      "extractionVersion": "Seotools changed how it reads pages and crawl files",
       "catalog": "Issue checks changed",
       "rules": "Rules changed",
       "setting": {
@@ -3875,8 +3867,8 @@
     "secondary": "+{count, number} on non-indexable pages",
     "secondaryOnly": "{count, plural, one {# URL} other {# URLs}} on non-indexable pages",
     "accepted": {
-      "title": "Accepted by a rule",
-      "help": "The crawl still sees these, and a rule says they are expected. They are not pending, and they are not fixed: remove the rule and they count again.",
+      "title": "Accepted findings",
+      "help": "The crawl still sees these findings, and a rule says they are expected. They are not pending and not fixed: remove the rule and they count again.",
       "viewAll": "View every URL with an accepted finding"
     },
     "filters": {
@@ -4339,36 +4331,6 @@
       "groupsChanged": "User-agent groups changed"
     }
   },
-  "FindingStates": {
-    "title": "Dismissed and in progress",
-    "empty": "No saved finding states.",
-    "domain": "Whole domain",
-    "state": "Finding state",
-    "all": "All states",
-    "pending": "Pending",
-    "in-progress": "In progress",
-    "dismissed": "Dismissed",
-    "actions": "Finding actions",
-    "note": "Note (optional)",
-    "restore": "Restore to pending",
-    "dismiss": "Dismiss",
-    "dismissDomain": "Dismiss across the domain",
-    "confirmDomain": "Dismiss this high-importance issue across the whole domain? It will no longer count as pending.",
-    "saved": "Saved. Results may be recalculating.",
-    "invalid": "Choose a valid finding and state, with a note of at most 1,000 characters.",
-    "limit": "A domain can save at most 2,000 finding states. Select fewer URLs or restore existing states.",
-    "by": "Set by {name}, {date}",
-    "dismissedByPerson": "Dismissed by a person; the crawl still sees this finding.",
-    "deletedUser": "Deleted user",
-    "inProgressCount": "{count} in progress",
-    "dismissedCount": "{count} dismissed",
-    "dismissedBy": "Dismissed by {name}, {date}",
-    "more": "{count, plural, one {# more decision} other {# more decisions}} in Settings → Audit → Dismissed.",
-    "noteLabel": "Note: {note}",
-    "formerMember": "a former member",
-    "decisionChanged": "The decision has changed since this analysis.",
-    "unknownDate": "date not recorded"
-  },
   "RenderBrowser": {
     "title": "Browser for JavaScript rendering",
     "not-configured": "Not configured. Follow the guide to enable the optional browser.",
@@ -4530,6 +4492,11 @@
     }
   },
   "RenderingSummary": {
+    "htmlCoverage": {
+      "title": "HTML coverage",
+      "pages": "{count, plural, one {# truncated page} other {# truncated pages}}",
+      "unknown": "Some HTML exceeded the size limit. Findings about orphan pages, click depth and incoming links are unknown for this crawl."
+    },
     "title": "JavaScript rendering",
     "help": "This crawl opened its pages in a browser. Here: what only appears after rendering, and how many pages could not be observed completely.",
     "rendered": "{count, plural, one {# page rendered in a browser} other {# pages rendered in a browser}}",

@@ -248,9 +248,15 @@ export const crawls = sqliteTable(
     seedUrls: text('seed_urls'),
     startedBuild: text('started_build'),
     runBuilds: text('run_builds'),
+    extractionVersions: text('extraction_versions'),
     capacityMetrics: text('capacity_metrics'),
     siteSlowdown: integer('site_slowdown', { mode: 'boolean' }),
     analysisBuild: text('analysis_build'),
+    /**
+     * New with every saved analysis of the crawl, even one that stores the same findings: what tells
+     * a stored result computed from an earlier analysis (`crawl_change_summaries`) apart.
+     */
+    analysisToken: text('analysis_token'),
     discoverySettings: text('discovery_settings'),
     ignoredParameters: text('ignored_parameters'),
     activeKey: text('active_key').unique(),
@@ -437,6 +443,21 @@ export const crawlComparisons = sqliteTable(
     index('crawl_comparisons_target_idx').on(t.targetRef),
   ],
 )
+
+/**
+ * What changed since the crawl before (`compareWithPrevious`, exact), stored by the worker for the
+ * latest crawl of a domain so pages do not work it out on every request. `key` digests everything
+ * the result was computed from (the build, the crawls it read and the pair's explanation): a row
+ * whose key differs from the one worked out now is never used.
+ */
+export const crawlChangeSummaries = sqliteTable('crawl_change_summaries', {
+  targetRef: integer('target_ref')
+    .primaryKey()
+    .references(() => crawls.ref, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  summary: text('summary').notNull(),
+  computedAt: ts('computed_at').notNull(),
+})
 
 /**
  * One row per URL that one crawl of the pair has and the other does not (`side`: which has it),
@@ -1090,24 +1111,6 @@ export const incidentNotices = sqliteTable(
 )
 
 // Decisions by people persist independently of crawls.
-export const findingStates = sqliteTable(
-  'finding_states',
-  {
-    id: text('id').primaryKey(),
-    domainId: text('domain_id')
-      .notNull()
-      .references(() => domains.id, { onDelete: 'cascade' }),
-    issue: text('issue').notNull(),
-    urlHash: text('url_hash'),
-    targetKey: text('target_key').notNull(),
-    state: text('state').$type<'in-progress' | 'dismissed' | 'pending'>().notNull(),
-    note: text('note').notNull(),
-    setBy: text('set_by').references(() => user.id, { onDelete: 'set null' }),
-    setAt: ts('set_at').notNull(),
-  },
-  (t) => [uniqueIndex('finding_states_target_idx').on(t.domainId, t.issue, t.targetKey)],
-)
-
 /** Bounded rendering observations, committed and pruned with each URL result. */
 export const crawlUrlRenders = sqliteTable(
   'crawl_url_renders',

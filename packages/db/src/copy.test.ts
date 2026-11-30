@@ -146,7 +146,9 @@ const normalise = (rows: Row[]) =>
     )
     .sort()
 
-describe.skipIf(!baseUrl)('copySqliteToPostgres', () => {
+// Seconds on its own, but close to the default timeout while the contract tests keep the same
+// server busy, as they do in a full run.
+describe.skipIf(!baseUrl)('copySqliteToPostgres', { timeout: 60_000 }, () => {
   it('copies every table with equal counts and equal rows', async () => {
     const source = await seed()
     await withScratchDatabase(async (url) => {
@@ -183,6 +185,29 @@ describe.skipIf(!baseUrl)('copySqliteToPostgres', () => {
       }
     })
     await source.close()
+  })
+
+  it('updates planner statistics for the copied crawl tables before returning', async () => {
+    const source = await seed()
+    try {
+      await withScratchDatabase(async (url) => {
+        const target = await createDatabase({ url, dialect: 'pg' })
+        const pg = postgres(url)
+        try {
+          await target.migrate()
+          await pg`alter table crawl_urls set (autovacuum_enabled = false)`
+          await copySqliteToPostgres(source, target)
+          const [stats] =
+            await pg`select reltuples from pg_class where oid = 'crawl_urls'::regclass`
+          expect(Number(stats?.reltuples)).toBe(2)
+        } finally {
+          await pg.end()
+          await target.close()
+        }
+      })
+    } finally {
+      await source.close()
+    }
   })
 
   it('refuses a target that already has rows, and says which', async () => {

@@ -15,6 +15,12 @@ apps/worker/         # Background job runner + handlers (example.echo, mail.send
 | `htmlparser2`               | worker       | HTML and sitemap parsing in the crawler    |
 | `turbo`, `vitest`, `tsdown` | root, worker | Task orchestration, tests, worker bundling |
 
+## Tests
+
+- The reliability lab (`src/crawl/lab/`) crawls a declared site over real sockets: what is stored must match the declaration, be identical at concurrency 1 and 4 and on PostgreSQL, and a browser must find the same links. A change to the crawler, the parser or a check keeps it green or changes the declaration on purpose. Never loosen an assertion, or leave a column or JSON path out of the dump (`stored.ts`) that is not a time, a duration, an identifier or the discovery order.
+- A test launches a browser only with `launchTestBrowser` and ends with `closeTestBrowsers()` in `afterAll` (`src/render/test-browser.ts`): Puppeteer's own cleanup never runs when a test process is killed. One that runs browsers in Docker calls `removeDockerBrowsersOnceThisProcessEnds` before creating them.
+- A test crawl whose pacing no assertion reads sets `requestsPerSecond: UNPACED` (`src/crawl/test-site.ts`): request pacing is real waiting, 3 s for a one-page crawl at the default rate.
+
 ## Outbound requests (crawling)
 
 - The crawler **does not obey `robots.txt`, meta robots or `nofollow` when deciding what to fetch**: it must be able to request every URL of the site being audited.
@@ -27,7 +33,7 @@ apps/worker/         # Background job runner + handlers (example.echo, mail.send
 - Crawl files (robots.txt, sitemaps, llms.txt and the optional ones) live in `crawl_files`, one row per URL with what the last request answered, written by both full crawls and the daily refresher (`createCrawlFileRefresher`). Add a new kind in `crawlFileRequests` (`@seotools/core`), so both request it; an optional one also goes in `OPTIONAL_CRAWL_FILES`, which gives it a settings switch, a sidebar entry and a page under `crawl-files/[kind]`.
 - What these files contain is untrusted: parse it without backtracking regexes, and link a URL taken from one only after `normalizeCrawlUrl`, which refuses `javascript:` and the like.
 
-- Supply served documents to the rendering browser with the same charset selected by `textCharset` for `decodeText`; keep an existing header charset and add the selected charset when the header has none.
+- Supply served documents to the rendering browser with the same charset selected by `textCharset` for `decodeText`; a Unicode BOM takes precedence over both the header and the meta charset. Send the selected charset in the header and retain the original bytes.
 
 - A rendered crawl never continues on HTML when its browser is unavailable: pause the drain, retain queued URLs and persist its cumulative recovery allowance; shutdown hands the job back. Commit each served result and its render observation in the same transaction.
 

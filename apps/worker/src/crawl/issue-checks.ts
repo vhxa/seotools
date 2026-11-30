@@ -6,8 +6,6 @@ import {
   PAGE_ISSUE_IDS,
   resolveThresholds,
   type AuditThresholds,
-  type AuditSnapshot,
-  type FindingDismissal,
   boundedText,
   boundedUrl,
   parseIssueEvidence,
@@ -38,6 +36,7 @@ import {
   relationsApply,
 } from './relations'
 import {
+  addEvidenceSample,
   comparable,
   followRedirects,
   isGuess,
@@ -295,9 +294,8 @@ const linkedTargets =
     if (picked.size === 0) return false
     const urls: string[] = []
     for (const target of picked) {
-      if (urls.length >= MAX_EVIDENCE_ITEMS) break
       const address = boundedUrl(target.url.url)
-      if (address) urls.push(address)
+      if (address) addEvidenceSample(urls, address, (url) => url)
     }
     return backedBy({ kind: 'related-urls', total: picked.size, urls })
   }
@@ -772,6 +770,7 @@ export const CHECKS: Record<PageIssueId, Check> = {
       backedBy({ kind: 'related-urls', total: url.renderedAnchorsOut, urls: url.renderedLinksTo }),
   ),
   'orphan-in-sitemap': (url, site) =>
+    graphAbsenceKnown(site) &&
     (site.config.rendering !== 'rendered' || site.linksComplete) &&
     url.contentPage &&
     url.sitemaps > 0 &&
@@ -1006,7 +1005,7 @@ function acceptedRelations(url: AuditedUrl, site: Site): AcceptedFinding[] {
     if (!target) return
     entry.total++
     const address = boundedUrl(target.url.url)
-    if (address && entry.related.length < MAX_EVIDENCE_ITEMS) entry.related.push(address)
+    if (address) addEvidenceSample(entry.related, address, (url) => url)
   }
 
   const canonical = url.facts && notIndexableCanonical(url, site)
@@ -1080,12 +1079,12 @@ export function detectFindings(
     }
   }
   const { kept, accepted } = auditPolicy(url, found)
-  return applyFindingDismissals(
-    url,
-    site,
-    kept,
-    [...accepted, ...acceptedRelations(url, site)].filter(({ issue }) => !unknown.has(issue)),
-  )
+  return {
+    found: kept,
+    accepted: [...accepted, ...acceptedRelations(url, site)].filter(
+      ({ issue }) => !unknown.has(issue),
+    ),
+  }
 }
 
 /**
@@ -1094,7 +1093,7 @@ export function detectFindings(
  * blockers it names in `expected-indexable-blocked` and drops their generic findings
  * (`INDEXING_FINDING_OF`), so when that finding cannot be judged, nobody can tell whether the
  * generic ones would have been dropped. A generic finding a stated condition replaces (`GENERIC_OF`)
- * does not depend on it: the rule alone decides that. Exclusions, other expectations and dismissals
+ * does not depend on it: the rule alone decides that. Exclusions and other expectations
  * depend only on rules, never on another finding.
  */
 export function dependentUnknowns(
@@ -1175,41 +1174,4 @@ export function unknownIssuesOf(url: AuditedUrl, site: Site): ReadonlySet<string
   url.documentUnobserved = PAGE_ISSUE_IDS.filter((issue) => unknown.has(issue))
   unknownIssues.set(url, unknown)
   return unknown
-}
-
-const dismissalIndexes = new WeakMap<AuditSnapshot, ReadonlyMap<string, FindingDismissal>>()
-
-export function applyFindingDismissals(
-  url: AuditedUrl,
-  site: Site,
-  kept: Finding[],
-  accepted: AcceptedFinding[],
-): { found: Finding[]; accepted: AcceptedFinding[] } {
-  let index = dismissalIndexes.get(site.config)
-  if (!index) {
-    index = new Map(
-      (site.config.dismissals ?? []).map((row) => [row.issue + ':' + (row.urlHash ?? '*'), row]),
-    )
-    dismissalIndexes.set(site.config, index)
-  }
-  const pending: Finding[] = []
-  for (const finding of kept) {
-    const state =
-      index.get(finding.issue + ':' + url.url.urlHash) ?? index.get(finding.issue + ':*')
-    if (state?.state === 'dismissed' && !finding.issue.startsWith('expected-')) {
-      accepted.push({
-        ...finding,
-        by: url,
-        acceptance: {
-          kind: 'dismissal',
-          state: 'dismissed',
-          scope: state.urlHash === null ? 'domain' : 'url',
-          id: state.id,
-          ...(state.setBy !== undefined ? { setBy: state.setBy } : {}),
-          ...(state.setAt ? { setAt: state.setAt } : {}),
-        },
-      })
-    } else pending.push(finding)
-  }
-  return { found: pending, accepted }
 }

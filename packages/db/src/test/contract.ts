@@ -5,7 +5,6 @@ import {
   type RenderFilter,
   type RenderObservation,
 } from '@seotools/core/crawl/render-state'
-import { describeFindingStates } from './finding-states'
 import { describeBotAccess } from './bot-access'
 import { describeAuditModel } from './audit-model'
 import { describeIncidents } from './incidents'
@@ -23,6 +22,7 @@ import {
   compileAuditRules,
   MAX_VERIFICATION_URLS,
   crawlUrlHash,
+  type BuildInfo,
   type CrawlLinkKind,
   type CrawlRecurrence,
   type CrawlUrlKind,
@@ -33,6 +33,11 @@ import { createFirstAdmin, needsSetup } from '../admin'
 import type {
   OutLink,
   OutLinkCursor,
+  CrawlLink,
+  CrawlUrl,
+  CrawlUrlAcceptedIssue,
+  CrawlUrlAudit,
+  CrawlUrlIssue,
   CrawlUrlResult,
   Database,
   NewCrawlFile,
@@ -41,6 +46,8 @@ import type {
   VerificationAnswer,
 } from '../types'
 import { addDomain, createCompany } from '../workspace'
+import { compareWithPrevious, compareWithPreviousStored, storeChangeSummary } from '../changes'
+import { explainPair } from '../explain'
 import { describeLifecycle } from './lifecycle'
 import { describeMailAndAlerts } from './mail-alerts'
 import { describeUsers } from './users'
@@ -95,7 +102,6 @@ export function describeDatabaseContract(
       await reset()
     })
 
-    describeFindingStates(() => db)
     describeAuditModel(
       () => db,
       (id) => legacy.acceptNofollow(id, true),
@@ -1342,6 +1348,24 @@ export function describeDatabaseContract(
           analysisBuild: resumed,
           discoverySettings: crawl!.discoverySettings,
         })
+      })
+
+      it('records one extraction version per worker version, including a resumed legacy crawl', async () => {
+        const domainId = await domain()
+        const old = await startCrawl(domainId)
+        await db.crawls.markRunning(old.id)
+        expect(
+          (await db.crawls.markRunning(old.id, undefined, undefined, 2))?.extractionVersions,
+        ).toEqual([1, 2])
+        expect(
+          (await db.crawls.markRunning(old.id, undefined, undefined, 2))?.extractionVersions,
+        ).toEqual([1, 2])
+        await db.crawls.finish(old.id, { status: 'completed' })
+
+        const fresh = await startCrawl(domainId)
+        expect(
+          (await db.crawls.markRunning(fresh.id, undefined, undefined, 2))?.extractionVersions,
+        ).toEqual([2])
       })
 
       it('allows one active crawl per domain, whatever its type', async () => {
@@ -2937,6 +2961,209 @@ export function describeDatabaseContract(
           expect(await db.crawls.linksFrom(id, [])).toEqual([])
         })
 
+        it('reads every link of the sources asked for, of that crawl only, in key order', async () => {
+          const domainId = await domain()
+          const pages = Array.from({ length: 620 }, (_, i) => `https://acme.com/p/${i}`)
+          // Two crawls with the same URLs, numbered differently, and different links.
+          const crawlOf = async (offset: number) => {
+            const { id } = await startCrawl(domainId)
+            const urls = pages.map((page) => newUrl(page))
+            await db.crawls.addUrls(id, urls)
+            const seqOf = new Map(urls.map((row) => [row.url, row.seq]))
+            const written: CrawlLink[] = []
+            for (const [i, page] of pages.entries()) {
+              if (i % 7 === 6) continue // A page without links.
+              const link = (step: number, kind: CrawlLinkKind, rendered?: number): CrawlLink => {
+                const target = pages[(i + step) % pages.length]!
+                return {
+                  sourceHash: crawlUrlHash(page),
+                  targetHash: crawlUrlHash(target),
+                  sourceSeq: seqOf.get(page)!,
+                  targetSeq: seqOf.get(target)!,
+                  kind,
+                  ...(rendered ? { rendered } : {}),
+                }
+              }
+              const links = [
+                link(1, 'anchor'),
+                link(2, 'anchor'),
+                link(offset, 'anchor'),
+                link(1, 'image'),
+                ...(i % 5 === 0 ? [link(9, 'anchor', 1)] : []),
+              ]
+              written.push(...links)
+              await db.crawls.recordResult({
+                crawlId: id,
+                urlHash: crawlUrlHash(page),
+                result: result('page'),
+                links,
+              })
+            }
+            await db.crawls.finish(id, { status: 'completed' })
+            return { id, written, seqOf }
+          }
+          const first = await crawlOf(3)
+          const second = await crawlOf(4)
+          const asked = [
+            ...pages.filter((_, i) => i % 3 !== 1).map((page) => crawlUrlHash(page)),
+            crawlUrlHash('https://acme.com/not-in-the-crawl'),
+          ]
+          for (const { id, written, seqOf } of [first, second]) {
+            const seqOfHash = new Map([...seqOf].map(([url, seq]) => [crawlUrlHash(url), seq]))
+            const expected = written
+              .filter((link) => asked.includes(link.sourceHash))
+              .sort(
+                (a, b) =>
+                  a.sourceSeq! - b.sourceSeq! ||
+                  a.targetSeq! - b.targetSeq! ||
+                  (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0),
+              )
+              .map(({ sourceHash, targetHash, kind, rendered }) => ({
+                sourceHash,
+                targetHash,
+                kind,
+                ...(rendered ? { rendered } : {}),
+              }))
+            expect(expected.length).toBeGreaterThan(1400)
+            // Batches of any size give the same links; within a batch, by source, target and kind.
+            const read = await db.crawls.linksFrom(id, asked)
+            const sorted = [...read].sort(
+              (a, b) =>
+                seqOfHash.get(a.sourceHash)! - seqOfHash.get(b.sourceHash)! ||
+                seqOfHash.get(a.targetHash)! - seqOfHash.get(b.targetHash)! ||
+                (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0),
+            )
+            expect(sorted).toEqual(expected)
+            const ordered = await db.crawls.linksFrom(
+              id,
+              [...asked].sort((a, b) => (seqOfHash.get(a) ?? 0) - (seqOfHash.get(b) ?? 0)),
+            )
+            expect(ordered).toEqual(expected)
+          }
+        })
+
+        it('saves a large analysis row for row, and a later one replaces it', async () => {
+          const domainId = await domain()
+          const { id } = await startCrawl(domainId)
+          const hashes = Array.from({ length: 4000 }, (_, i) =>
+            crawlUrlHash(`https://acme.com/${i}`),
+          )
+          const issueIds = ['title-missing', 'h1-missing', 'meta-description-missing', 'noindex']
+          // More rows than one statement takes on either dialect, with and without details or
+          // evidence (the rows of a table then differ in their columns).
+          const issues = (count: number): CrawlUrlIssue[] =>
+            Array.from({ length: count }, (_, i) => ({
+              urlHash: hashes[i % hashes.length]!,
+              issue: issueIds[Math.floor(i / hashes.length)]!,
+              ...(i % 3 === 0 ? { details: [`detail ${i}`, 'second'] } : {}),
+              ...(i % 5 === 0
+                ? {
+                    evidence: {
+                      kind: 'related-urls' as const,
+                      total: i,
+                      urls: [`https://acme.com/from/${i}`],
+                    },
+                  }
+                : {}),
+            }))
+          const accepted = (count: number): CrawlUrlAcceptedIssue[] =>
+            Array.from({ length: count }, (_, i) => ({
+              urlHash: hashes[i]!,
+              issue: 'hreflang-noindex',
+              acceptedBy: hashes[(i + 1) % hashes.length]!,
+              acceptance: {
+                kind: 'relation' as const,
+                end: 'destination' as const,
+                blockers: ['noindex' as const],
+                rules: [`rule-${i % 7}`],
+              },
+              ...(i % 2 === 0
+                ? { evidence: { kind: 'related-urls' as const, total: 1, urls: [`u${i}`] } }
+                : {}),
+            }))
+          const audit = (count: number): CrawlUrlAudit[] =>
+            Array.from({ length: count }, (_, i) => ({
+              urlHash: hashes[i]!,
+              participation: i % 11 === 0 ? ('excluded' as const) : ('audited' as const),
+              participationRule: i % 11 === 0 ? `rule-${i}` : null,
+              intent: i % 4 === 0 ? ('not-indexable' as const) : ('indexable' as const),
+              intentRule: i % 4 === 0 ? 'intent-rule' : null,
+              conditions:
+                i % 6 === 0
+                  ? {
+                      noindex: { requirement: 'allowed' as const, rule: 'r', observed: 'present' },
+                      sitemap: { requirement: 'forbidden' as const, rule: 's', observed: null },
+                    }
+                  : {},
+              indexability: i % 9 === 0 ? ('not-indexable' as const) : ('indexable' as const),
+              blockers: i % 9 === 0 ? ['noindex'] : [],
+            }))
+          const save = (size: number) =>
+            saveIssues({
+              crawlId: id,
+              issues: issues(size * 4),
+              accepted: accepted(size),
+              pages: { issue: 1, warning: 2, opportunity: 3 },
+              withType: { issue: 1, warning: 2, opportunity: 3 },
+              catalog: 'v1',
+              audit: { urls: audit(size) },
+            })
+          const key = (row: { urlHash: string; issue?: string; acceptedBy?: string }) =>
+            `${row.urlHash} ${row.issue ?? ''} ${row.acceptedBy ?? ''}`
+          const sorted = <T extends { urlHash: string; issue?: string; acceptedBy?: string }>(
+            rows: T[],
+          ) => [...rows].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))
+          for (const size of [4000, 1300]) {
+            expect(await save(size)).toBe(true)
+            expect(sorted(await db.crawls.issuesOf(id, hashes))).toEqual(sorted(issues(size * 4)))
+            expect(sorted(await db.crawls.acceptedOf(id, hashes))).toEqual(sorted(accepted(size)))
+            expect(sorted(await db.crawls.auditOf(id, hashes))).toEqual(sorted(audit(size)))
+          }
+        })
+
+        it('lists the hashes of a view in the order of its pages, and reads them as the pages do', async () => {
+          const domainId = await domain()
+          const { id } = await startCrawl(domainId)
+          // Many URLs at each depth, so the order within one depth is the URL's, then its hash.
+          const urls = Array.from({ length: 230 }, (_, i) =>
+            newUrl(`https://${i % 13 === 0 ? 'other.com' : 'acme.com'}/${(i * 37) % 101}/${i}`, {
+              depth: i % 4,
+              scope: i % 13 === 0 ? 'external' : 'internal',
+            }),
+          )
+          await db.crawls.addUrls(id, urls)
+          for (const [i, url] of urls.entries()) {
+            if (i % 13 === 0) continue
+            await db.crawls.recordResult({
+              crawlId: id,
+              urlHash: url.urlHash,
+              result: result(i % 5 === 0 ? 'resource' : 'page', {
+                title: i % 7 === 0 ? null : `Title ${i}`,
+              }),
+            })
+          }
+          let listed = 0
+          for (const view of ['pages', 'other', 'external'] as const) {
+            const paged: CrawlUrl[] = []
+            for (let offset = 0; ; offset += 7) {
+              const page = await db.crawls.listUrls({ crawlId: id, view, limit: 7, offset })
+              paged.push(...page)
+              if (page.length < 7) break
+            }
+            const hashes = await db.crawls.listUrlHashes({ crawlId: id, view })
+            expect(hashes).toEqual(paged.map((row) => row.urlHash))
+            // `urlsOf` reads the same rows, without the counts of who references them.
+            const rows = new Map(
+              (await db.crawls.urlsOf(id, hashes)).map((row) => [row.urlHash, row]),
+            )
+            expect(hashes.map((hash) => rows.get(hash))).toEqual(
+              paged.map(({ referencedBy: _referencedBy, ...row }) => row),
+            )
+            listed += hashes.length
+          }
+          expect(listed).toBe(urls.length)
+        })
+
         it('keeps the hreflang of sitemaps, once each, until the crawl is pruned', async () => {
           const domainId = await domain()
           const crawl = await finishedCrawl(domainId)
@@ -3109,6 +3336,51 @@ export function describeDatabaseContract(
             secondary: 1,
           })
           expect(await db.crawls.issueCategoryCounts('missing')).toEqual([])
+        })
+
+        it('reads an acceptance stored by a 0.9 dismissal as a legacy acceptance', async () => {
+          const domainId = await domain()
+          const { id } = await startCrawl(domainId)
+          const url = 'https://acme.com/legacy'
+          await db.crawls.addUrls(id, [newUrl(url)])
+          await db.crawls.recordResult({
+            crawlId: id,
+            urlHash: crawlUrlHash(url),
+            result: result('page'),
+          })
+          const hash = crawlUrlHash(url)
+          // The shape 0.9 wrote; 0.10 never writes it, but crawls analysed before keep it.
+          const stored = {
+            kind: 'dismissal',
+            state: 'dismissed',
+            scope: 'domain',
+            id: 'state-1',
+            setBy: null,
+            setAt: '2026-11-20T10:00:00.000Z',
+          } as unknown as { kind: 'dismissal' }
+          await saveIssues({
+            crawlId: id,
+            issues: [],
+            accepted: [
+              { urlHash: hash, issue: 'title-missing', acceptedBy: hash, acceptance: stored },
+            ],
+            pages: { issue: 0, warning: 0, opportunity: 0 },
+            withType: { issue: 0, warning: 0, opportunity: 0 },
+            catalog: 'v1',
+          })
+          expect(await db.crawls.acceptedOf(id, [hash])).toEqual([
+            {
+              urlHash: hash,
+              issue: 'title-missing',
+              acceptedBy: hash,
+              acceptance: { kind: 'dismissal' },
+            },
+          ])
+          expect(await db.crawls.acceptedCounts(id)).toEqual([{ issue: 'title-missing', pages: 1 }])
+          expect(await db.crawls.countListed({ crawlId: id, view: 'pages', accepted: 'all' })).toBe(
+            1,
+          )
+          expect(await db.crawls.issueCounts(id)).toEqual([])
         })
 
         it('keeps what rules accept apart from what is pending, and lists it', async () => {
@@ -3417,7 +3689,6 @@ export function describeDatabaseContract(
         it('starts at version 0, with no rules', async () => {
           const domainId = await domain()
           expect(await db.audit.config(domainId)).toEqual({
-            findingStates: [],
             version: 0,
             rules: [],
             languages: { prefixes: [], unprefixed: false },
@@ -5646,9 +5917,16 @@ export function describeDatabaseContract(
         async function crawlOf(
           domainId: string,
           pages: Record<string, Page>,
-          options: { status?: 'completed' | 'incomplete'; catalog?: string; version?: number } = {},
+          options: {
+            status?: 'completed' | 'incomplete'
+            catalog?: string
+            version?: number
+            extractionVersion?: number
+          } = {},
         ) {
           const crawl = await startCrawl(domainId)
+          if (options.extractionVersion !== undefined)
+            await db.crawls.markRunning(crawl.id, undefined, undefined, options.extractionVersion)
           const entries = Object.entries(pages)
           await db.crawls.addUrls(crawl.id, [
             ...entries.map(([path]) => newUrl(urlOf(path))),
@@ -5766,6 +6044,31 @@ export function describeDatabaseContract(
           expect(await changed('other')).toEqual([])
         })
 
+        it('compares response changes while leaving extracted fields unknown across extraction versions', async () => {
+          const domainId = await domain()
+          const older = await crawlOf(domainId, base)
+          const newer = await crawlOf(
+            domainId,
+            {
+              ...target,
+              '/same': { result: { title: 'Same', xRobotsTag: 'noindex' } },
+            },
+            { extractionVersion: 2 },
+          )
+          const ids = { domainId, baseId: older.id, targetId: newer.id }
+          expect(await db.crawls.compareCounts({ ...ids, view: 'pages' })).toMatchObject({
+            status: 1,
+            title: 0,
+            canonical: 0,
+            robots: 1,
+          })
+          for (const change of ['title', 'canonical'] as const) {
+            expect(await list(ids, change)).toEqual([])
+            expect(await db.crawls.countCompared({ ...ids, change, view: 'pages' })).toBe(0)
+          }
+          expect(paths(await list(ids, 'robots'))).toEqual(['/same'])
+        })
+
         it('counts what was added, is missing and changed, apart from the external URLs', async () => {
           const ids = await pair()
           expect(await db.crawls.compareCounts({ ...ids, view: 'pages' })).toEqual({
@@ -5798,6 +6101,262 @@ export function describeDatabaseContract(
             robots: 0,
             gained: 0,
             lost: 0,
+          })
+        })
+
+        it('lists every changed URL at once as the pages of the listing do, in their order', async () => {
+          // A pair extracted alike, and one across the extraction change.
+          const mixedDomain = await domain('mixed.com')
+          const mixed = {
+            domainId: mixedDomain,
+            baseId: (await crawlOf(mixedDomain, base)).id,
+            targetId: (await crawlOf(mixedDomain, target, { extractionVersion: 2 })).id,
+          }
+          const changes = [
+            'added',
+            'missing',
+            'status',
+            'title',
+            'canonical',
+            'robots',
+            'gained',
+            'lost',
+            'configuration',
+          ] as const
+          let listed = 0
+          for (const [ids, view] of [await pair(), mixed].flatMap((ids) =>
+            (['pages', 'other'] as const).map((view) => [ids, view] as const),
+          )) {
+            for (const change of changes) {
+              for (const search of [undefined, 'a']) {
+                const query = { ...ids, view, change, ...(search ? { search } : {}) }
+                const paged: { urlHash: string; url: string }[] = []
+                for (let offset = 0; ; offset += 2) {
+                  const page = await db.crawls.compareUrls({ ...query, limit: 2, offset })
+                  paged.push(...page.map(({ urlHash, url }) => ({ urlHash, url })))
+                  if (page.length < 2) break
+                }
+                const all = await db.crawls.listCompared(query)
+                expect(all).toEqual(paged)
+                expect(all).toHaveLength(await db.crawls.countCompared(query))
+                // A limit keeps the first ones, in the same order.
+                for (const limit of [0, 1, 2]) {
+                  expect(await db.crawls.listCompared(query, limit)).toEqual(paged.slice(0, limit))
+                }
+                listed += all.length
+              }
+            }
+          }
+          expect(listed).toBeGreaterThan(10)
+          expect(
+            await db.crawls.listCompared({
+              ...mixed,
+              domainId: 'other',
+              view: 'pages',
+              change: 'title',
+            }),
+          ).toEqual([])
+        })
+
+        describe('what changed since the crawl before, as the worker stores it', () => {
+          const build: BuildInfo = { version: '1.0.0', channel: 'release', commit: 'abc1234' }
+          const modes = [{ exact: true }, {}, { findings: false }] as const
+          /** The same analysis of the later crawl, saved again. */
+          const analyseAgain = (targetId: string) =>
+            saveIssues({
+              crawlId: targetId,
+              issues: Object.entries(target).flatMap(([path, page]) =>
+                (page.issues ?? []).map((issue) => ({ urlHash: hashOf(path), issue })),
+              ),
+              pages: { issue: 0, warning: 0, opportunity: 0 },
+              withType: { issue: 0, warning: 0, opportunity: 0 },
+              catalog: 'v1',
+              audit: {
+                snapshot: { version: 0, rules: [] },
+                urls: Object.entries(target).map(([path]) => ({
+                  urlHash: hashOf(path),
+                  participation: 'audited' as const,
+                  participationRule: null,
+                  intent: 'indexable' as const,
+                  intentRule: null,
+                  conditions: {},
+                  indexability: 'indexable' as const,
+                  blockers: [],
+                })),
+              },
+            })
+          /** A stored figure nobody worked out, to tell whether a page read the stored result. */
+          const forge = async (targetId: string) => {
+            const row = (await db.crawls.changeSummary(targetId))!
+            const summary = JSON.parse(row.summary) as { urls: { title: number } }
+            summary.urls.title = 999
+            await db.crawls.saveChangeSummary({
+              targetId,
+              key: row.key,
+              summary: JSON.stringify(summary),
+            })
+          }
+          const stored = async (targetId: string, given = build) =>
+            compareWithPreviousStored({
+              db,
+              target: (await db.crawls.get(targetId))!,
+              build: given,
+              exact: true,
+            })
+
+          it('is what the live comparison returns, in every mode', async () => {
+            const ids = await pair()
+            const target = (await db.crawls.get(ids.targetId))!
+            const live = await Promise.all(
+              modes.map((mode) => compareWithPrevious({ db, target, ...mode })),
+            )
+            expect(live[0]!.findings).not.toBeNull()
+            expect(live[0]!.findings!.fresh + live[0]!.findings!.resolved).toBeGreaterThan(0)
+            expect(await db.crawls.changeSummary(ids.targetId)).toBeNull()
+            expect(await storeChangeSummary({ db, target, build })).toBe(true)
+            for (const [i, mode] of modes.entries()) {
+              expect(await compareWithPreviousStored({ db, target, build, ...mode })).toEqual(
+                live[i],
+              )
+            }
+            await forge(ids.targetId)
+            expect((await stored(ids.targetId)).urls.title).toBe(999)
+            // Explained, the pair's counts leave configuration out: worked out again, then stored.
+            await explainPair({ db, ...ids, runner: 'test' })
+            const explained = await compareWithPrevious({ db, target, exact: true })
+            expect(explained.explained).toBe(true)
+            expect(await stored(ids.targetId)).toEqual(explained)
+            expect(await storeChangeSummary({ db, target, build })).toBe(true)
+            expect(await stored(ids.targetId)).toEqual(explained)
+          })
+
+          it('is what the live comparison returns for crawls of different extraction versions', async () => {
+            const domainId = await domain()
+            // The earlier crawl ran on a worker that recorded no extraction version (legacy).
+            const older = await crawlOf(domainId, base)
+            const newer = await crawlOf(domainId, target, { extractionVersion: 2 })
+            const crawl = (await db.crawls.get(newer.id))!
+            expect((await db.crawls.get(older.id))!.extractionVersions).not.toEqual([2])
+            expect(crawl.extractionVersions).toEqual([2])
+            const live = await Promise.all(
+              modes.map((mode) => compareWithPrevious({ db, target: crawl, ...mode })),
+            )
+            // What the extraction changed is not a change of the site.
+            expect(live[0]!.findings!.unverified).toBeGreaterThan(0)
+            expect(await storeChangeSummary({ db, target: crawl, build })).toBe(true)
+            for (const [i, mode] of modes.entries()) {
+              expect(
+                await compareWithPreviousStored({ db, target: crawl, build, ...mode }),
+              ).toEqual(live[i])
+            }
+            await forge(newer.id)
+            expect((await stored(newer.id)).urls.title).toBe(999)
+            // The same pages extracted alike are compared on their findings: not what was stored.
+            const alikeDomain = await domain('alike.com')
+            await crawlOf(alikeDomain, base, { extractionVersion: 2 })
+            const alike = (await db.crawls.get(
+              (await crawlOf(alikeDomain, target, { extractionVersion: 2 })).id,
+            ))!
+            const alikeLive = await compareWithPrevious({ db, target: alike, exact: true })
+            expect(alikeLive.findings!.unverified).toBeLessThan(live[0]!.findings!.unverified)
+            expect(await storeChangeSummary({ db, target: alike, build })).toBe(true)
+            expect(await stored(alike.id)).toEqual(alikeLive)
+            expect((await stored(newer.id)).urls.title).toBe(999)
+          })
+
+          it('is never read once anything it was worked out from changed', async () => {
+            const ids = await pair()
+            const target = (await db.crawls.get(ids.targetId))!
+            const live = await compareWithPrevious({ db, target, exact: true })
+            expect(await storeChangeSummary({ db, target, build })).toBe(true)
+            await forge(ids.targetId)
+            expect((await stored(ids.targetId)).urls.title).toBe(999)
+            // Another build, or one that does not name its commit, works it out itself.
+            expect(await stored(ids.targetId, { ...build, commit: 'def5678' })).toEqual(live)
+            expect(await stored(ids.targetId, { ...build, commit: null })).toEqual(live)
+            expect(
+              await storeChangeSummary({ db, target, build: { ...build, commit: null } }),
+            ).toBe(false)
+            // Analysed again, even with the same findings: either crawl of the pair.
+            await analyseAgain(ids.targetId)
+            expect(await stored(ids.targetId)).toEqual(live)
+            expect(await storeChangeSummary({ db, target, build })).toBe(true)
+            await forge(ids.targetId)
+            await saveIssues({
+              crawlId: ids.baseId,
+              issues: [{ urlHash: hashOf('/'), issue: 'title-too-long' }],
+              pages: { issue: 0, warning: 0, opportunity: 0 },
+              withType: { issue: 0, warning: 0, opportunity: 0 },
+              catalog: 'v1',
+            })
+            const reanalysed = await compareWithPrevious({ db, target, exact: true })
+            expect((await stored(ids.targetId)).urls.title).toBe(reanalysed.urls.title)
+            expect(await stored(ids.targetId)).toEqual(reanalysed)
+            // A pair explained again.
+            await explainPair({ db, ...ids, runner: 'test' })
+            expect(await storeChangeSummary({ db, target, build })).toBe(true)
+            await forge(ids.targetId)
+            await explainPair({ db, ...ids, runner: 'again' })
+            expect((await stored(ids.targetId)).urls.title).not.toBe(999)
+            // A crawl given that is not the one stored (the page read it before an analysis).
+            const fresh = (await db.crawls.get(ids.targetId))!
+            expect(await storeChangeSummary({ db, target: fresh, build })).toBe(true)
+            await forge(ids.targetId)
+            expect(
+              (await compareWithPreviousStored({ db, target: fresh, build, exact: true })).urls
+                .title,
+            ).toBe(999)
+            await analyseAgain(ids.targetId)
+            expect(
+              (await compareWithPreviousStored({ db, target: fresh, build, exact: true })).urls
+                .title,
+            ).not.toBe(999)
+          })
+
+          it('is never read after an older crawl is pruned or its history ends', async () => {
+            const domainId = await domain()
+            const oldest = await crawlOf(domainId, base)
+            const older = await crawlOf(domainId, base)
+            const newer = await crawlOf(domainId, target)
+            const latest = async () => (await db.crawls.get(newer.id))!
+            expect(await storeChangeSummary({ db, target: await latest(), build })).toBe(true)
+            await forge(newer.id)
+            expect((await stored(newer.id)).urls.title).toBe(999)
+            // The oldest crawl loses its results: what the history reads of it changed.
+            expect(await db.crawls.prune({ domainId, type: 'full', keep: 2 })).toBe(1)
+            expect((await db.crawls.get(oldest.id))!.pruned).toBe(true)
+            const pruned = await compareWithPrevious({ db, target: await latest(), exact: true })
+            expect(pruned.base?.id).toBe(older.id)
+            expect(await stored(newer.id)).toEqual(pruned)
+            expect(await storeChangeSummary({ db, target: await latest(), build })).toBe(true)
+            expect(await stored(newer.id)).toEqual(pruned)
+            await forge(newer.id)
+            // Its compact history ends too.
+            const ended = await db.crawls.expireHistory({
+              now: new Date(Date.now() + 1000 * 86_400_000),
+              defaultDays: 1,
+            })
+            expect(ended).toBeGreaterThan(0)
+            expect((await db.crawls.get(oldest.id))!.history).toBe(false)
+            expect(await stored(newer.id)).toEqual(
+              await compareWithPrevious({ db, target: await latest(), exact: true }),
+            )
+            // Nothing changed since it was stored: worked out once, then read.
+            expect(await storeChangeSummary({ db, target: await latest(), build })).toBe(true)
+            await forge(newer.id)
+            expect(await storeChangeSummary({ db, target: await latest(), build })).toBe(true)
+            expect((await stored(newer.id)).urls.title).toBe(999)
+          })
+
+          it('goes with its crawl when the crawl is pruned', async () => {
+            const ids = await pair()
+            const target = (await db.crawls.get(ids.targetId))!
+            expect(await storeChangeSummary({ db, target, build })).toBe(true)
+            await crawlOf(ids.domainId, base)
+            await crawlOf(ids.domainId, base)
+            expect(await db.crawls.prune({ domainId: ids.domainId, type: 'full', keep: 2 })).toBe(2)
+            expect(await db.crawls.changeSummary(ids.targetId)).toBeNull()
+            expect(await storeChangeSummary({ db, target, build })).toBe(false)
           })
         })
 

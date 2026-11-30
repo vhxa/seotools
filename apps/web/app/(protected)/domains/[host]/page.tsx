@@ -1,7 +1,8 @@
 import { PairedNotice } from '@/components/crawl/paired-answers'
 import { Incidents } from '@/components/incidents'
 import { auditResultsState } from '@seotools/core/crawl/audit'
-import { compareWithPrevious } from '@seotools/db'
+import { compareWithPreviousStored } from '@seotools/db'
+import { getBuildInfo } from '@/lib/build-info'
 import { TriangleAlertIcon } from 'lucide-react'
 import Link from 'next/link'
 import { getFormatter, getTranslations } from 'next-intl/server'
@@ -12,7 +13,7 @@ import { Stat } from '@/components/stat'
 import { DomainVitals } from '@/components/pages/domain-vitals'
 import { RenderingSummary } from '@/components/pages/rendering-summary'
 import { renderBrowserStatus } from '@/lib/render-browser'
-import { isRenderedCrawl } from '@/lib/rendering'
+import { isRenderedCrawl, servedTruncatedCount } from '@/lib/rendering'
 import { IssueLabel, IssueMark } from '@/components/pages/issue-mark'
 import { TrendCard } from '@/components/pages/trend-card'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -65,7 +66,12 @@ export default async function DomainDashboardPage({
   // Only the URL totals: the tiles' differences come from the crawls' own figures.
   const comparison =
     latest && !latest.pruned
-      ? await compareWithPrevious({ db, target: latest, findings: false })
+      ? await compareWithPreviousStored({
+          db,
+          target: latest,
+          findings: false,
+          build: getBuildInfo(),
+        })
       : null
   const previousFigures = comparison?.base ? trendFigures(comparison.base) : null
   // Two crawls that did not measure the same thing have no difference: the tiles say so, the way
@@ -212,7 +218,7 @@ export default async function DomainDashboardPage({
         )}
       </section>
 
-      {rendered && latest && !latest.pruned && (
+      {latest && !latest.pruned && (rendered || servedTruncatedCount(latest) > 0) && (
         <RenderingSummary
           host={domain.host}
           crawl={latest}

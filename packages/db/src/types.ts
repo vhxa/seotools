@@ -2,7 +2,6 @@ import type { CrawlCapacityMetrics } from '@seotools/core/capacity'
 import type { CapacityRepository } from './capacity'
 import type { CrawlDiscoverySettings } from '@seotools/core/crawl/discovery'
 import type { AnswerPair, PairSummary } from '@seotools/core/crawl/paired'
-import type { AcceptanceKind } from '@seotools/core/crawl/acceptance'
 import type { BotAnswer, BotVerdict } from '@seotools/core/bot-access'
 import type { RuleEditing, RuleSelectors } from './audit'
 import type { CrawlFileObservation, CrawlFileRecord } from '@seotools/core/crawl/files'
@@ -438,7 +437,11 @@ export type CrawlSecondPass =
 export interface Crawl {
   startedBuild: BuildInfo | null
   runBuilds: CrawlRunBuilds | null
+  /** Distinct extraction versions used during execution. Null implies the legacy version. */
+  extractionVersions: number[] | null
   analysisBuild: BuildInfo | null
+  /** New with every saved analysis; `null` before one (or before it was recorded). */
+  analysisToken?: string | null
   discoverySettings: CrawlDiscoverySettings | null
   rendering: CrawlRendering | null
   capacityMetrics?: CrawlCapacityMetrics | null
@@ -604,7 +607,6 @@ export type CrawlUrlSort =
 
 /** Which URLs of a crawl a list shows. */
 export interface CrawlUrlQuery {
-  state?: 'pending' | 'in-progress' | 'dismissed'
   crawlId: string
   view: CrawlUrlView
   /** Text the URL or the title contains, whatever its case. */
@@ -620,7 +622,6 @@ export interface CrawlUrlQuery {
    * `view` is ignored.
    */
   accepted?: string
-  acceptanceKind?: AcceptanceKind
   /**
    * Only URLs whose last request got a status of this class, or `none`: no status at all, because
    * the URL was never requested or the request failed. Within the `view`.
@@ -829,7 +830,12 @@ export interface CrawlRepository {
     page: { after: string | null; limit: number },
   ): Promise<StructureUrl[]>
   /** Moves an active crawl to `running`. `null` when it is no longer active (e.g. cancelled). */
-  markRunning(id: string, build?: BuildInfo, renderSlots?: number): Promise<Crawl | null>
+  markRunning(
+    id: string,
+    build?: BuildInfo,
+    renderSlots?: number,
+    extractionVersion?: number,
+  ): Promise<Crawl | null>
   updateCounts(id: string, counts: CrawlCounts): Promise<void>
   saveRobots(id: string, robots: CrawlRobotsFiles): Promise<void>
   /** Ends an active crawl, recounting its URLs. `false` if it had already ended. */
@@ -941,6 +947,11 @@ export interface CrawlRepository {
   ): Promise<CrawlUrl[]>
   /** How many URLs `listUrls` would list for the same query, ignoring the page. */
   countListed(query: CrawlUrlQuery): Promise<number>
+  /**
+   * The hashes of every URL `listUrls` would list for the same query, in its default order (shallowest
+   * first): one sort of the narrow rows, so that reading them all is linear (`urlsOf` by batches).
+   */
+  listUrlHashes(query: CrawlUrlQuery): Promise<string[]>
   /** How many URLs each view starts from, with no other filter: what the crawl recorded. */
   viewCounts(crawlId: string): Promise<CrawlViewCounts>
   /** One URL of a crawl, or `null` if the crawl does not have it. */
@@ -1067,10 +1078,7 @@ export interface CrawlRepository {
   /** The issues of these URLs of a crawl. URLs without issues have no entry. */
   issuesOf(crawlId: string, urlHashes: string[]): Promise<CrawlUrlIssue[]>
   /** For each issue a rule accepts in a crawl, how many URLs it accepts it on. */
-  acceptedCounts(
-    crawlId: string,
-    kind?: 'dismissal' | 'rule',
-  ): Promise<{ issue: string; pages: number }[]>
+  acceptedCounts(crawlId: string): Promise<{ issue: string; pages: number }[]>
   /** The findings rules accept on these URLs of a crawl. */
   acceptedOf(crawlId: string, urlHashes: string[]): Promise<CrawlUrlAcceptedIssue[]>
   /**
@@ -1122,6 +1130,28 @@ export interface CrawlRepository {
   ): Promise<CrawlUrlComparison[]>
   /** How many URLs `compareUrls` would list for the same query, ignoring the page. */
   countCompared(query: CrawlComparisonQuery): Promise<number>
+  /**
+   * Every URL `compareUrls` would list for the same query, in its order, with only its hash and
+   * address: one statement for a reader that walks them all (`compareWithPrevious`), where paging
+   * would evaluate and sort every changed URL again for each page.
+   */
+  listCompared(
+    query: CrawlComparisonQuery,
+    /** At most this many, the first in that order. */
+    limit?: number,
+  ): Promise<{ urlHash: string; url: string }[]>
+  /**
+   * What changed since the crawl before, as the worker stored it for this crawl (`changes.ts`), with
+   * the key it was computed under; `null` if none is stored.
+   */
+  changeSummary(targetId: string): Promise<{ key: string; summary: string } | null>
+  /** Stores it, replacing the one before; nothing (`false`) for a crawl that is gone or pruned. */
+  saveChangeSummary(input: {
+    targetId: string
+    key: string
+    summary: string
+    now?: Date
+  }): Promise<boolean>
   /** The explanation of a pair, if one was ever started. `null` too for pairs that cannot have one. */
   comparisonHeader(input: {
     domainId: string
@@ -1470,8 +1500,8 @@ export interface CrawlUrlTrace {
   url: string
   snapshot: UrlSnapshot
   issues: CrawlUrlIssue[]
-  /** Ids of the issues a rule accepts on the URL in this crawl. */
-  dismissed?: string[]
+  /** Accepted by the former finding states feature. */
+  legacyDismissals?: string[]
   accepted?: string[]
   /** `null`: the crawl was analysed before the audit state per URL was kept, or not analysed. */
   audit: CrawlUrlAudit | null
@@ -1480,29 +1510,7 @@ export interface CrawlUrlTrace {
 /** A rule as stored: with the domain it belongs to and when it was made. */
 export type AuditRuleRecord = AuditRule & { domainId: string; createdAt: Date; updatedAt: Date }
 
-export interface FindingStateRecord {
-  id: string
-  domainId: string
-  issue: string
-  urlHash: string | null
-  targetKey: string
-  state: 'in-progress' | 'dismissed' | 'pending'
-  note: string
-  setBy: string | null
-  setAt: Date
-}
-
-export interface SetFindingStates {
-  domainId: string
-  issue: string
-  urlHashes: (string | null)[]
-  state: 'in-progress' | 'dismissed' | 'pending'
-  note: string
-  setBy: string
-}
-
 export interface AuditConfig {
-  findingStates: FindingStateRecord[]
   /** Grows with every change to the rules. `0`: the domain never had any. */
   version: number
   /** Every rule of the domain, enabled or not, oldest first. */
@@ -1546,7 +1554,6 @@ export interface RuleStatements {
 }
 
 export interface AuditRepository {
-  setFindingStates(input: SetFindingStates): Promise<AuditMutation>
   /**
    * The rules of a domain and the version they are at, read together: the version is read before
    * and after the rules, and the read repeats if it moved, so a version never labels other rules.

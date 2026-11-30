@@ -15,7 +15,7 @@ import { analyseCrawl } from './analysis'
 import { runCrawl } from './engine'
 import { extractHtml } from './extract'
 import { fakeSite, type Answer } from './fake-site'
-import { SITE, page, sitemapOf, words, xml } from './test-site'
+import { SITE, page, sitemapOf, words, xml, UNPACED } from './test-site'
 
 const log = createLogger('test', 'silent')
 const HTTPS_PAGE = `${SITE}/blog/post`
@@ -177,7 +177,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
     maxRetries: 0,
   })
 })
@@ -229,6 +229,41 @@ const exclusion = (path: string): NewAuditRule => ({
 })
 
 describe('the evidence a finding is stored with', () => {
+  it('stores the same bounded link and embed evidence when discovery sequence is reversed', async () => {
+    const targets = Array.from({ length: 14 }, (_, i) => `/broken-${String(i).padStart(2, '0')}`)
+    const broken = Object.fromEntries(targets.map((url) => [url, { statusCode: 404, headers: {} }]))
+    const sample = async (order: string[]) => {
+      const id = await crawl({
+        ...site({
+          '/referrer': page('/referrer', {
+            links: targets.map((url) => `<a href="${url}">Broken</a><img src="${url}">`).join(''),
+          }),
+          ...broken,
+        }),
+        [SITE + '/']: page('/', {
+          links: [...order, '/referrer'].map((url) => `<a href="${url}">Discover</a>`).join(''),
+        }),
+      })
+      const listed = await db.crawls.linksFrom(id, [hashOf('/referrer')])
+      expect(
+        listed.filter((link) => link.kind === 'anchor').map((link) => link.targetHash),
+      ).toEqual(order.map(hashOf))
+      return Promise.all([
+        finding(id, '/referrer', 'links-to-broken'),
+        finding(id, '/referrer', 'resources-broken'),
+      ])
+    }
+    const first = await sample(targets)
+    expect(await sample([...targets].reverse())).toEqual(first)
+    for (const row of first) {
+      expect(row?.evidence).toEqual({
+        kind: 'related-urls',
+        total: targets.length,
+        urls: targets.slice(0, MAX_EVIDENCE_ITEMS).map((path) => SITE + path),
+      })
+    }
+  })
+
   it('lists the images without a description of a page, resolved', async () => {
     const id = await crawl(
       site({

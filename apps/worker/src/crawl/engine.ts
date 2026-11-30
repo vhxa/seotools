@@ -1,3 +1,4 @@
+import { EXTRACTION_VERSION } from '@seotools/core/crawl/extraction'
 import { capacityLimits } from '@seotools/core/capacity'
 import { getWorkerBuildInfo } from '../build-info'
 import { createHmac, createHash } from 'node:crypto'
@@ -74,6 +75,7 @@ import {
 } from './requests'
 import { MAX_ROBOTS_BYTES, analyseResponse, emptyResult, failureResult } from './response'
 import { isGuessSource } from './site-audit'
+import { refreshChangeSummary } from './change-summary'
 import { explainLatestPair, type ExplainSources } from './explain'
 
 /** How many queued URLs are read from the database at a time. Must exceed the max concurrency. */
@@ -148,6 +150,7 @@ export async function runCrawl(
     crawlId,
     getWorkerBuildInfo(),
     options.renderService?.concurrency,
+    EXTRACTION_VERSION,
   )
   // Cancelled before it got to run. Its job has nothing left to do.
   if (!crawl) return null
@@ -185,6 +188,7 @@ export async function runCrawl(
       JSON.stringify([
         // Change this version if the paired extractor or identity contract changes.
         3,
+        EXTRACTION_VERSION,
         userAgent,
         Object.entries(headers?.headers ?? {}).sort(),
         settings.ignoredParameters,
@@ -348,6 +352,7 @@ export async function runCrawl(
     observeLink?: (url: string, kind: CrawlLinkKind) => void,
     keepLink?: (url: string, kind: CrawlLinkKind) => boolean,
     renderedDocumentUrl?: string,
+    shadowTemplateOffsets?: readonly number[],
   ): { result: CrawlUrlResult; found: Discovered; sitemap?: ParsedSitemap | null } {
     const found: Discovered = { urls: [], links: [] }
     const depth = item.depth + 1
@@ -356,6 +361,7 @@ export async function runCrawl(
       response,
       renderedHtml,
       renderedDocumentUrl,
+      shadowTemplateOffsets,
       keepLink,
       optionalFiles: settings.optionalFiles,
       extractors: settings.extractors,
@@ -457,6 +463,7 @@ export async function runCrawl(
         observeLink,
         keepLink,
         outcome.documentUrl,
+        outcome.shadowTemplateOffsets,
       )
       // analyseResponse supplies the same bounded facts as for the served document. Discard links
       // already present in HTML, including their first-occurrence context.
@@ -1063,6 +1070,8 @@ export async function runCrawl(
   } catch (error) {
     log.warn({ err: error }, 'could not prune old crawl results')
   }
+  // A prune or an ended history changes what the comparison reads: stored again for what pages show.
+  if (crawl.type === 'full') await refreshChangeSummary(db, crawl.domainId, { log })
   const final = await db.crawls.get(crawlId)
   log.info(
     { status: final?.status, pages: final?.pagesCount, urls: final?.urlsCount },

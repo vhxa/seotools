@@ -8,4 +8,5 @@ export async function createTestDatabase(): Promise<Database> {
   return db
 }
 
+export { createScratchDatabase, type ScratchDatabase, type StoredTable } from './scratch'
 export type { Database } from '../types'

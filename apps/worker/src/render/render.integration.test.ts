@@ -1,8 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { connect, createServer, isIP, type AddressInfo, type Socket } from 'node:net'
-import { join } from 'node:path'
-import { chromium } from '@playwright/test'
-import puppeteer, { type Browser, type Target } from 'puppeteer-core'
+import type { Browser, Target } from 'puppeteer-core'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createLogger, DEFAULT_CRAWL_SETTINGS } from '@seotools/core'
 import {
@@ -10,9 +8,10 @@ import {
   captureProvesAbsence,
   renderStateOf,
 } from '@seotools/core/crawl/render-state'
+import { extractHtml } from '../crawl/extract'
 import { renderObservation } from '../crawl/rendering'
 import { fakeRenderSite, moved, type Answer } from '../crawl/fake-site'
-import { createHttpFetcher, FetchError, type Fetcher } from '../crawl/fetcher'
+import { createHttpFetcher, decodeText, FetchError, type Fetcher } from '../crawl/fetcher'
 import { createRequester } from '../crawl/requester'
 import { createRenderResourceCache } from './cache'
 import { checkIsolation, workerAddresses } from './isolation'
@@ -21,20 +20,14 @@ import { BrowserUnavailableError } from './types'
 import { createRenderService } from './service'
 import { RENDER_LIMITS } from './limits'
 import { renderPage } from './page'
+import {
+  closeTestBrowsers,
+  hasHeadlessShell,
+  isolatedArgs,
+  launchTestBrowser,
+} from './test-browser'
 import type { RenderInput } from './types'
 
-// headless-shell applies the WebRTC switch; full Chrome ignores this content-shell flag.
-const shellDirectory = chromium
-  .executablePath()
-  .replace(/chromium-(\d+)[/\\].*$/, 'chromium_headless_shell-$1')
-const executable = existsSync(shellDirectory)
-  ? readdirSync(shellDirectory, { recursive: true }).find(
-      (path) =>
-        typeof path === 'string' && /(?:^|[/\\])chrome-headless-shell(?:\.exe)?$/.test(path),
-    )
-  : undefined
-const executablePath = typeof executable === 'string' ? join(shellDirectory, executable) : ''
-const available = !!executablePath && existsSync(executablePath)
 const site: Record<string, Answer> = {
   'http://frames.other.test/random': {
     headers: { 'content-type': 'text/html' },
@@ -98,26 +91,14 @@ const baseDocument = (body: string) => ({
   responseTimeMs: 0,
 })
 
-describe.skipIf(!available)('isolated Chromium rendering', () => {
+describe.skipIf(!hasHeadlessShell)('isolated Chromium rendering', () => {
   const binaryBodies: Buffer[] = []
   let browser: Browser
   let fetcher: Fetcher
   let base: Omit<RenderInput, 'url' | 'document'>
   beforeAll(async () => {
     // Chromium switches are defined by net/base/net_switches.cc and host_resolver_rules.cc.
-    browser = await puppeteer.launch({
-      executablePath,
-      headless: true,
-      args: [
-        '--remote-debugging-port=0',
-        '--no-sandbox',
-        '--site-per-process',
-        '--proxy-server=http://127.0.0.1:9',
-        '--proxy-bypass-list=<-loopback>',
-        '--host-resolver-rules=MAP * ~NOTFOUND',
-        '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-      ],
-    })
+    browser = await launchTestBrowser(isolatedArgs())
     fetcher = fakeRenderSite(
       site,
       createHttpFetcher({
@@ -163,8 +144,12 @@ describe.skipIf(!available)('isolated Chromium rendering', () => {
     }
   }, 30_000)
   afterAll(async () => {
-    fetcher?.close()
-    await browser?.close()
+    try {
+      fetcher?.close()
+    } finally {
+      // The tests' own extra browsers too, when one of them timed out before closing it.
+      await closeTestBrowsers()
+    }
   })
   const render = (key: keyof typeof pages, extra: Partial<RenderInput> = {}) =>
     renderPage(browser, {
@@ -267,11 +252,53 @@ describe.skipIf(!available)('isolated Chromium rendering', () => {
     expect(binaryBodies.at(-1)).toEqual(Buffer.from([0, 128, 255, 65]))
     expect(result.html).toContain('<main>ok</main>')
   })
+  it('agrees with Chromium on the served title when the BOM overrides the charset', async () => {
+    const document = baseDocument('\ufeff<meta charset="iso-8859-1"><title>Con BOM ñ</title>')
+    document.headers['content-type'] = 'text/html; charset=windows-1252'
+    const url = 'http://site.test/head'
+    const result = await render('head', { document, url })
+    expect(result.status).toBe('rendered')
+    const served = extractHtml(decodeText(document.body, document.headers['content-type']), url)
+    const rendered = extractHtml(result.html, url)
+    expect(rendered.title).toBe('Con BOM ñ')
+    expect(served.title).toBe(rendered.title)
+  })
+
+  it('extracts live shadow links and SVG hrefs while ignoring inert templates in a browser snapshot', async () => {
+    const url = 'http://site.test/shadow'
+    const document = baseDocument(`<template><a href="/inert">Inert</a></template>
+      <svg><a href="/svg"><text>SVG link</text></a></svg>
+      <x-card></x-card><script>
+        const root = document.querySelector('x-card').attachShadow({mode:'open'});
+        root.innerHTML = '<a href="/live">Live</a><template><a href="/nested-inert">Inert</a></template>';
+        const inert = document.createElement('template');
+        inert.setAttribute('shadowrootmode', 'open');
+        inert.innerHTML = '<a href="/still-inert">Inert</a>';
+        document.body.append(inert);
+      </script>`)
+    const result = await render('shadow', { document, url })
+    expect(result.status).toBe('rendered')
+    expect(result.html).toContain('/inert')
+    const rendered = extractHtml(
+      result.html,
+      url,
+      undefined,
+      undefined,
+      result.shadowTemplateOffsets,
+    )
+    expect(rendered.links.map((link) => link.url).sort()).toEqual([
+      'http://site.test/live',
+      'http://site.test/svg',
+    ])
+  })
+
   it('observes viewport lazy content and serializes open shadow roots', async () => {
     expect((await render('lazy')).html).toContain('href="/lazy"')
-    expect((await render('shadow')).html).toContain(
-      '<template shadowrootmode="open"><a href="/shadow">',
-    )
+    const shadow = await render('shadow')
+    expect(shadow.html).toContain('<template shadowrootmode="open"><a href="/shadow">')
+    const repeat = await render('shadow')
+    expect(repeat.html).toEqual(shadow.html)
+    expect(repeat.shadowTemplateOffsets).toEqual(shadow.shadowTemplateOffsets)
   })
   it.each(['http://site.test', 'http://site.test/space here', 'http://síté.test/#fragment'])(
     'supplies the first document when Chrome normalizes %s',
@@ -1054,11 +1081,7 @@ describe.skipIf(!available)('isolated Chromium rendering', () => {
     }
   }, 30_000)
   const launchWith = (args: string[]) =>
-    puppeteer.launch({
-      executablePath,
-      headless: true,
-      args: ['--no-sandbox', '--remote-debugging-port=0', ...args],
-    })
+    launchTestBrowser(['--no-sandbox', '--remote-debugging-port=0', ...args])
   // Live listeners are the second signal: a browser with a network reaches them.
   it.each(['fetch', 'websocket', 'navigation', 'webrtc'] as const)(
     'refuses a browser that reaches the live worker %s canary',
@@ -1261,15 +1284,7 @@ describe.skipIf(!available)('isolated Chromium rendering', () => {
     30000,
   )
   it('refuses a browser with actual network access (when this machine has network)', async (context) => {
-    const networked = await puppeteer.launch({
-      executablePath,
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--remote-debugging-port=0',
-        '--disable-features=LocalNetworkAccessChecks',
-      ],
-    })
+    const networked = await launchWith(['--disable-features=LocalNetworkAccessChecks'])
     try {
       const result = await checkIsolation(networked)
       if (result.state !== 'has-network') {

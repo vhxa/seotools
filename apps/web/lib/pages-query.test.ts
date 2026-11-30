@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  exportHref,
   activeFilters,
   detailHref,
   filterAvailability,
@@ -13,7 +12,6 @@ import {
 } from './pages-query'
 
 const base: DetailQuery = {
-  state: null,
   crawl: null,
   view: 'pages',
   page: 1,
@@ -22,7 +20,6 @@ const base: DetailQuery = {
   search: '',
   issue: null,
   accepted: null,
-  acceptanceKind: null,
   status: null,
   type: null,
   indexability: null,
@@ -66,9 +63,7 @@ describe('parseDetailQuery', () => {
       direction: 'desc',
       search: 'blog',
       issue: 'title-missing',
-      state: null,
       accepted: null,
-      acceptanceKind: null,
       status: '4xx',
       type: 'redirect',
       indexability: 'unknown',
@@ -189,7 +184,6 @@ describe('detailHref', () => {
 
   it('round-trips through parseDetailQuery', () => {
     const query: DetailQuery = {
-      state: null,
       crawl: '0b3f6b5a-6b0c-4f0b-9a54-2f1f6c0c2f12',
       view: 'all',
       page: 5,
@@ -198,7 +192,6 @@ describe('detailHref', () => {
       search: '50% off & more',
       issue: 'description-missing',
       accepted: null,
-      acceptanceKind: null,
       status: '5xx',
       type: 'unknown',
       indexability: 'not-indexable',
@@ -443,7 +436,6 @@ describe('the filters that cannot apply', () => {
     expect(parseDetailQuery({ accepted: 'noindex', issue: 'noindex' })).toMatchObject({
       issue: 'noindex',
       accepted: null,
-      acceptanceKind: null,
     })
   })
 })
@@ -484,22 +476,6 @@ describe('the filters that are set', () => {
   })
 })
 
-it('round trips acceptance kind in list and export addresses and passes it to the database', () => {
-  const query = parseDetailQuery({ accepted: 'title-missing', acceptanceKind: 'rule' })
-  const href = detailHref('example.com', query)
-  const parsed = parseDetailQuery(
-    Object.fromEntries(new URL(href, 'https://example.com').searchParams),
-  )
-  expect(parsed.acceptanceKind).toBe('rule')
-  expect(exportHref('example.com', query, 'findings')).toContain('acceptanceKind=rule')
-  expect(listingOf(parsed, {})).toMatchObject({ accepted: 'title-missing', acceptanceKind: 'rule' })
-  expect(detailHref('example.com', query, withoutFilter('accepted'))).not.toContain(
-    'acceptanceKind',
-  )
-  expect(parseDetailQuery({ acceptanceKind: 'rule' }).acceptanceKind).toBeNull()
-  expect(parseDetailQuery({ accepted: 'all', acceptanceKind: 'unknown' }).acceptanceKind).toBeNull()
-})
-
 describe('the rendering filter', () => {
   it('is read, written and cleared like the others', () => {
     const query = parseDetailQuery({ rendering: 'incomplete' })
@@ -508,6 +484,19 @@ describe('the rendering filter', () => {
     expect(parseDetailQuery({ rendering: 'nonsense' }).rendering).toBeNull()
     expect(activeFilters(query)).toEqual(['rendering'])
     expect(withoutFilter('rendering')).toMatchObject({ rendering: null, page: 1 })
+  })
+
+  it('applies the truncated filter to HTML crawls with recorded truncation', () => {
+    const query = parseDetailQuery({ view: 'pages', rendering: 'truncated' })
+    const context = { auditData: true, rendered: false, servedTruncated: true }
+    expect(filterAvailability('pages', context).rendering).toBeNull()
+    expect(unappliedFilters(query, context)).toEqual({})
+    expect(listingOf(query, unappliedFilters(query, context))).toMatchObject({
+      rendering: 'truncated',
+    })
+    expect(unappliedFilters({ ...query, rendering: 'complete' }, context)).toMatchObject({
+      rendering: 'html-crawl',
+    })
   })
 
   it('does not apply to a crawl made without rendering, and says why', () => {

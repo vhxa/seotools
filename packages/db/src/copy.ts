@@ -260,6 +260,7 @@ export async function copySqliteToPostgres(
         .join(', ')}`,
     )
   }
+  await pg.unsafe(`ANALYZE ${tables.map(({ name }) => quote(name)).join(', ')}`)
   return summary
 }
 

@@ -82,6 +82,42 @@ test('a URL opens in a drawer and as a full page, with how it was found', async 
   await expect(page.getByText('https://example.com/products?sort=price').first()).toBeVisible()
 })
 
+// React hydrates as the pointer goes down: whatever moved then would leave the pointer over
+// something else and the click would be lost, so the server's render is already the final one.
+test('the URLs table stays where it is when the scripts arrive, with the issues panel open or folded', async ({
+  page,
+}) => {
+  let release = () => {}
+  let held = Promise.resolve()
+  await page.route('**/_next/static/**/*.js', async (route) => {
+    await held
+    await route.continue()
+  })
+  const expectNothingToMove = async (load: () => Promise<unknown>, panelButton: string) => {
+    held = new Promise((resolve) => {
+      release = resolve
+    })
+    await load()
+    const link = page.getByRole('link', { name: '/products?sort=price' }).first()
+    await expect(link).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const served = await link.boundingBox()
+    release()
+    // Only the scripts draw the panel's button.
+    await expect(page.getByRole('button', { name: panelButton })).toBeVisible()
+    expect(await link.boundingBox()).toEqual(served)
+  }
+
+  await expectNothingToMove(
+    () => page.goto(`${domain}/urls`, { waitUntil: 'commit' }),
+    'Fold the issues panel',
+  )
+  await page.getByRole('button', { name: 'Fold the issues panel' }).click()
+  await expect(page.getByRole('button', { name: 'Show the issues panel' })).toBeVisible()
+  // The choice is remembered, and the server knows it too.
+  await expectNothingToMove(() => page.reload({ waitUntil: 'commit' }), 'Show the issues panel')
+})
+
 test('the header search finds a URL of the domain and opens its detail', async ({ page }) => {
   await page.goto(`${domain}/issues`)
   await page.getByRole('combobox', { name: 'Search the URLs of this domain' }).fill('about')
@@ -583,30 +619,6 @@ test('the language chosen on the account is kept across sign-ins, and the name c
     await page.getByRole('button', { name: 'Guardar idioma' }).click()
     await expect(page.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible()
   }
-})
-
-test('an editor dismisses a finding and sees its saved state while recompute waits', async ({
-  page,
-}) => {
-  await page.goto(`${domain}/issues`)
-  const row = page.getByRole('link', { name: /Client error 4xx \(internal\)/ }).locator('..')
-  await row.getByRole('button', { name: 'Finding actions' }).click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByRole('textbox', { name: 'Note (optional)' }).fill('Known obsolete route')
-  page.once('dialog', (confirmation) => confirmation.accept())
-  await dialog.getByRole('button', { name: 'Dismiss across the domain' }).click()
-  await expect(dialog.getByRole('status')).toContainText('Saved')
-  await page.goto(`${domain}/settings/audit?tab=dismissed`)
-  await expect(page.getByRole('tab', { name: 'Dismissed', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
-  await expect(page.getByText(/Dismissed by Ada Admin/)).toBeVisible()
-  await expect(page.getByText('Note: Known obsolete route', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Restore to pending' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Restore to pending' }).click()
-  await expect(page.getByText('No saved finding states.')).toBeVisible()
-  await expect(page.getByText('Known obsolete route')).toHaveCount(0)
 })
 
 test('a rule starts from a template, is saved with its paths, and shows in the list in plain words', async ({

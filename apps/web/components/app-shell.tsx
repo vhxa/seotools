@@ -88,11 +88,12 @@ export function AppShell({
         </div>
       </div>
       {/* A page's own side panel (the URLs' issues): it sits on the sidebar's background, beside
-          the rounded panel, and takes no room while nothing is drawn in it. The page opens it
-          (`data-state`) and the width animates, like the main sidebar's. */}
+          the rounded panel, and takes no room unless the page asks for it. The page says so in its
+          own markup (`data-secondary-panel`), which the server renders, so nothing moves when the
+          scripts arrive. With `data-animate` the width animates, like the main sidebar's. */}
       <div
         id={SECONDARY_SLOT_ID}
-        className="hidden w-0 shrink-0 overflow-hidden xl:block xl:h-svh xl:transition-[width] xl:duration-200 xl:ease-linear xl:data-instant:transition-none xl:data-[state=open]:w-80"
+        className="hidden w-0 shrink-0 overflow-hidden xl:block xl:h-svh xl:ease-linear xl:group-has-[[data-secondary-panel=open]]/sidebar-wrapper:w-80 xl:group-has-[[data-secondary-panel][data-animate]]/sidebar-wrapper:transition-[width] xl:group-has-[[data-secondary-panel][data-animate]]/sidebar-wrapper:duration-200"
       />
     </SidebarProvider>
   )

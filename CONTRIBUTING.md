@@ -17,6 +17,10 @@ All of this must pass (it is what CI runs):
 pnpm format:check && pnpm lint && pnpm typecheck && pnpm db:check && pnpm release:check && pnpm test && pnpm build
 ```
 
+CI also runs the tests that need a browser (`pnpm test:integration`, about 15 minutes) and the
+smoke suite (`pnpm test:e2e`, after `pnpm build`); both need
+`pnpm exec playwright install chromium` once.
+
 A change to the database layer also needs the contract tests on PostgreSQL (`TEST_POSTGRES_URL`,
 see the README).
 

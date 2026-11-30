@@ -20,6 +20,7 @@ import {
   type ParsedSitemap,
 } from './extract'
 import {
+  bomCharset,
   FetchError,
   decodeSitemapBody,
   decodeText,
@@ -120,6 +121,7 @@ export function captureCrawlFile(input: {
   } else {
     const text = readTextFile(outcome)
     if (text !== null) {
+      if (outcome.body && bomCharset(outcome.body)) data.bom = true
       if (kind === 'feed') {
         const feed = parseFeed(text)
         if (feed) data.feed = feed

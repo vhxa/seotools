@@ -1,7 +1,7 @@
+import { sameExtraction } from '@seotools/core/crawl/extraction'
 import { CAPACITY_KEY, CAPACITY_UPGRADE_KEY } from '@seotools/core/capacity'
 import { recordRenderSlots, summarizeCapacity, type CapacityUpgrade } from '../capacity'
 import type { AnswerPair } from '@seotools/core/crawl/paired'
-import type { FindingStateRecord } from '../types'
 import type { BotTestResult } from '../types'
 import {
   emptyRenderCounts,
@@ -38,6 +38,7 @@ import {
   countDistinct,
   desc,
   eq,
+  getTableName,
   exists,
   getTableColumns,
   gt,
@@ -56,7 +57,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm'
-import { alias, type PgColumn } from 'drizzle-orm/pg-core'
+import { alias, type PgColumn, type PgTable } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
@@ -86,7 +87,6 @@ import {
   type AuditPlan,
   type AuditRuleRow,
   type PlanContext,
-  planFindingStates,
   planThresholds,
   thresholdColumns,
   thresholdsOf,
@@ -154,6 +154,8 @@ import {
   toCrawl,
   toHeartbeat,
   crawlStartColumns,
+  parseExtractionVersions,
+  recordExtractionVersion,
   recordRunBuild,
   toCrawlSchedule,
   toCrawlUrl,
@@ -257,10 +259,10 @@ const {
   crawlUrlHistory,
   crawlAnswerPairs,
   crawlUrlLinks,
+  crawlChangeSummaries,
   crawlComparisons,
   crawlComparisonUrls,
   priorityUrls,
-  findingStates,
   auditRules,
   domainAuditConfig,
   botTestRuns,
@@ -288,7 +290,11 @@ const urlColumns = {
   depth: crawlUrls.depth,
   responseTime: crawlUrls.responseTimeMs,
   bytes: crawlUrls.bytes,
+  data: crawlUrls.data,
 }
+
+/** Parameters of one insert built by `insertRows`, well under PostgreSQL's 65,535. */
+const INSERT_PARAMETERS = 30_000
 
 export function createPgDatabase(options: {
   url: string
@@ -296,6 +302,61 @@ export function createPgDatabase(options: {
 }): Database {
   const client = postgres(options.url, { max: 10, onnotice: () => {} })
   const db = drizzle(client, { schema })
+
+  /**
+   * Inserts rows in statements of as many rows as `INSERT_PARAMETERS` allows, each built once with
+   * placeholders and run for every full batch, in the caller's transaction: the rows a multi-row
+   * insert writes, without building its SQL again for every batch. Rows that do not all set the same
+   * columns go in the usual batches.
+   */
+  const insertRows = async <T extends PgTable>(
+    tx: Pick<typeof db, 'insert'>,
+    table: T,
+    rows: readonly T['$inferInsert'][],
+  ) => {
+    const first = rows[0]
+    if (!first) return
+    const columns = Object.keys(first)
+    const uniform = rows.every((row) => {
+      const values = row as Record<string, unknown>
+      return (
+        Object.keys(values).length === columns.length &&
+        columns.every((column) => values[column] !== undefined)
+      )
+    })
+    if (!uniform) {
+      for (const batch of chunk([...rows])) await tx.insert(table).values(batch)
+      return
+    }
+    const size = Math.max(1, Math.floor(INSERT_PARAMETERS / columns.length))
+    const statement = (count: number) =>
+      tx
+        .insert(table)
+        .values(
+          Array.from({ length: count }, (_, i) =>
+            Object.fromEntries(
+              columns.map((column) => [column, sql.placeholder(`${column}:${i}`)]),
+            ),
+          ) as T['$inferInsert'][],
+        )
+        .prepare(`insert_rows_${getTableName(table)}_${count}`)
+    // Only the full-size statement is prepared: the server keeps every prepared text for the life
+    // of the connection, and a leftover batch has a new size almost every time.
+    const full = rows.length >= size ? statement(size) : null
+    for (let start = 0; start < rows.length; start += size) {
+      const batch = rows.slice(start, start + size)
+      if (batch.length < size || !full) {
+        await tx.insert(table).values(batch)
+        continue
+      }
+      const values: Record<string, unknown> = {}
+      batch.forEach((row, i) => {
+        for (const column of columns)
+          values[`${column}:${i}`] = (row as Record<string, unknown>)[column]
+      })
+      await full.execute(values)
+    }
+  }
 
   async function checkMigrations(dir = options.defaultMigrationsDir()) {
     const [table] = await client`select to_regclass('drizzle.__drizzle_migrations') as name`
@@ -331,7 +392,7 @@ export function createPgDatabase(options: {
         .select({ urlHash: crawlUrlIssues.urlHash })
         .from(crawlUrlIssues)
         .where(and(eq(crawlUrlIssues.crawlId, crawlId), eq(crawlUrlIssues.issue, issue))),
-    withAccepted: (issue: string | null, kind?: 'rule' | 'dismissal') =>
+    withAccepted: (issue: string | null) =>
       db
         .select({ urlHash: crawlUrlAcceptedIssues.urlHash })
         .from(crawlUrlAcceptedIssues)
@@ -339,68 +400,8 @@ export function createPgDatabase(options: {
           and(
             eq(crawlUrlAcceptedIssues.crawlId, crawlId),
             issue === null ? undefined : eq(crawlUrlAcceptedIssues.issue, issue),
-            kind === 'dismissal'
-              ? like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%')
-              : kind === 'rule'
-                ? not(like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%'))
-                : undefined,
           ),
         ),
-    withState: (state: string, issue?: string) => {
-      if (state === 'dismissed')
-        return db
-          .select({ urlHash: crawlUrlAcceptedIssues.urlHash })
-          .from(crawlUrlAcceptedIssues)
-          .where(
-            and(
-              eq(crawlUrlAcceptedIssues.crawlId, crawlId),
-              issue ? eq(crawlUrlAcceptedIssues.issue, issue) : undefined,
-              like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%'),
-            ),
-          )
-      const specific = alias(findingStates, 'specific_finding_state')
-      const progress = exists(
-        db
-          .select({ id: findingStates.id })
-          .from(findingStates)
-          .innerJoin(crawls, eq(crawls.domainId, findingStates.domainId))
-          .where(
-            and(
-              eq(crawls.id, crawlId),
-              eq(findingStates.issue, crawlUrlIssues.issue),
-              eq(findingStates.state, 'in-progress'),
-              or(
-                eq(findingStates.urlHash, crawlUrlIssues.urlHash),
-                and(
-                  isNull(findingStates.urlHash),
-                  notExists(
-                    db
-                      .select({ id: specific.id })
-                      .from(specific)
-                      .where(
-                        and(
-                          eq(specific.domainId, findingStates.domainId),
-                          eq(specific.issue, findingStates.issue),
-                          eq(specific.urlHash, crawlUrlIssues.urlHash),
-                        ),
-                      ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      )
-      return db
-        .select({ urlHash: crawlUrlIssues.urlHash })
-        .from(crawlUrlIssues)
-        .where(
-          and(
-            eq(crawlUrlIssues.crawlId, crawlId),
-            issue ? eq(crawlUrlIssues.issue, issue) : undefined,
-            state === 'in-progress' ? progress : not(progress),
-          ),
-        )
-    },
     withAudit: (filter: Parameters<typeof crawlAuditWhere>[2]) =>
       db
         .select({ urlHash: crawlUrlAudit.urlHash })
@@ -692,9 +693,9 @@ export function createPgDatabase(options: {
 
   /** Two different full crawls of the domain that finished with results and still have them. */
   const comparablePair = async (domainId: string, baseId: string, targetId: string) => {
-    if (baseId === targetId) return false
+    if (baseId === targetId) return null
     const rows = await db
-      .select({ pruned: crawls.pruned })
+      .select({ pruned: crawls.pruned, extractionVersions: crawls.extractionVersions })
       .from(crawls)
       .where(
         and(
@@ -704,7 +705,14 @@ export function createPgDatabase(options: {
           inArray(crawls.id, [baseId, targetId]),
         ),
       )
-    return rows.length === 2 && rows.every((row) => !row.pruned)
+    const [first, second] = rows
+    if (!first || !second || first.pruned || second.pruned) return null
+    return {
+      comparableExtraction: sameExtraction(
+        parseExtractionVersions(first.extractionVersions),
+        parseExtractionVersions(second.extractionVersions),
+      ),
+    }
   }
 
   type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -765,7 +773,6 @@ export function createPgDatabase(options: {
       rows: AuditRuleRow[],
       context: PlanContext,
       config: AuditStateRow | undefined,
-      states: FindingStateRecord[],
     ) => AuditPlan,
   ) =>
     ensureAuditConfig(domainId).then(() =>
@@ -784,28 +791,11 @@ export function createPgDatabase(options: {
           .from(auditRules)
           .where(eq(auditRules.domainId, domainId))
           .orderBy(asc(auditRules.createdAt), asc(auditRules.id))
-        const stateRows = await tx
-          .select()
-          .from(findingStates)
-          .where(eq(findingStates.domainId, domainId))
         const decided = plan(
           rows,
           { now, newId: randomUUID, languages: languagesOf(config) },
           config,
-          stateRows,
         )
-        if (decided.ok && decided.states) {
-          const kept = new Set(decided.states.map((r) => r.id))
-          for (const row of stateRows)
-            if (!kept.has(row.id))
-              await tx.delete(findingStates).where(eq(findingStates.id, row.id))
-          for (const row of decided.states) {
-            const before = stateRows.find((r) => r.id === row.id)
-            if (!before) await tx.insert(findingStates).values(row)
-            else if (before !== row)
-              await tx.update(findingStates).set(row).where(eq(findingStates.id, row.id))
-          }
-        }
         if (decided.ok && planChanges(decided)) {
           for (const change of inApplyOrder(decided.changes)) {
             if (change.op === 'delete')
@@ -882,6 +872,17 @@ export function createPgDatabase(options: {
   const refOf = async (crawlId: string) =>
     (await db.select({ ref: crawls.ref }).from(crawls).where(eq(crawls.id, crawlId)))[0]?.ref ??
     null
+
+  /** The numbers (`seq`) of these URLs of a crawl, to their hashes; URLs without one are left out. */
+  const sourceSeqs = async (crawlId: string, urlHashes: string[]) =>
+    new Map(
+      (
+        await db
+          .select({ seq: crawlUrls.seq, urlHash: crawlUrls.urlHash })
+          .from(crawlUrls)
+          .where(and(eq(crawlUrls.crawlId, crawlId), inArray(crawlUrls.urlHash, urlHashes)))
+      ).flatMap(({ seq, urlHash }) => (seq === null ? [] : [[seq, urlHash] as const])),
+    )
 
   /** Where the links of a URL of a crawl are (`ref` and `seq`), or `null` when it has none. */
   const linkScope = async (crawlId: string, urlHash: string): Promise<LinkScope | null> => {
@@ -2340,7 +2341,7 @@ export function createPgDatabase(options: {
         return rows.map(toCrawl)
       },
 
-      async markRunning(id, build, renderSlots) {
+      async markRunning(id, build, renderSlots, extractionVersion) {
         return db.transaction(async (tx) => {
           const active = and(eq(crawls.id, id), isNotNull(crawls.activeKey))
           const [current] = await tx.select().from(crawls).where(active).for('update')
@@ -2357,6 +2358,14 @@ export function createPgDatabase(options: {
               runBuilds: build
                 ? recordRunBuild(current.runBuilds, build, current.startedAt !== null)
                 : current.runBuilds,
+              extractionVersions:
+                extractionVersion === undefined
+                  ? undefined
+                  : recordExtractionVersion(
+                      current.extractionVersions,
+                      extractionVersion,
+                      current.startedAt !== null,
+                    ),
             })
             .where(active)
             .returning()
@@ -2500,6 +2509,8 @@ export function createPgDatabase(options: {
               const ref = crawl.ref
               // Why URLs differ goes with the results it explains: the header first (a run that is
               // saving holds it), then its rows, so no row outlives it.
+              // What changed since the crawl before is only kept for crawls with their results.
+              await tx.delete(crawlChangeSummaries).where(eq(crawlChangeSummaries.targetRef, ref))
               const headers = await tx
                 .delete(crawlComparisons)
                 .where(or(eq(crawlComparisons.baseRef, ref), eq(crawlComparisons.targetRef, ref)))
@@ -3140,6 +3151,15 @@ export function createPgDatabase(options: {
         }))
       },
 
+      async listUrlHashes(query) {
+        const rows = await db
+          .select({ urlHash: crawlUrls.urlHash })
+          .from(crawlUrls)
+          .where(crawlUrlWhere(urlColumns, query, subqueries(query.crawlId)))
+          .orderBy(...crawlUrlOrder(urlColumns))
+        return rows.map((row) => row.urlHash)
+      },
+
       async countListed(query) {
         const row = (
           await db
@@ -3442,29 +3462,44 @@ export function createPgDatabase(options: {
       async linksFrom(crawlId, sourceHashes) {
         const ref = await refOf(crawlId)
         if (ref === null) return []
-        const sources = alias(crawlUrls, 'sources')
         const targets = alias(crawlUrls, 'targets')
+        // Each link's target by its number, one index lookup per link: a join can scan every URL
+        // of the crawl for each batch.
+        const targetHash = sql<string | null>`(${db
+          .select({ urlHash: targets.urlHash })
+          .from(targets)
+          .where(and(eq(targets.crawlId, crawlId), eq(targets.seq, crawlUrlLinks.target)))})`
         const found: CrawlLink[] = []
         for (const batch of chunk(sourceHashes)) {
+          // The sources' numbers first, then their links by the links' primary key: each link is read
+          // once, never every link of the crawl for each batch.
+          const hashOf = await sourceSeqs(crawlId, batch)
+          if (hashOf.size === 0) continue
           const rows = await db
             .select({
-              sourceHash: sources.urlHash,
-              targetHash: targets.urlHash,
+              source: crawlUrlLinks.source,
+              targetHash,
               kind: crawlUrlLinks.kind,
               rendered: crawlUrlLinks.rendered,
             })
             .from(crawlUrlLinks)
-            .innerJoin(
-              sources,
-              and(eq(sources.crawlId, crawlId), eq(sources.seq, crawlUrlLinks.source)),
+            .where(
+              and(
+                eq(crawlUrlLinks.crawlRef, ref),
+                inArray(crawlUrlLinks.source, [...hashOf.keys()]),
+              ),
             )
-            .innerJoin(
-              targets,
-              and(eq(targets.crawlId, crawlId), eq(targets.seq, crawlUrlLinks.target)),
-            )
-            .where(and(eq(crawlUrlLinks.crawlRef, ref), inArray(sources.urlHash, batch)))
-          for (const { rendered, ...row } of rows as CrawlLink[])
-            found.push({ ...row, ...(rendered ? { rendered } : {}) })
+            .orderBy(asc(crawlUrlLinks.source), asc(crawlUrlLinks.target), asc(crawlUrlLinks.kind))
+          for (const { source, targetHash, kind, rendered } of rows) {
+            // A target the crawl has no row for is not a link of it.
+            if (targetHash === null) continue
+            found.push({
+              sourceHash: hashOf.get(source)!,
+              targetHash,
+              kind: kind as CrawlLinkKind,
+              ...(rendered ? { rendered } : {}),
+            })
+          }
         }
         return found
       },
@@ -3557,13 +3592,11 @@ export function createPgDatabase(options: {
             return false
           }
           await tx.delete(crawlUrlIssues).where(eq(crawlUrlIssues.crawlId, crawlId))
-          for (const batch of chunk(issueRows)) await tx.insert(crawlUrlIssues).values(batch)
+          await insertRows(tx, crawlUrlIssues, issueRows)
           await tx.delete(crawlUrlAcceptedIssues).where(eq(crawlUrlAcceptedIssues.crawlId, crawlId))
-          for (const batch of chunk(acceptedRows)) {
-            await tx.insert(crawlUrlAcceptedIssues).values(batch)
-          }
+          await insertRows(tx, crawlUrlAcceptedIssues, acceptedRows)
           await tx.delete(crawlUrlAudit).where(eq(crawlUrlAudit.crawlId, crawlId))
-          for (const batch of chunk(auditRows)) await tx.insert(crawlUrlAudit).values(batch)
+          await insertRows(tx, crawlUrlAudit, auditRows)
           await tx
             .update(crawls)
             .set({
@@ -3575,6 +3608,7 @@ export function createPgDatabase(options: {
                 audit: audit.pages,
               }),
               analysisBuild: build ? JSON.stringify(build) : null,
+              analysisToken: randomUUID(),
             })
             .where(eq(crawls.id, crawlId))
           return true
@@ -3652,23 +3686,14 @@ export function createPgDatabase(options: {
         return found
       },
 
-      async acceptedCounts(crawlId, kind) {
+      async acceptedCounts(crawlId) {
         const rows = await db
           .select({
             issue: crawlUrlAcceptedIssues.issue,
             pages: countDistinct(crawlUrlAcceptedIssues.urlHash),
           })
           .from(crawlUrlAcceptedIssues)
-          .where(
-            and(
-              eq(crawlUrlAcceptedIssues.crawlId, crawlId),
-              kind === 'dismissal'
-                ? like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%')
-                : kind === 'rule'
-                  ? not(like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%'))
-                  : undefined,
-            ),
-          )
+          .where(eq(crawlUrlAcceptedIssues.crawlId, crawlId))
           .groupBy(crawlUrlAcceptedIssues.issue)
         return rows.map(({ issue, pages }) => ({ issue, pages: Number(pages) }))
       },
@@ -3789,7 +3814,8 @@ export function createPgDatabase(options: {
       },
 
       async compareCounts({ domainId, baseId, targetId, view }) {
-        if (!(await comparablePair(domainId, baseId, targetId))) return null
+        const comparison = await comparablePair(domainId, baseId, targetId)
+        if (!comparison) return null
         const differences = findingDifferences(baseId, targetId)
         const count = sql<number>`count(*)`
         const join = (otherId: string) =>
@@ -3816,7 +3842,7 @@ export function createPgDatabase(options: {
         )
         const sides = { target: crawlUrls, base: otherUrls }
         const changed = (change: Parameters<typeof changeCondition>[0]) =>
-          sql<number>`sum(case when ${changeCondition(change, sides, pgDiffers, differences)} then 1 else 0 end)`
+          sql<number>`sum(case when ${changeCondition(change, sides, pgDiffers, differences, comparison.comparableExtraction)} then 1 else 0 end)`
         const [added, missing, unrequested, compared] = await Promise.all([
           only(targetId, baseId),
           only(baseId, targetId),
@@ -3874,7 +3900,8 @@ export function createPgDatabase(options: {
       },
 
       async compareUrls({ limit, offset, ...query }) {
-        if (!(await comparablePair(query.domainId, query.baseId, query.targetId))) return []
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return []
         const pair =
           query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
             ? await explainedPair(query.baseId, query.targetId)
@@ -3924,6 +3951,7 @@ export function createPgDatabase(options: {
               otherUrls,
               pgDiffers,
               findingDifferences(query.baseId, query.targetId),
+              comparison.comparableExtraction,
               pair ? reasonFilter(query.change, query.reason) : undefined,
             ),
           )
@@ -3935,8 +3963,57 @@ export function createPgDatabase(options: {
         )
       },
 
+      async listCompared(query, limit) {
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return []
+        const pair =
+          query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
+            ? await explainedPair(query.baseId, query.targetId)
+            : null
+        const columns = { urlHash: crawlUrls.urlHash, url: crawlUrls.url }
+        if (query.change === 'configuration') {
+          if (!pair) return []
+          const list = explanationList(query, pair)
+          const listed = db
+            .select(columns)
+            .from(crawlComparisonUrls)
+            .innerJoin(crawlUrls, list.join)
+            .where(list.where)
+            .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+          return await (limit === undefined ? listed : listed.limit(limit))
+        }
+        const plan = comparePlan(query)
+        const listed = db
+          .select(columns)
+          .from(crawlUrls)
+          .leftJoin(
+            otherUrls,
+            and(eq(otherUrls.crawlId, plan.otherCrawlId), eq(otherUrls.urlHash, crawlUrls.urlHash)),
+          )
+          .leftJoin(
+            crawlComparisonUrls,
+            pair
+              ? and(ofPair(pair), eq(crawlComparisonUrls.urlHash, crawlUrls.urlHash))
+              : sql`false`,
+          )
+          .where(
+            compareWhere(
+              query,
+              crawlUrls,
+              otherUrls,
+              pgDiffers,
+              findingDifferences(query.baseId, query.targetId),
+              comparison.comparableExtraction,
+              pair ? reasonFilter(query.change, query.reason) : undefined,
+            ),
+          )
+          .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+        return await (limit === undefined ? listed : listed.limit(limit))
+      },
+
       async countCompared(query) {
-        if (!(await comparablePair(query.domainId, query.baseId, query.targetId))) return 0
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return 0
         const pair =
           query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
             ? await explainedPair(query.baseId, query.targetId)
@@ -3965,6 +4042,7 @@ export function createPgDatabase(options: {
           otherUrls,
           pgDiffers,
           findingDifferences(query.baseId, query.targetId),
+          comparison.comparableExtraction,
           pair ? reasonFilter(query.change, query.reason) : undefined,
         )
         const [row] = pair
@@ -3976,6 +4054,33 @@ export function createPgDatabase(options: {
               .where(where)
           : await base.where(where)
         return sumOf(row?.count)
+      },
+
+      async changeSummary(targetId) {
+        const [row] = await db
+          .select({ key: crawlChangeSummaries.key, summary: crawlChangeSummaries.summary })
+          .from(crawlChangeSummaries)
+          .innerJoin(crawls, eq(crawls.ref, crawlChangeSummaries.targetRef))
+          .where(eq(crawls.id, targetId))
+        return row ?? null
+      },
+
+      async saveChangeSummary({ targetId, key, summary, now = new Date() }) {
+        return db.transaction(async (tx) => {
+          // Shared, as a comparison's claim holds it: a prune of the crawl waits, or goes first.
+          const [crawl] = await tx
+            .select({ ref: crawls.ref, pruned: crawls.pruned })
+            .from(crawls)
+            .where(eq(crawls.id, targetId))
+            .for('share')
+          if (!crawl || crawl.ref === null || crawl.pruned) return false
+          const values = { targetRef: crawl.ref, key, summary, computedAt: now }
+          await tx
+            .insert(crawlChangeSummaries)
+            .values(values)
+            .onConflictDoUpdate({ target: crawlChangeSummaries.targetRef, set: values })
+          return true
+        })
       },
 
       async comparisonHeader({ domainId, baseId, targetId }) {
@@ -4681,15 +4786,8 @@ export function createPgDatabase(options: {
     },
 
     audit: {
-      async setFindingStates(input) {
-        return changeRules(input.domainId, (_rules, context, _config, states) =>
-          planFindingStates(states, input, context),
-        )
-      },
       async config(domainId) {
         return readAuditConfig({
-          states: async () =>
-            db.select().from(findingStates).where(eq(findingStates.domainId, domainId)),
           state: async () =>
             (
               await db

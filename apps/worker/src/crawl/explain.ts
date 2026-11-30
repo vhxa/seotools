@@ -1,4 +1,5 @@
 import type { Logger } from '@seotools/core'
+import { refreshChangeSummary } from './change-summary'
 import {
   comparisonBaseOf,
   explainPair,
@@ -51,6 +52,7 @@ export async function explainLatestPair(input: {
     if (!input.signal?.aborted) await db.crawls.requestComparison(pair).catch(() => undefined)
     throw error
   }
+  if (outcome === 'done') await refreshChangeSummary(db, target.domainId, { log })
   const ms = Math.round(performance.now() - started)
   log.info({ baseId: base.id, targetId: target.id, outcome, ms }, 'worked out why URLs differ')
   return { outcome, ms }

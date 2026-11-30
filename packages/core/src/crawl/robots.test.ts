@@ -122,6 +122,24 @@ describe('isRobotsAllowed', () => {
     expect(isRobotsAllowed(robots, 'Tie', '/a')).toBe(true)
   })
 
+  it.each(['index.htm', 'index.html', 'index.html$'])(
+    'uses the directory fallback for an Allow rule ending in %s',
+    (index) => {
+      const rules = parseRobots(`User-agent: *\nDisallow: /\nAllow: /café/${index}`)
+      expect(isRobotsAllowed(rules, 'Googlebot', '/caf%C3%A9/')).toBe(true)
+      expect(isRobotsAllowed(rules, 'Googlebot', '/caf%C3%A9/index.html')).toBe(true)
+      expect(isRobotsAllowed(rules, 'Googlebot', '/caf%C3%A9/?page=2')).toBe(false)
+      expect(isRobotsAllowed(rules, 'Googlebot', '/caf%C3%A9/other')).toBe(false)
+    },
+  )
+
+  it('ranks the directory fallback by its own length and only uses it for Allow', () => {
+    const stronger = parseRobots('User-agent: *\nDisallow: /café/*$\nAllow: /café/index.html')
+    expect(isRobotsAllowed(stronger, 'Googlebot', '/caf%C3%A9/')).toBe(false)
+    const disallow = parseRobots('User-agent: *\nDisallow: /café/index.html')
+    expect(isRobotsAllowed(disallow, 'Googlebot', '/caf%C3%A9/')).toBe(true)
+  })
+
   it('allows everything when no group applies', () => {
     expect(isRobotsAllowed(parseRobots('User-agent: a\nDisallow: /'), 'b', '/x')).toBe(true)
   })
@@ -152,5 +170,41 @@ describe('robotsAccess', () => {
     const robots = parseRobots('User-agent: *\nDisallow: /\n\nUser-agent: GPTBot\nAllow: /')
     expect(robotsAccess(robots, 'GPTBot').access).toBe('allowed')
     expect(robotsAccess(robots, '*').access).toBe('blocked')
+  })
+})
+
+describe('non-ASCII and escaped rules (Google robots.cc MaybeEscapePattern)', () => {
+  it('percent-encodes non-ASCII rule characters as UTF-8 with uppercase hex', () => {
+    const robots = parseRobots('User-agent: *\nDisallow: /búsqueda')
+    expect(isRobotsAllowed(robots, 'Googlebot', '/b%C3%BAsqueda')).toBe(false)
+    expect(isRobotsAllowed(robots, 'Googlebot', '/b%C3%BAsqueda/x?q=1')).toBe(false)
+    expect(isRobotsAllowed(robots, 'Googlebot', '/busqueda')).toBe(true)
+    expect(matchesRobotsPattern('/日本', '/%E6%97%A5%E6%9C%AC/x')).toBe(true)
+  })
+
+  it('uppercases escapes of the rule but compares the path as requested', () => {
+    expect(matchesRobotsPattern('/b%c3%basqueda', '/b%C3%BAsqueda')).toBe(true)
+    // Like Google's AllowedByRobots, the requested path is not normalized.
+    expect(matchesRobotsPattern('/b%C3%BAsqueda', '/b%c3%basqueda')).toBe(false)
+    expect(matchesRobotsPattern('/búsqueda', '/b%c3%basqueda')).toBe(false)
+    // `%` not followed by two hex digits is left as it is.
+    expect(matchesRobotsPattern('/100%zz', '/100%zz')).toBe(true)
+  })
+
+  it('keeps wildcards and end anchors around escaped characters', () => {
+    const robots = parseRobots(
+      'User-agent: *\nDisallow: /búsqueda*privada$\nAllow: /b%c3%basqueda/publica-privada$',
+    )
+    expect(isRobotsAllowed(robots, 'Googlebot', '/b%C3%BAsqueda-muy-privada')).toBe(false)
+    expect(isRobotsAllowed(robots, 'Googlebot', '/b%C3%BAsqueda/publica-privada')).toBe(true)
+    expect(isRobotsAllowed(robots, 'Googlebot', '/b%C3%BAsqueda-privada?q=yes')).toBe(true)
+  })
+
+  it('compares rule lengths after escaping, so equal escaped rules tie and allow wins', () => {
+    const tie = parseRobots('User-agent: *\nDisallow: /b%c3%basqueda\nAllow: /búsqueda')
+    expect(isRobotsAllowed(tie, 'Googlebot', '/b%C3%BAsqueda')).toBe(true)
+    // `/ñ` is 7 characters once escaped, longer than `/%C3*`.
+    const longer = parseRobots('User-agent: *\nAllow: /%C3*\nDisallow: /ñ')
+    expect(isRobotsAllowed(longer, 'Googlebot', '/%C3%B1')).toBe(false)
   })
 })

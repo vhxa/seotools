@@ -108,14 +108,6 @@ export function describeLifecycle(
         enabled: true,
         nextRunAt: new Date(Date.now() + DAY),
       })
-      await db.audit.setFindingStates({
-        domainId,
-        issue: 'title-missing',
-        urlHashes: [null],
-        state: 'in-progress',
-        note: '',
-        setBy: member.id,
-      })
       await db.priorityUrls.add({ domainId, url })
       await db.audit.saveRule({
         domainId,
@@ -325,6 +317,8 @@ export function describeLifecycle(
           },
         ],
       })
+      // What changed since the crawl before, as the worker stores it.
+      await db.crawls.saveChangeSummary({ targetId: crawl.id, key: 'key', summary: '{}' })
       await db.alerts.save({
         userId: member.id,
         locale: 'en',
@@ -476,16 +470,6 @@ export function describeLifecycle(
             nextRunAt: new Date(),
           }),
         )
-        await refused(
-          db.audit.setFindingStates({
-            domainId: site.domainId,
-            issue: 'title-missing',
-            urlHashes: [null],
-            state: 'dismissed',
-            note: '',
-            setBy: '',
-          }),
-        )
         await refused(db.priorityUrls.add({ domainId: site.domainId, url: `${site.url}new` }))
         await refused(
           db.priorityUrls.remove({ domainId: site.domainId, urlHash: crawlUrlHash(site.url) }),
@@ -612,6 +596,7 @@ export function describeLifecycle(
         expect(tables).toEqual(
           expect.arrayContaining([
             'audit_rules',
+            'crawl_change_summaries',
             'crawl_comparison_urls',
             'crawl_comparisons',
             'crawl_files',

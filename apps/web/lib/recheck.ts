@@ -9,6 +9,7 @@ import {
   type VerificationComparison,
 } from '@seotools/core'
 import type { Verification, VerifiedUrl } from '@seotools/db'
+import { LEGACY_EXTRACTION_VERSION, sameExtraction } from '@seotools/core/crawl/extraction'
 
 export type RecheckUrlsError = 'none' | 'invalid' | 'tooMany'
 
@@ -58,6 +59,7 @@ export interface RecheckView {
    * configurations, a finding could appear or go away only because the rules moved.
    */
   comparison: VerificationComparison | null
+  extractionChanged: boolean
   notComparable: 'rules-changed' | 'not-analysed' | null
 }
 
@@ -73,11 +75,14 @@ export function viewRecheck(input: {
     auditVersion: number | null
     pagesByWorstIssue: unknown
     auditSnapshot?: { unobserved?: string[] | undefined } | null
+    extractionVersions?: readonly number[] | null | undefined
   }
   /** When the crawl requested this URL. */
   crawledAt: Date | null
   /** The issues the crawl found at this URL. */
   crawlIssues: readonly string[]
+  /** Legacy acceptances cannot establish that a finding was absent in the full crawl. */
+  legacyAccepted?: readonly string[]
   /** The version of the audit configuration in force now. */
   configVersion: number
 }): RecheckView | null {
@@ -88,18 +93,25 @@ export function viewRecheck(input: {
   const analysed = crawl.pagesByWorstIssue !== null
   const sameRules = (crawl.auditVersion ?? 0) === verified.auditVersion
   const comparable = analysed && sameRules
+  const extractionChanged =
+    comparable &&
+    !sameExtraction(crawl.extractionVersions, [
+      verified.outcome.extractionVersion ?? LEGACY_EXTRACTION_VERSION,
+    ])
   return {
     verified,
     verifiedAt: verified.fetchedAt,
     current: verified.auditVersion === input.configVersion,
+    extractionChanged,
     comparison: comparable
       ? compareWithCrawl({
           renderedBase: input.crawl.rendering?.mode === 'rendered',
+          extractionChanged,
           crawl: input.crawlIssues,
           recheck: verified.outcome.findings.map((finding) => finding.issue),
           unchecked: verified.outcome.unchecked,
           accepted: (verified.outcome.accepted ?? []).map((finding) => finding.issue),
-          unobserved: crawl.auditSnapshot?.unobserved ?? [],
+          unobserved: [...(crawl.auditSnapshot?.unobserved ?? []), ...(input.legacyAccepted ?? [])],
         })
       : null,
     notComparable: comparable ? null : analysed ? 'rules-changed' : 'not-analysed',

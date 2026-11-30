@@ -75,6 +75,7 @@ export function analyseResponse(input: {
   response: FetchedResponse
   /** Browser DOM serialization is already Unicode, independent of the served charset. */
   renderedHtml?: string
+  shadowTemplateOffsets?: readonly number[]
   /** Address of the retained document after a same-document history change. */
   renderedDocumentUrl?: string
   /** The render policy can drop crawl links while retaining facts about the observed elements. */
@@ -193,8 +194,14 @@ export function analyseResponse(input: {
     kind = 'page'
     if (body) {
       const html = input.renderedHtml ?? decodeText(body, contentType)
-      const page = extractHtml(html, item.url, input.keepLink, input.renderedDocumentUrl)
-      const extracted = extractCustom(html, input.extractors ?? [])
+      const page = extractHtml(
+        html,
+        item.url,
+        input.keepLink,
+        input.renderedDocumentUrl,
+        input.shadowTemplateOffsets,
+      )
+      const extracted = extractCustom(html, input.extractors ?? [], input.shadowTemplateOffsets)
       if (Object.keys(extracted).length > 0) data.extracted = extracted
       // Before the links, which include them: the first source a URL is found under is the one.
       if (item.source === 'seed' || item.source === 'redirect') {

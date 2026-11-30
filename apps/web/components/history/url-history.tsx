@@ -1,3 +1,4 @@
+import { sameExtraction } from '@seotools/core/crawl/extraction'
 import {
   fieldChanges,
   issueTimelines,
@@ -50,7 +51,15 @@ const CELL_STYLES: Record<Observation['presence'], string> = {
 }
 
 /** Findings of a URL in each crawl, as a strip from the oldest crawl to the newest. */
-function Strip({ cells, crawls }: { cells: Observation[]; crawls: Crawl[] }) {
+function Strip({
+  cells,
+  crawls,
+  accepted,
+}: {
+  cells: Observation[]
+  crawls: Crawl[]
+  accepted: ReadonlySet<string>
+}) {
   const t = useTranslations('CrawlHistory.url.cells')
   const reasonText = useReasonText()
   const when = useCrawlMoment()
@@ -59,7 +68,8 @@ function Strip({ cells, crawls }: { cells: Observation[]; crawls: Crawl[] }) {
       {cells.map((cell, index) => {
         const crawl = crawls[index]
         if (!crawl) return null
-        const label = t(cell.presence === 'unknown' ? 'unknown' : cell.presence, {
+        const historicalAcceptance = accepted.has(crawl.id)
+        const label = t(historicalAcceptance ? 'accepted' : cell.presence, {
           when: when(crawl),
           reason: cell.presence === 'unknown' ? reasonText([cell.reason]) : '',
         })
@@ -67,7 +77,12 @@ function Strip({ cells, crawls }: { cells: Observation[]; crawls: Crawl[] }) {
           <span
             key={crawl.id}
             title={label}
-            className={cn('size-3 rounded-[3px] border', CELL_STYLES[cell.presence])}
+            className={cn(
+              'size-3 rounded-[3px] border',
+              historicalAcceptance
+                ? 'border-muted-foreground/50 bg-muted-foreground/20'
+                : CELL_STYLES[cell.presence],
+            )}
           >
             <span className="sr-only">{label}</span>
           </span>
@@ -105,7 +120,17 @@ export function UrlHistory({
   const traceOf = (crawl: Crawl) => index.get(`${crawl.id}:${urlHash}`)
   const defaultCompare = parseCompareQuery({})
 
-  const timelines = issueTimelines(evidence, reportedIssues(evidence)).sort((a, b) =>
+  const reported = reportedIssues(evidence)
+  const historicalAcceptances = new Map<string, Set<string>>()
+  for (const trace of traces) {
+    for (const issue of trace.legacyDismissals ?? []) {
+      reported.add(issue)
+      const accepted = historicalAcceptances.get(issue)
+      if (accepted) accepted.add(trace.crawlId)
+      else historicalAcceptances.set(issue, new Set([trace.crawlId]))
+    }
+  }
+  const timelines = issueTimelines(evidence, reported).sort((a, b) =>
     isPageIssueId(a.issue) && isPageIssueId(b.issue)
       ? compareIssueSeverity(a.issue, b.issue) || (a.issue < b.issue ? -1 : 1)
       : a.issue < b.issue
@@ -125,7 +150,12 @@ export function UrlHistory({
       let changes: FieldChange[] = []
       let presence: 'added' | 'missing' | null = null
       if (keepsUrlHistory(crawl) && previous) {
-        if (trace && previousTrace) changes = fieldChanges(previousTrace.snapshot, trace.snapshot)
+        if (trace && previousTrace)
+          changes = fieldChanges(
+            previousTrace.snapshot,
+            trace.snapshot,
+            sameExtraction(previous.extractionVersions, crawl.extractionVersions),
+          )
         else if (trace) presence = 'added'
         else if (previousTrace) presence = 'missing'
       }
@@ -274,7 +304,11 @@ export function UrlHistory({
               {timelines.map((timeline) => (
                 <li key={timeline.issue} className="grid gap-1.5">
                   <IssueBadge issue={timeline.issue} />
-                  <Strip cells={timeline.cells} crawls={crawls} />
+                  <Strip
+                    cells={timeline.cells}
+                    crawls={crawls}
+                    accepted={historicalAcceptances.get(timeline.issue) ?? new Set()}
+                  />
                   <span className="flex flex-wrap gap-x-4 gap-y-1">
                     {timeline.events.flatMap((event, position) => {
                       const crawl = crawls[position]

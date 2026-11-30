@@ -1,3 +1,4 @@
+import { sameExtraction } from './extraction'
 import { defaultCrawlerUserAgent, type CrawlSettings } from './settings'
 
 /** Discovery and request settings captured when a crawl is queued. No request credentials. */
@@ -42,6 +43,7 @@ export interface CrawlDiscoveryInput {
   discoverySettings: CrawlDiscoverySettings | null
   rendering: { mode: 'html' | 'rendered'; waitMs: number; omittedHosts?: string[] } | null
   ignoredParameters?: string[]
+  extractionVersions?: readonly number[] | null
 }
 
 const discoveryKeys = [
@@ -71,6 +73,7 @@ export type CrawlDiscoveryDifference = {
     | 'renderWaitMs'
     | 'renderOmittedHosts'
     | 'ignoredParameters'
+    | 'extractionVersion'
   status: 'different' | 'unknown'
 }
 
@@ -104,6 +107,8 @@ export function compareCrawlDiscovery(
   compare('renderWaitMs', from.rendering?.waitMs, to.rendering?.waitMs)
   compare('renderOmittedHosts', from.rendering?.omittedHosts, to.rendering?.omittedHosts)
   compare('ignoredParameters', from.ignoredParameters, to.ignoredParameters)
+  if (!sameExtraction(from.extractionVersions, to.extractionVersions))
+    differences.push({ setting: 'extractionVersion', status: 'different' })
   for (const key of discoveryKeys)
     compare(key, from.discoverySettings?.[key], to.discoverySettings?.[key])
   return differences

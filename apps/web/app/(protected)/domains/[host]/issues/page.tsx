@@ -1,6 +1,4 @@
 import { Incidents } from '@/components/incidents'
-import { FindingStateActions } from '@/components/audit/finding-state-actions'
-import { FindingStatesList } from '@/components/audit/finding-states-list'
 import { issuePairReasons } from '@seotools/core/crawl/compare'
 import { auditResultsState } from '@seotools/core/crawl/audit'
 import { ANY_ACCEPTED } from '@seotools/core/crawl/acceptance'
@@ -11,7 +9,8 @@ import {
   PAGE_ISSUES,
   type PageIssueId,
 } from '@seotools/core/crawl/issues'
-import { compareWithPrevious } from '@seotools/db'
+import { compareWithPreviousStored } from '@seotools/db'
+import { getBuildInfo } from '@/lib/build-info'
 import { SearchIcon } from 'lucide-react'
 import Link from 'next/link'
 import { getFormatter, getTranslations } from 'next-intl/server'
@@ -79,7 +78,9 @@ export default async function IssuesPage({
     db.crawlFiles.list(domain.id, ['robots', 'sitemap', 'llms', 'security']),
     db.crawls.settings(domain.id),
     // Capped like the alerts: past the cap the counts are not shown, never shown short.
-    latest && !latest.pruned ? compareWithPrevious({ db, target: latest }) : null,
+    latest && !latest.pruned
+      ? compareWithPreviousStored({ db, target: latest, build: getBuildInfo() })
+      : null,
   ])
   const site = siteFindings(
     {
@@ -102,10 +103,7 @@ export default async function IssuesPage({
   const checked = latest !== null && latest.pagesWithType !== null && !latest.pruned
   const [counts, acceptedCounts] =
     latest && checked
-      ? await Promise.all([
-          db.crawls.issueCounts(latest.id),
-          db.crawls.acceptedCounts(latest.id, 'rule'),
-        ])
+      ? await Promise.all([db.crawls.issueCounts(latest.id), db.crawls.acceptedCounts(latest.id)])
       : [[], []]
   const issues = rankIssueCounts(
     counts.filter(
@@ -115,25 +113,6 @@ export default async function IssuesPage({
     ),
   )
   const accepted = rankIssueCounts(acceptedCounts.filter((row) => matches(row.issue)))
-  const dismissedCounts =
-    latest && checked ? await db.crawls.acceptedCounts(latest.id, 'dismissal') : []
-  const decisions = await getTranslations('FindingStates')
-  // Only issues a person labelled: every other count is 0 without asking the database.
-  const labelled = new Set(
-    config.findingStates.filter((row) => row.state === 'in-progress').map((row) => row.issue),
-  )
-  const progress = new Map<string, number>()
-  if (latest && checked)
-    for (const row of counts.filter((r) => labelled.has(r.issue)))
-      progress.set(
-        row.issue,
-        await db.crawls.countListed({
-          crawlId: latest.id,
-          view: 'all',
-          issue: row.issue,
-          state: 'in-progress',
-        }),
-      )
   // Why a row cannot be compared with the previous crawl, in words; `null` when it can. The reason
   // is never dropped: a row with its own reasons keeps its label, whatever the others say.
   const incomparable = (issue: PageIssueId): string[] | null => {
@@ -330,25 +309,6 @@ export default async function IssuesPage({
                   <IssueRows
                     extra={(issue, pages) => (
                       <>
-                        {(() => {
-                          const inProgress = progress.get(issue) ?? 0
-                          const dismissed =
-                            dismissedCounts.find((r) => r.issue === issue)?.pages ?? 0
-                          const shown = [
-                            ...(inProgress > 0
-                              ? [decisions('inProgressCount', { count: inProgress })]
-                              : []),
-                            ...(dismissed > 0
-                              ? [decisions('dismissedCount', { count: dismissed })]
-                              : []),
-                          ]
-                          return shown.length > 0 ? (
-                            <span className="text-xs text-muted-foreground">
-                              {shown.join(' · ')}
-                            </span>
-                          ) : null
-                        })()}
-                        <FindingStateActions host={host} issue={issue} />
                         {(latest.pagesAudit?.audited ?? 0) >= 20 &&
                           pages >= (latest.pagesAudit?.audited ?? 0) * 0.9 && (
                             <span
@@ -415,21 +375,6 @@ export default async function IssuesPage({
                 </p>
               </section>
             )}
-          {dismissedCounts.some((r) => matches(r.issue)) && (
-            <section className="grid gap-2">
-              <h2 className="text-base font-medium">{decisions('dismissed')}</h2>
-              <IssueRows
-                rows={rankIssueCounts(dismissedCounts.filter((r) => matches(r.issue)))}
-                hrefOf={(issue) => detailHref(host, query, { issue, state: 'dismissed' })}
-                countLabel={(pages) => t('urls', { count: pages })}
-              />
-            </section>
-          )}
-          <FindingStatesList
-            host={host}
-            rows={config.findingStates.filter((row) => matches(row.issue))}
-            limit={50}
-          />
           {accepted.length > 0 && (
             <section aria-labelledby="accepted">
               <h2 id="accepted" className="flex items-center text-base font-medium">
@@ -438,15 +383,12 @@ export default async function IssuesPage({
               </h2>
               <IssueRows
                 rows={accepted}
-                hrefOf={(issue) =>
-                  detailHref(domain.host, query, { accepted: issue, acceptanceKind: 'rule' })
-                }
+                hrefOf={(issue) => detailHref(domain.host, query, { accepted: issue })}
                 countLabel={(pages) => t('urls', { count: pages })}
               />
               <Link
                 href={detailHref(domain.host, query, {
                   accepted: ANY_ACCEPTED,
-                  acceptanceKind: 'rule',
                 })}
                 className="mt-2 inline-block text-sm underline-offset-4 hover:underline"
               >

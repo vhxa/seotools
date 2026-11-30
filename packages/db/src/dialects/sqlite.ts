@@ -1,7 +1,7 @@
+import { sameExtraction } from '@seotools/core/crawl/extraction'
 import { CAPACITY_KEY, CAPACITY_UPGRADE_KEY } from '@seotools/core/capacity'
 import { recordRenderSlots, summarizeCapacity, type CapacityUpgrade } from '../capacity'
 import type { AnswerPair } from '@seotools/core/crawl/paired'
-import type { FindingStateRecord } from '../types'
 import type { BotTestResult } from '../types'
 import {
   emptyRenderCounts,
@@ -87,7 +87,6 @@ import {
   type AuditPlan,
   type AuditRuleRow,
   type PlanContext,
-  planFindingStates,
   planThresholds,
   thresholdColumns,
   thresholdsOf,
@@ -165,6 +164,8 @@ import {
   toCrawl,
   toHeartbeat,
   crawlStartColumns,
+  parseExtractionVersions,
+  recordExtractionVersion,
   recordRunBuild,
   toCrawlSchedule,
   toCrawlUrl,
@@ -261,10 +262,10 @@ const {
   crawlUrlHistory,
   crawlAnswerPairs,
   crawlUrlLinks,
+  crawlChangeSummaries,
   crawlComparisons,
   crawlComparisonUrls,
   priorityUrls,
-  findingStates,
   auditRules,
   domainAuditConfig,
   botTestRuns,
@@ -292,6 +293,7 @@ const urlColumns = {
   depth: crawlUrls.depth,
   responseTime: crawlUrls.responseTimeMs,
   bytes: crawlUrls.bytes,
+  data: crawlUrls.data,
 }
 
 /** Less free space than this is not worth rewriting the whole file for. */
@@ -312,6 +314,41 @@ export function createSqliteDatabase(options: {
   sqlite.pragma('synchronous = NORMAL')
 
   const db = drizzle(sqlite, { schema })
+
+  /**
+   * Inserts rows through one statement prepared for a single row and run for each, in the caller's
+   * transaction: the rows a multi-row insert writes, without building its SQL again for every batch.
+   * Rows that do not all set the same columns go in the usual batches.
+   */
+  const insertRows = <T extends SQLiteTable>(
+    tx: Pick<typeof db, 'insert'>,
+    table: T,
+    rows: readonly T['$inferInsert'][],
+  ) => {
+    const first = rows[0]
+    if (!first) return
+    const columns = Object.keys(first)
+    const uniform = rows.every((row) => {
+      const values = row as Record<string, unknown>
+      return (
+        Object.keys(values).length === columns.length &&
+        columns.every((column) => values[column] !== undefined)
+      )
+    })
+    if (!uniform) {
+      for (const batch of chunk([...rows])) tx.insert(table).values(batch).run()
+      return
+    }
+    const statement = tx
+      .insert(table)
+      .values(
+        Object.fromEntries(
+          columns.map((column) => [column, sql.placeholder(column)]),
+        ) as T['$inferInsert'],
+      )
+      .prepare()
+    for (const row of rows) statement.run(row as Record<string, unknown>)
+  }
 
   async function checkMigrations(dir = options.defaultMigrationsDir()) {
     const exists = sqlite
@@ -351,7 +388,7 @@ export function createSqliteDatabase(options: {
         .select({ urlHash: crawlUrlIssues.urlHash })
         .from(crawlUrlIssues)
         .where(and(eq(crawlUrlIssues.crawlId, crawlId), eq(crawlUrlIssues.issue, issue))),
-    withAccepted: (issue: string | null, kind?: 'rule' | 'dismissal') =>
+    withAccepted: (issue: string | null) =>
       db
         .select({ urlHash: crawlUrlAcceptedIssues.urlHash })
         .from(crawlUrlAcceptedIssues)
@@ -359,68 +396,8 @@ export function createSqliteDatabase(options: {
           and(
             eq(crawlUrlAcceptedIssues.crawlId, crawlId),
             issue === null ? undefined : eq(crawlUrlAcceptedIssues.issue, issue),
-            kind === 'dismissal'
-              ? like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%')
-              : kind === 'rule'
-                ? not(like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%'))
-                : undefined,
           ),
         ),
-    withState: (state: string, issue?: string) => {
-      if (state === 'dismissed')
-        return db
-          .select({ urlHash: crawlUrlAcceptedIssues.urlHash })
-          .from(crawlUrlAcceptedIssues)
-          .where(
-            and(
-              eq(crawlUrlAcceptedIssues.crawlId, crawlId),
-              issue ? eq(crawlUrlAcceptedIssues.issue, issue) : undefined,
-              like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%'),
-            ),
-          )
-      const specific = alias(findingStates, 'specific_finding_state')
-      const progress = exists(
-        db
-          .select({ id: findingStates.id })
-          .from(findingStates)
-          .innerJoin(crawls, eq(crawls.domainId, findingStates.domainId))
-          .where(
-            and(
-              eq(crawls.id, crawlId),
-              eq(findingStates.issue, crawlUrlIssues.issue),
-              eq(findingStates.state, 'in-progress'),
-              or(
-                eq(findingStates.urlHash, crawlUrlIssues.urlHash),
-                and(
-                  isNull(findingStates.urlHash),
-                  notExists(
-                    db
-                      .select({ id: specific.id })
-                      .from(specific)
-                      .where(
-                        and(
-                          eq(specific.domainId, findingStates.domainId),
-                          eq(specific.issue, findingStates.issue),
-                          eq(specific.urlHash, crawlUrlIssues.urlHash),
-                        ),
-                      ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      )
-      return db
-        .select({ urlHash: crawlUrlIssues.urlHash })
-        .from(crawlUrlIssues)
-        .where(
-          and(
-            eq(crawlUrlIssues.crawlId, crawlId),
-            issue ? eq(crawlUrlIssues.issue, issue) : undefined,
-            state === 'in-progress' ? progress : not(progress),
-          ),
-        )
-    },
     withAudit: (filter: Parameters<typeof crawlAuditWhere>[2]) =>
       db
         .select({ urlHash: crawlUrlAudit.urlHash })
@@ -725,9 +702,9 @@ export function createSqliteDatabase(options: {
 
   /** Two different full crawls of the domain that finished with results and still have them. */
   const comparablePair = async (domainId: string, baseId: string, targetId: string) => {
-    if (baseId === targetId) return false
+    if (baseId === targetId) return null
     const rows = db
-      .select({ pruned: crawls.pruned })
+      .select({ pruned: crawls.pruned, extractionVersions: crawls.extractionVersions })
       .from(crawls)
       .where(
         and(
@@ -738,7 +715,14 @@ export function createSqliteDatabase(options: {
         ),
       )
       .all()
-    return rows.length === 2 && rows.every((row) => !row.pruned)
+    const [first, second] = rows
+    if (!first || !second || first.pruned || second.pruned) return null
+    return {
+      comparableExtraction: sameExtraction(
+        parseExtractionVersions(first.extractionVersions),
+        parseExtractionVersions(second.extractionVersions),
+      ),
+    }
   }
 
   /** Asks for the latest full crawl to be analysed again, unless there is none or it is already asked. */
@@ -786,7 +770,6 @@ export function createSqliteDatabase(options: {
       rows: AuditRuleRow[],
       context: PlanContext,
       config: AuditStateRow | undefined,
-      states: FindingStateRecord[],
     ) => AuditPlan,
   ) =>
     db.transaction(
@@ -808,29 +791,11 @@ export function createSqliteDatabase(options: {
           .where(eq(auditRules.domainId, domainId))
           .orderBy(asc(auditRules.createdAt), asc(auditRules.id))
           .all()
-        const stateRows = tx
-          .select()
-          .from(findingStates)
-          .where(eq(findingStates.domainId, domainId))
-          .all()
         const decided = plan(
           rows,
           { now, newId: randomUUID, languages: languagesOf(config) },
           config,
-          stateRows,
         )
-        if (decided.ok && decided.states) {
-          const kept = new Set(decided.states.map((r) => r.id))
-          for (const row of stateRows)
-            if (!kept.has(row.id))
-              tx.delete(findingStates).where(eq(findingStates.id, row.id)).run()
-          for (const row of decided.states) {
-            const before = stateRows.find((r) => r.id === row.id)
-            if (!before) tx.insert(findingStates).values(row).run()
-            else if (before !== row)
-              tx.update(findingStates).set(row).where(eq(findingStates.id, row.id)).run()
-          }
-        }
         if (decided.ok && planChanges(decided)) {
           for (const change of inApplyOrder(decided.changes)) {
             if (change.op === 'delete')
@@ -906,6 +871,17 @@ export function createSqliteDatabase(options: {
   /** The `ref` of a crawl, which its rows of links carry. `null`: no such crawl. */
   const refOf = (crawlId: string) =>
     db.select({ ref: crawls.ref }).from(crawls).where(eq(crawls.id, crawlId)).get()?.ref ?? null
+
+  /** The numbers (`seq`) of these URLs of a crawl, to their hashes; URLs without one are left out. */
+  const sourceSeqs = (crawlId: string, urlHashes: string[]) =>
+    new Map(
+      db
+        .select({ seq: crawlUrls.seq, urlHash: crawlUrls.urlHash })
+        .from(crawlUrls)
+        .where(and(eq(crawlUrls.crawlId, crawlId), inArray(crawlUrls.urlHash, urlHashes)))
+        .all()
+        .flatMap(({ seq, urlHash }) => (seq === null ? [] : [[seq, urlHash] as const])),
+    )
 
   /** Where the links of a URL of a crawl are (`ref` and `seq`), or `null` when it has none. */
   const linkScope = (crawlId: string, urlHash: string): LinkScope | null => {
@@ -2421,7 +2397,7 @@ export function createSqliteDatabase(options: {
         return rows.map(toCrawl)
       },
 
-      async markRunning(id, build, renderSlots) {
+      async markRunning(id, build, renderSlots, extractionVersion) {
         return db.transaction(
           (tx) => {
             const active = and(eq(crawls.id, id), isNotNull(crawls.activeKey))
@@ -2439,6 +2415,14 @@ export function createSqliteDatabase(options: {
                 runBuilds: build
                   ? recordRunBuild(current.runBuilds, build, current.startedAt !== null)
                   : current.runBuilds,
+                extractionVersions:
+                  extractionVersion === undefined
+                    ? undefined
+                    : recordExtractionVersion(
+                        current.extractionVersions,
+                        extractionVersion,
+                        current.startedAt !== null,
+                      ),
               })
               .where(active)
               .returning()
@@ -2583,6 +2567,8 @@ export function createSqliteDatabase(options: {
               tx.delete(crawlUrlLinks).where(eq(crawlUrlLinks.crawlRef, ref)).run()
               // Why URLs differ is read with the links: it goes with the results it explains.
               // The header first, then its rows, as on PostgreSQL.
+              // What changed since the crawl before is only kept for crawls with their results.
+              tx.delete(crawlChangeSummaries).where(eq(crawlChangeSummaries.targetRef, ref)).run()
               const headers = tx
                 .delete(crawlComparisons)
                 .where(or(eq(crawlComparisons.baseRef, ref), eq(crawlComparisons.targetRef, ref)))
@@ -3246,6 +3232,16 @@ export function createSqliteDatabase(options: {
         }))
       },
 
+      async listUrlHashes(query) {
+        return db
+          .select({ urlHash: crawlUrls.urlHash })
+          .from(crawlUrls)
+          .where(crawlUrlWhere(urlColumns, query, subqueries(query.crawlId)))
+          .orderBy(...crawlUrlOrder(urlColumns))
+          .all()
+          .map((row) => row.urlHash)
+      },
+
       async countListed(query) {
         const row = db
           .select({ count: sql<number>`count(*)` })
@@ -3550,30 +3546,45 @@ export function createSqliteDatabase(options: {
       async linksFrom(crawlId, sourceHashes) {
         const ref = refOf(crawlId)
         if (ref === null) return []
-        const sources = alias(crawlUrls, 'sources')
         const targets = alias(crawlUrls, 'targets')
+        // Each link's target by its number, one index lookup per link: a join can scan every URL
+        // of the crawl for each batch.
+        const targetHash = sql<string | null>`(${db
+          .select({ urlHash: targets.urlHash })
+          .from(targets)
+          .where(and(eq(targets.crawlId, crawlId), eq(targets.seq, crawlUrlLinks.target)))})`
         const found: CrawlLink[] = []
         for (const batch of chunk(sourceHashes)) {
+          // The sources' numbers first, then their links by the links' primary key: each link is read
+          // once, never every link of the crawl for each batch.
+          const hashOf = sourceSeqs(crawlId, batch)
+          if (hashOf.size === 0) continue
           const rows = db
             .select({
-              sourceHash: sources.urlHash,
-              targetHash: targets.urlHash,
+              source: crawlUrlLinks.source,
+              targetHash,
               kind: crawlUrlLinks.kind,
               rendered: crawlUrlLinks.rendered,
             })
             .from(crawlUrlLinks)
-            .innerJoin(
-              sources,
-              and(eq(sources.crawlId, crawlId), eq(sources.seq, crawlUrlLinks.source)),
+            .where(
+              and(
+                eq(crawlUrlLinks.crawlRef, ref),
+                inArray(crawlUrlLinks.source, [...hashOf.keys()]),
+              ),
             )
-            .innerJoin(
-              targets,
-              and(eq(targets.crawlId, crawlId), eq(targets.seq, crawlUrlLinks.target)),
-            )
-            .where(and(eq(crawlUrlLinks.crawlRef, ref), inArray(sources.urlHash, batch)))
+            .orderBy(asc(crawlUrlLinks.source), asc(crawlUrlLinks.target), asc(crawlUrlLinks.kind))
             .all()
-          for (const { rendered, ...row } of rows as CrawlLink[])
-            found.push({ ...row, ...(rendered ? { rendered } : {}) })
+          for (const { source, targetHash, kind, rendered } of rows) {
+            // A target the crawl has no row for is not a link of it.
+            if (targetHash === null) continue
+            found.push({
+              sourceHash: hashOf.get(source)!,
+              targetHash,
+              kind: kind as CrawlLinkKind,
+              ...(rendered ? { rendered } : {}),
+            })
+          }
         }
         return found
       },
@@ -3665,15 +3676,13 @@ export function createSqliteDatabase(options: {
               return false
             }
             tx.delete(crawlUrlIssues).where(eq(crawlUrlIssues.crawlId, crawlId)).run()
-            for (const batch of chunk(issueRows)) tx.insert(crawlUrlIssues).values(batch).run()
+            insertRows(tx, crawlUrlIssues, issueRows)
             tx.delete(crawlUrlAcceptedIssues)
               .where(eq(crawlUrlAcceptedIssues.crawlId, crawlId))
               .run()
-            for (const batch of chunk(acceptedRows)) {
-              tx.insert(crawlUrlAcceptedIssues).values(batch).run()
-            }
+            insertRows(tx, crawlUrlAcceptedIssues, acceptedRows)
             tx.delete(crawlUrlAudit).where(eq(crawlUrlAudit.crawlId, crawlId)).run()
-            for (const batch of chunk(auditRows)) tx.insert(crawlUrlAudit).values(batch).run()
+            insertRows(tx, crawlUrlAudit, auditRows)
             tx.update(crawls)
               .set({
                 ...crawlAnalysisColumns({
@@ -3684,6 +3693,7 @@ export function createSqliteDatabase(options: {
                   audit: audit.pages,
                 }),
                 analysisBuild: build ? JSON.stringify(build) : null,
+                analysisToken: randomUUID(),
               })
               .where(eq(crawls.id, crawlId))
               .run()
@@ -3767,23 +3777,14 @@ export function createSqliteDatabase(options: {
         return found
       },
 
-      async acceptedCounts(crawlId, kind) {
+      async acceptedCounts(crawlId) {
         const rows = await db
           .select({
             issue: crawlUrlAcceptedIssues.issue,
             pages: countDistinct(crawlUrlAcceptedIssues.urlHash),
           })
           .from(crawlUrlAcceptedIssues)
-          .where(
-            and(
-              eq(crawlUrlAcceptedIssues.crawlId, crawlId),
-              kind === 'dismissal'
-                ? like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%')
-                : kind === 'rule'
-                  ? not(like(crawlUrlAcceptedIssues.details, '%"kind":"dismissal"%'))
-                  : undefined,
-            ),
-          )
+          .where(eq(crawlUrlAcceptedIssues.crawlId, crawlId))
           .groupBy(crawlUrlAcceptedIssues.issue)
         return rows.map(({ issue, pages }) => ({ issue, pages: Number(pages) }))
       },
@@ -3906,7 +3907,8 @@ export function createSqliteDatabase(options: {
       },
 
       async compareCounts({ domainId, baseId, targetId, view }) {
-        if (!(await comparablePair(domainId, baseId, targetId))) return null
+        const comparison = await comparablePair(domainId, baseId, targetId)
+        if (!comparison) return null
         const differences = findingDifferences(baseId, targetId)
         const count = sql<number>`count(*)`
         const join = (otherId: string) =>
@@ -3932,7 +3934,7 @@ export function createSqliteDatabase(options: {
         )
         const sides = { target: crawlUrls, base: otherUrls }
         const changed = (change: Parameters<typeof changeCondition>[0]) =>
-          sql<number>`sum(case when ${changeCondition(change, sides, sqliteDiffers, differences)} then 1 else 0 end)`
+          sql<number>`sum(case when ${changeCondition(change, sides, sqliteDiffers, differences, comparison.comparableExtraction)} then 1 else 0 end)`
         const [added, missing, unrequested, compared] = await Promise.all([
           only(targetId, baseId),
           only(baseId, targetId),
@@ -3990,7 +3992,8 @@ export function createSqliteDatabase(options: {
       },
 
       async compareUrls({ limit, offset, ...query }) {
-        if (!(await comparablePair(query.domainId, query.baseId, query.targetId))) return []
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return []
         const pair =
           query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
             ? explainedPair(query.baseId, query.targetId)
@@ -4041,6 +4044,7 @@ export function createSqliteDatabase(options: {
               otherUrls,
               sqliteDiffers,
               findingDifferences(query.baseId, query.targetId),
+              comparison.comparableExtraction,
               pair ? reasonFilter(query.change, query.reason) : undefined,
             ),
           )
@@ -4053,8 +4057,59 @@ export function createSqliteDatabase(options: {
         )
       },
 
+      async listCompared(query, limit) {
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return []
+        const pair =
+          query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
+            ? explainedPair(query.baseId, query.targetId)
+            : null
+        const columns = { urlHash: crawlUrls.urlHash, url: crawlUrls.url }
+        if (query.change === 'configuration') {
+          if (!pair) return []
+          const list = explanationList(query, pair)
+          return db
+            .select(columns)
+            .from(crawlComparisonUrls)
+            .innerJoin(crawlUrls, list.join)
+            .where(list.where)
+            .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+            .limit(limit ?? -1)
+            .all()
+        }
+        const plan = comparePlan(query)
+        return db
+          .select(columns)
+          .from(crawlUrls)
+          .leftJoin(
+            otherUrls,
+            and(eq(otherUrls.crawlId, plan.otherCrawlId), eq(otherUrls.urlHash, crawlUrls.urlHash)),
+          )
+          .leftJoin(
+            crawlComparisonUrls,
+            pair
+              ? and(ofPair(pair), eq(crawlComparisonUrls.urlHash, crawlUrls.urlHash))
+              : sql`0 = 1`,
+          )
+          .where(
+            compareWhere(
+              query,
+              crawlUrls,
+              otherUrls,
+              sqliteDiffers,
+              findingDifferences(query.baseId, query.targetId),
+              comparison.comparableExtraction,
+              pair ? reasonFilter(query.change, query.reason) : undefined,
+            ),
+          )
+          .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+          .limit(limit ?? -1)
+          .all()
+      },
+
       async countCompared(query) {
-        if (!(await comparablePair(query.domainId, query.baseId, query.targetId))) return 0
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return 0
         const pair =
           query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
             ? explainedPair(query.baseId, query.targetId)
@@ -4084,6 +4139,7 @@ export function createSqliteDatabase(options: {
           otherUrls,
           sqliteDiffers,
           findingDifferences(query.baseId, query.targetId),
+          comparison.comparableExtraction,
           pair ? reasonFilter(query.change, query.reason) : undefined,
         )
         const row = pair
@@ -4096,6 +4152,36 @@ export function createSqliteDatabase(options: {
               .get()
           : base.where(where).get()
         return sumOf(row?.count)
+      },
+
+      async changeSummary(targetId) {
+        const row = db
+          .select({ key: crawlChangeSummaries.key, summary: crawlChangeSummaries.summary })
+          .from(crawlChangeSummaries)
+          .innerJoin(crawls, eq(crawls.ref, crawlChangeSummaries.targetRef))
+          .where(eq(crawls.id, targetId))
+          .get()
+        return row ?? null
+      },
+
+      async saveChangeSummary({ targetId, key, summary, now = new Date() }) {
+        return db.transaction(
+          (tx) => {
+            const crawl = tx
+              .select({ ref: crawls.ref, pruned: crawls.pruned })
+              .from(crawls)
+              .where(eq(crawls.id, targetId))
+              .get()
+            if (!crawl || crawl.ref === null || crawl.pruned) return false
+            const values = { targetRef: crawl.ref, key, summary, computedAt: now }
+            tx.insert(crawlChangeSummaries)
+              .values(values)
+              .onConflictDoUpdate({ target: crawlChangeSummaries.targetRef, set: values })
+              .run()
+            return true
+          },
+          { behavior: 'immediate' },
+        )
       },
 
       async comparisonHeader({ domainId, baseId, targetId }) {
@@ -4837,15 +4923,8 @@ export function createSqliteDatabase(options: {
     },
 
     audit: {
-      async setFindingStates(input) {
-        return changeRules(input.domainId, (_rules, context, _config, states) =>
-          planFindingStates(states, input, context),
-        )
-      },
       async config(domainId) {
         return readAuditConfig({
-          states: async () =>
-            db.select().from(findingStates).where(eq(findingStates.domainId, domainId)).all(),
           state: async () =>
             db
               .select()

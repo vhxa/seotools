@@ -20,6 +20,53 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ## [Unreleased]
 
+### Breaking
+
+- Finding states (in progress and dismissed) and their notes are removed. Dismissed findings
+  become pending again after updating if the audit still detects them. To leave URLs out of the
+  audit, set a rule or URL exception in **Settings → Audit**. The findings CSV export loses its
+  decision note and "dismissed by/at" columns, and its "State" column is now "Disposition"
+  (pending, secondary or accepted).
+
+### Changed
+
+- Comparisons across the extraction change leave findings that depend on pages, links or decoded
+  robots.txt unverified. This applies to crawl comparisons and URL rechecks. The overview trend
+  also breaks across that change, and a robots.txt that reads differently only because of it does
+  not raise a "robots.txt changed" alert.
+- Faster analysis of large crawls: the time now grows in step with the number of URLs instead of
+  much faster. The dashboard and the Issues page load faster: the worker stores what changed
+  since the previous crawl after each analysis, and pages read it while nothing it was worked out
+  from has changed (otherwise they work it out as before).
+
+### Fixed
+
+- Unicode byte order marks take precedence over conflicting charset declarations, keeping served
+  titles in agreement with the browser.
+- Robots.txt rules with non-ASCII paths match the corresponding percent-encoded URLs. An Allow rule
+  for an index page also matches its directory as it does in Google's matcher.
+- HTML and rendered crawls ignore references and page facts inside inert templates.
+- Finding evidence samples are stable across different discovery orders.
+- A click on the URLs table while the page was still loading could do nothing: the issues panel
+  opened late and moved the rows under the pointer. The page now keeps its layout from the start.
+  A folded issues panel opens once more after updating; fold it again to keep it that way.
+- The overview identifies pages cut at the HTML body limit. Those crawls leave orphan, click depth
+  and incoming link findings unknown wherever a missing link could change the result.
+- SQLite-to-PostgreSQL copies collect planner statistics before returning, so the first queries can
+  plan against the copied data.
+
+### Upgrade notes
+
+- Three migrations run at startup: they drop the finding states table, record how each crawl read
+  its pages and add the stored comparisons. Going back to 0.9 requires restoring the backup taken
+  before updating.
+- After starting, the worker analyses retained crawls again (updated robots.txt and HTML coverage
+  checks; formerly dismissed findings count again where they are still detected) and explains the
+  latest comparisons again. Until it finishes, pages work comparisons out as before.
+- The first crawl after updating is compared with the previous one with page and link findings
+  unverified, because seotools changed how it reads pages. Crawls made with the same version
+  compare as usual.
+
 ## [0.9.0] - 2026-11-27
 
 ### Breaking

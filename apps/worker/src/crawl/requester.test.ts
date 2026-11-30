@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createLogger } from '@seotools/core'
 import { FetchError, type FetchedResponse } from './fetcher'
 import { createRequester } from './requester'
+import { UNPACED } from './test-site'
 
 const answer: FetchedResponse = {
   statusCode: 503,
@@ -32,6 +33,30 @@ describe('request retries by method', () => {
       }
     },
   )
+})
+
+it('never makes a request wait at the rate of unpaced test crawls', async () => {
+  // The timers are never advanced: a request left waiting for a slot would not be sent.
+  vi.useFakeTimers()
+  // Not `finally`, which a test that times out never reaches: the next tests would stay faked.
+  onTestFinished(() => void vi.useRealTimers())
+  const sent: string[] = []
+  const requester = createRequester({
+    fetcher: {
+      close() {},
+      async fetch(url) {
+        sent.push(url)
+        return { ...answer, statusCode: 200 }
+      },
+    },
+    settings: { requestsPerSecond: UNPACED, maxRetries: 0 },
+    signal: new AbortController().signal,
+    retryBaseMs: 0,
+    log: createLogger('test', 'silent'),
+  })
+  const urls = Array.from({ length: 20 }, (_, n) => `http://site.test/${n}`)
+  await Promise.all(urls.map((url) => requester.fetchWithRetries(url, {})))
+  expect(sent).toEqual(urls)
 })
 
 it('charges bodies from retries and bytes received before a network error', async () => {

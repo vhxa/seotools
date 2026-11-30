@@ -27,7 +27,7 @@ import {
   recheckSubject,
 } from './recheck'
 import { analyseResponse } from './response'
-import { SITE, page, sitemapOf, xml } from './test-site'
+import { SITE, page, sitemapOf, xml, UNPACED } from './test-site'
 import { runVerification, type VerificationOptions } from './verification'
 
 const log = createLogger('test', 'silent')
@@ -42,7 +42,7 @@ beforeEach(async () => {
   domainId = created.domain.id
   await db.crawls.saveSettings(domainId, {
     ...(await db.crawls.settings(domainId)),
-    requestsPerSecond: 100,
+    requestsPerSecond: UNPACED,
   })
 })
 afterEach(async () => {
@@ -184,6 +184,7 @@ describe('what a recheck can settle', () => {
         }))
         .sort(byIssue)
       expect([...(url.outcome?.findings ?? [])].sort(byIssue), url.url).toEqual(expected)
+      expect(url.outcome?.extractionVersion, url.url).toBe(2)
       expect(url.outcome?.unchecked, url.url).toEqual([])
     }
     // The crawl did find things that are not a recheck's to say, so the comparison above is not empty.
@@ -276,6 +277,43 @@ describe('what a recheck can settle', () => {
     expect(still.findingsOf('/good')).toContain('robots-blocked')
     // What the crawl stored is what it saw.
     expect((await db.crawls.get(crawl.id))?.robots?.[SITE]?.body).toContain('Disallow: /good')
+  })
+
+  it('does not report a recheck change when the same robots bytes decode differently', async () => {
+    const path = '/caf%C3%A9'
+    const robots = {
+      statusCode: 200,
+      headers: { 'content-type': 'text/plain; charset=windows-1252' },
+      body: Buffer.from('\uFEFFUser-agent: *\nDisallow: /café'),
+    }
+    const site = {
+      ...website(),
+      [absolute('/')]: page('/', { links: `<a href="${path}">Café</a>` }),
+      [absolute(path)]: page(path),
+      [absolute('/robots.txt')]: robots,
+    }
+    // Recreate the original crawl's stored text using the legacy header-first decoder.
+    const legacy = new TextDecoder('windows-1252').decode(robots.body)
+    const crawl = await fullCrawl({
+      ...site,
+      [absolute('/robots.txt')]: {
+        ...robots,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+        body: Buffer.from(legacy),
+      },
+    })
+    expect(crawl.robots?.[SITE]?.body).toBe(legacy)
+    expect(await crawlFindings(crawl.id, path)).not.toContain('robots-blocked')
+    const { findingsOf } = await verify([path], site)
+    const findings = findingsOf(path)
+    expect(findings).toContain('robots-blocked')
+    const result = compareWithCrawl({
+      extractionChanged: true,
+      crawl: await crawlFindings(crawl.id, path),
+      recheck: findings,
+    })
+    expect(result.appeared).not.toContain('robots-blocked')
+    expect(result.unobserved).toContain('robots-blocked')
   })
 
   it('records a failed request as what the URL answered', async () => {
@@ -497,7 +535,7 @@ describe('what is requested', () => {
       timeoutMs: 4321,
       concurrency: 1,
       maxRetries: 2,
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
     })
     let busy = 0
     site[absolute('/good')] = () => (busy++ < 2 ? { statusCode: 504, headers: {} } : page('/good'))
@@ -519,7 +557,7 @@ describe('what is requested', () => {
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       maxRetries: 1,
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
     })
     site[absolute('/good')] = new FetchError('ECONNRESET', 'reset')
     const { fake, findingsOf } = await verify(['/good'], site)
@@ -594,7 +632,7 @@ describe('resuming, stopping and failing', () => {
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       concurrency: 1,
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
     })
     const paths = ['/broken', '/dup1', '/dup2', '/good']
     const verification = await recheck(paths)
@@ -669,7 +707,7 @@ describe('resuming, stopping and failing', () => {
     await db.crawls.saveSettings(domainId, {
       ...(await db.crawls.settings(domainId)),
       concurrency: 1,
-      requestsPerSecond: 100,
+      requestsPerSecond: UNPACED,
     })
     const verification = await recheck(['/broken', '/dup1', '/dup2', '/good'])
     let seen = 0
@@ -859,40 +897,4 @@ it('uses encrypted domain credentials for rechecks too', async () => {
     host: 'example.com',
     headers: { cookie: 'staging=yes' },
   })
-})
-
-it('keeps a dismissed finding in the accepted recheck outcome and never calls it fixed', async () => {
-  const site = website()
-  const crawl = await fullCrawl(site)
-  const before = await crawlFindings(crawl.id, '/broken')
-  const user = await db.users.create({
-    name: 'Editor',
-    email: 'recheck@example.com',
-    role: 'member',
-  })
-  await db.audit.setFindingStates({
-    domainId,
-    issue: 'title-missing',
-    urlHashes: [hashOf('/broken')],
-    state: 'dismissed',
-    note: 'Known',
-    setBy: user.id,
-  })
-  const { outcomeOf } = await verify(['/broken'], site)
-  const outcome = outcomeOf('/broken')!
-  expect(outcome.accepted).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        issue: 'title-missing',
-        acceptance: expect.objectContaining({ kind: 'dismissal' }),
-      }),
-    ]),
-  )
-  const comparison = compareWithCrawl({
-    crawl: before,
-    recheck: outcome.findings.map((r) => r.issue),
-    accepted: outcome.accepted?.map((r) => r.issue),
-  })
-  expect(comparison.nowAccepted).toContain('title-missing')
-  expect(comparison.fixed).not.toContain('title-missing')
 })

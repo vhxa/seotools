@@ -25,6 +25,14 @@ export type CrawlBuilds = Pick<Crawl, 'startedBuild' | 'runBuilds' | 'analysisBu
 /** Whether a URL's reasons have been worked out for this pair. */
 export type ExplanationState = 'done' | 'preparing' | 'failed' | 'unavailable'
 
+const CAVEATS = [
+  'audit',
+  'catalog',
+  'ignoredParameters',
+  'legacy',
+  'incomplete',
+] as const satisfies readonly PairNoteCode[]
+
 export type SummaryLine =
   | {
       kind: 'builds'
@@ -54,18 +62,10 @@ export type SummaryLine =
   | {
       kind: 'findings'
       /** `usual`, `basis` (only the server's answers compare) or `unanalysed` (no findings). */
-      basis: 'usual' | 'basis' | 'unanalysed'
-      caveats: PairNoteCode[]
+      basis: 'usual' | 'basis' | 'extractionVersion' | 'unanalysed'
+      caveats: (typeof CAVEATS)[number][]
     }
   | { kind: 'pruned' }
-
-const CAVEATS: readonly PairNoteCode[] = [
-  'audit',
-  'catalog',
-  'ignoredParameters',
-  'legacy',
-  'incomplete',
-]
 
 const byCount = (reasons: Partial<Record<ComparisonReason, number>>, allowed: readonly string[]) =>
   Object.entries(reasons)
@@ -130,7 +130,13 @@ export function summarizeComparison(input: {
   const has = (code: PairNoteCode) => assessment.notes.some((note) => note.code === code)
   lines.push({
     kind: 'findings',
-    basis: !assessment.findings ? 'unanalysed' : has('basis') ? 'basis' : 'usual',
+    basis: !assessment.findings
+      ? 'unanalysed'
+      : settings.some((setting) => setting.setting === 'extractionVersion')
+        ? 'extractionVersion'
+        : has('basis')
+          ? 'basis'
+          : 'usual',
     caveats: CAVEATS.filter(has),
   })
   return lines

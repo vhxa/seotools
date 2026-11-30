@@ -40,7 +40,7 @@ export const observeDocument = `(() => {
   });
 })()`
 
-export function serializeDocument(cutoffMs: number): string {
+export function serializeDocument(cutoffMs: number, shadowMarker: string): string {
   return `(async () => {
     const navigation = performance.getEntriesByType('navigation')[0];
     const parsedAt = navigation?.domContentLoadedEventEnd || null;
@@ -53,16 +53,50 @@ export function serializeDocument(cutoffMs: number): string {
     }
     const url = location.href;
     const state = globalThis.seotoolsDocumentState();
-    const roots = [];
-    const visit = root => { for (const element of root.querySelectorAll('*')) {
-      if (element.shadowRoot) { roots.push(element.shadowRoot); visit(element.shadowRoot); }
-    }};
-    visit(document);
-    const text = '<!DOCTYPE html><html' + [...document.documentElement.attributes].map(a =>
-      ' ' + a.name + '="' + a.value.replaceAll('&', '&amp;').replaceAll('"', '&quot;') + '"').join('') +
-      '>' + document.documentElement.getHTML({ shadowRoots: roots }) + '</html>';
+    const root = document.documentElement;
+    const elements = root.querySelectorAll('*');
+    const hasShadow = Array.prototype.some.call(elements, element => element.shadowRoot);
+    let markup = root;
+    if (hasShadow) {
+      // The browser serializes live shadow roots as templates. Give them a worker-owned marker
+      // on a detached copy so they cannot be confused with a site's inert templates.
+      const detached = document.implementation.createHTMLDocument();
+      markup = detached.importNode(root, true);
+      const copyRoots = [[markup, elements]];
+      for (const [copy, descendants] of copyRoots) {
+        const copies = copy.querySelectorAll('*');
+        for (let i = 0; i < descendants.length; i++) {
+          const shadow = descendants[i].shadowRoot;
+          if (!shadow) continue;
+          const template = detached.createElement('template');
+          template.setAttribute('shadowrootmode', shadow.mode);
+          template.setAttribute('data-seotools-shadow-root', ${JSON.stringify(shadowMarker)});
+          for (const child of shadow.childNodes)
+            template.content.appendChild(detached.importNode(child, true));
+          copies[i].prepend(template);
+          copyRoots.push([template.content, shadow.querySelectorAll('*')]);
+        }
+      }
+    }
+    let text = '<!DOCTYPE html>' + markup.outerHTML;
+    const shadowTemplateOffsets = [];
+    if (hasShadow) {
+      // Replace the private marker before returning HTML. The trusted offsets distinguish the
+      // generated wrappers, while the captured markup and offsets remain stable between renders.
+      const opening = '<template shadowrootmode="open">';
+      const marked = '<template shadowrootmode="open" data-seotools-shadow-root="' +
+        ${JSON.stringify(shadowMarker)} + '">';
+      const parts = text.split(marked);
+      let offset = -opening.length;
+      for (let i = 0; i < parts.length - 1; i++) {
+        offset += opening.length + parts[i].length;
+        shadowTemplateOffsets.push(offset);
+      }
+      text = parts.join(opening);
+    }
     const bytes = new TextEncoder().encode(text);
-    return { html: new TextDecoder().decode(bytes.slice(0, ${RENDER_LIMITS.domBytes}), { stream: true }),
+    const html = new TextDecoder().decode(bytes.slice(0, ${RENDER_LIMITS.domBytes}), { stream: true });
+    return { html, shadowTemplateOffsets: shadowTemplateOffsets.filter(offset => offset < html.length),
       truncated: bytes.length > ${RENDER_LIMITS.domBytes}, afterMs, url, ...state };
   })()`
 }

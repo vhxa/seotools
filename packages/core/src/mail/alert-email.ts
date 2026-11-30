@@ -55,6 +55,8 @@ export const ALERT_EMAIL_COPY = {
       'Ignored query parameters changed between the two crawls: the URLs this explains are counted as changed by your configuration.',
     noteIncomplete: 'A crawl stopped at its URL limit, so URLs it did not reach are not gone.',
     noteCatalog: 'The checks changed between the two crawls: some findings differ because of that.',
+    noteExtractionVersion:
+      'Seotools changed how it reads pages. Only findings about the server’s response can be compared.',
     noteBasis:
       "One crawl read the served HTML and the other the rendered page: only findings about the server's answer are compared; the others are unverified, not new or resolved.",
     noteAudit:
@@ -115,6 +117,8 @@ export const ALERT_EMAIL_COPY = {
       'Un rastreo se detuvo en su límite de URLs, así que las URLs que no alcanzó no han desaparecido.',
     noteCatalog:
       'Las comprobaciones cambiaron entre los dos rastreos: algunos hallazgos difieren por eso.',
+    noteExtractionVersion:
+      'Seotools cambió la forma de leer las páginas. Solo se pueden comparar los hallazgos sobre la respuesta del servidor.',
     noteBasis:
       'Un rastreo leyó el HTML recibido y el otro la página renderizada: solo se comparan los hallazgos sobre la respuesta del servidor; los demás quedan sin verificar, no son nuevos ni resueltos.',
     noteAudit:
@@ -166,6 +170,7 @@ export interface FindingsNotice {
 
 export type PairNoteName =
   | 'basis'
+  | 'extractionVersion'
   | 'ignoredParameters'
   | 'incomplete'
   | 'catalog'
@@ -232,6 +237,7 @@ const fill = (template: string, values: Record<string, string | number>) =>
 
 const NOTE_COPY = {
   basis: 'noteBasis',
+  extractionVersion: 'noteExtractionVersion',
   ignoredParameters: 'noteIgnoredParameters',
   incomplete: 'noteIncomplete',
   catalog: 'noteCatalog',

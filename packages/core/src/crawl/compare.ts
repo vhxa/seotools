@@ -1,4 +1,5 @@
-import { issueBasisOf } from './basis'
+import { sameExtraction } from './extraction'
+import { issueBasisOf, readsExtractedInput } from './basis'
 /**
  * Reading several retained full crawls of a domain side by side: what each one saw of a URL, what
  * changed between two of them, and which of those changes the evidence lets us call by name.
@@ -91,7 +92,11 @@ export interface UrlSnapshot {
  * one crawl found but did not request has no answer to compare. Exact comparison, nothing is
  * normalized: it must agree with what the database filters by.
  */
-export function fieldChanges(base: UrlSnapshot, target: UrlSnapshot): FieldChange[] {
+export function fieldChanges(
+  base: UrlSnapshot,
+  target: UrlSnapshot,
+  comparableExtraction = true,
+): FieldChange[] {
   if (base.state !== 'done' || target.state !== 'done') return []
   const changes: FieldChange[] = []
   if (
@@ -101,9 +106,12 @@ export function fieldChanges(base: UrlSnapshot, target: UrlSnapshot): FieldChang
   ) {
     changes.push('status')
   }
-  if (base.title !== target.title) changes.push('title')
-  if (base.canonical !== target.canonical) changes.push('canonical')
-  if (base.metaRobots !== target.metaRobots || base.xRobotsTag !== target.xRobotsTag) {
+  if (comparableExtraction && base.title !== target.title) changes.push('title')
+  if (comparableExtraction && base.canonical !== target.canonical) changes.push('canonical')
+  if (
+    (comparableExtraction && base.metaRobots !== target.metaRobots) ||
+    base.xRobotsTag !== target.xRobotsTag
+  ) {
     changes.push('robots')
   }
   return changes
@@ -113,6 +121,7 @@ export function fieldChanges(base: UrlSnapshot, target: UrlSnapshot): FieldChang
 
 /** What this module needs of a crawl; `Crawl` in `@seotools/db` satisfies it. */
 export interface CrawlLike {
+  extractionVersions?: readonly number[] | null
   ignoredParameters?: string[]
   id: string
   status: CrawlStatus
@@ -211,6 +220,7 @@ export function crawlAuditScope(crawl: CrawlLike): string | null {
 
 /** What a crawl can vouch for when its findings are compared with those of another. */
 export interface CrawlFacts {
+  extractionVersions?: readonly number[] | null
   capturesLoading?: boolean
   documentBasis?: 'rendered-v1'
   graphBasis?: 'rendered'
@@ -244,6 +254,7 @@ export interface CrawlFacts {
 
 export function crawlFactsOf(crawl: CrawlLike): CrawlFacts {
   return {
+    extractionVersions: crawl.extractionVersions,
     capturesLoading: (crawl.auditSnapshot?.renderCoverage?.unsettled ?? 0) > 0,
     documentBasis: crawl.auditSnapshot?.documentBasis,
     graphBasis: crawl.auditSnapshot?.rendering,
@@ -288,6 +299,7 @@ export const PAIR_NOTES = [
   'pruned',
   'ignoredParameters',
   'basis',
+  'extractionVersion',
   'unanalysed',
   'legacy',
   'catalog',
@@ -349,6 +361,8 @@ export function assessPair(base: CrawlLike, target: CrawlLike): PairAssessment {
       sides((f) => !f.perUrlAudit),
     )
     const { base: b, target: t } = facts
+    if (!sameExtraction(b.extractionVersions, t.extractionVersions))
+      add('extractionVersion', ['base', 'target'])
     if (b.documentBasis !== t.documentBasis || b.graphBasis !== t.graphBasis)
       add('basis', ['base', 'target'])
     if (b.catalog === null || t.catalog === null || b.catalog !== t.catalog) {
@@ -510,7 +524,6 @@ export const readsOwnDocument = (issue: string) =>
 
 /** Why a crawl cannot say whether a URL has an issue. */
 export type UnknownReason =
-  | 'dismissed'
   | 'pruned'
   | 'unanalysed'
   | 'not-seen'
@@ -522,6 +535,7 @@ export type UnknownReason =
   | 'audit'
   | 'unobserved'
   | 'basis'
+  | 'extractionVersion'
 
 /** What one crawl says about a URL, for the findings it reports. */
 export interface UrlEvidence {
@@ -538,8 +552,8 @@ export interface UrlEvidence {
   conditions: string
   /** Ids of the issues reported for it. */
   issues: ReadonlySet<string>
-  /** Ids of the issues the crawl saw and a rule accepts: not reported, and not fixed either. */
-  dismissed?: ReadonlySet<string>
+  /** Legacy manual acceptances make this issue incomparable to a pending finding. */
+  legacyDismissals?: ReadonlySet<string>
   accepted?: ReadonlySet<string>
 }
 
@@ -551,6 +565,7 @@ export interface Evidence {
 
 /** What has to be the same for two observations to be compared. */
 interface Basis {
+  extractionVersions?: readonly number[] | null
   documentBasis?: 'rendered-v1'
   graphBasis?: 'rendered'
   identity?: string
@@ -578,7 +593,7 @@ export function observe(issue: string, { crawl, url }: Evidence): Observation {
   if (!url.requested) return unknown('not-requested')
   if (url.participation === 'excluded') return unknown('excluded')
   if (url.participation === null) return unknown('participation')
-  if (url.dismissed?.has(issue)) return unknown('dismissed')
+  if (url.legacyDismissals?.has(issue)) return unknown('audit')
   // A crawl that never recorded what the check reads cannot say the URL does not have the issue.
   // A rendered-basis analysis also lists, per URL, what its document left unknown and the findings
   // that depend on those (`documentUnobserved`), whatever their basis.
@@ -613,6 +628,7 @@ export function observe(issue: string, { crawl, url }: Evidence): Observation {
   return {
     presence: url.issues.has(issue) ? 'present' : 'absent',
     basis: {
+      extractionVersions: crawl.extractionVersions,
       documentBasis: crawl.documentBasis,
       graphBasis: crawl.graphBasis,
       identity: crawl.identity,
@@ -627,6 +643,7 @@ export function observe(issue: string, { crawl, url }: Evidence): Observation {
 
 /** Why two observations cannot be set against each other, or `null` when they can. */
 function incomparable(issue: string, a: Basis, b: Basis): UnknownReason | null {
+  if (extractionChanged(issue, a, b)) return 'extractionVersion'
   if (basisChanged(issue, a, b)) return 'basis'
   if ((a.identity ?? '[]') !== (b.identity ?? '[]')) return 'audit'
   if (a.catalog === null || b.catalog === null || a.catalog !== b.catalog) return 'catalog'
@@ -664,7 +681,6 @@ export const FINDING_CHANGES = [
   'reappeared',
   'resolved',
   'accepted',
-  'dismissed',
   'excluded',
   'audited',
   'unverified',
@@ -707,20 +723,28 @@ export function classifyFinding(
     reasons: UnknownReason[] = [],
   ): FindingChange => ({ issue, kind, reportedBy, reasons })
 
-  // Policy decisions remain identifiable even when the observation mode also changed.
-  if (a.presence === 'present' && b.presence === 'unknown' && b.reason === 'dismissed')
-    return change('dismissed', 'base')
+  // An audit participation decision is independent of how the finding was observed.
   if (a.presence === 'present' && b.presence === 'unknown' && b.reason === 'excluded')
     return change('excluded', 'base')
   if (b.presence === 'present' && a.presence === 'unknown' && a.reason === 'excluded')
     return change('audited', 'target')
+
   const reported = (evidence: Evidence) =>
-    evidence.url?.participation !== 'excluded' &&
-    !evidence.url?.dismissed?.has(issue) &&
-    evidence.url?.issues.has(issue)
+    evidence.url?.participation !== 'excluded' && evidence.url?.issues.has(issue)
   const baseReported = reported(input.base)
   const targetReported = reported(input.target)
   const reportedBy = baseReported ? (targetReported ? 'both' : 'base') : 'target'
+  if (
+    extractionChanged(issue, input.base.crawl, input.target.crawl) &&
+    (baseReported || targetReported)
+  )
+    return change('unverified', reportedBy, ['extractionVersion'])
+  if (
+    (baseReported && input.target.url?.legacyDismissals?.has(issue)) ||
+    (targetReported && input.base.url?.legacyDismissals?.has(issue))
+  )
+    return change('unverified', reportedBy, ['audit'])
+
   if (basisChanged(issue, input.base.crawl, input.target.crawl) && (baseReported || targetReported))
     return change('unverified', reportedBy, ['basis'])
   if (a.presence === 'unknown' && b.presence === 'unknown') {
@@ -730,8 +754,7 @@ export function classifyFinding(
       (a.reason === 'unobserved' || b.reason === 'unobserved') &&
       ((issueBasisOf(issue) === 'document' &&
         (input.base.crawl.documentBasis || input.target.crawl.documentBasis)) ||
-        (issueBasisOf(issue) === 'graph' &&
-          (input.base.crawl.graphBasis || input.target.crawl.graphBasis)))
+        issueBasisOf(issue) === 'graph')
     )
       return change('unverified', reportedBy, [...new Set([a.reason, b.reason])])
     return null
@@ -760,7 +783,6 @@ export function classifyFinding(
     }
     // The later crawl cannot say.
     if (b.presence === 'unknown') {
-      if (b.reason === 'dismissed') return change('dismissed', 'base')
       return b.reason === 'excluded'
         ? change('excluded', 'base')
         : change('unverified', 'base', [b.reason])
@@ -777,6 +799,7 @@ export function classifyFinding(
       const before = (input.earlier ?? []).some(
         (evidence) =>
           observe(issue, evidence).presence === 'present' &&
+          !extractionChanged(issue, evidence.crawl, input.target.crawl) &&
           !basisChanged(issue, evidence.crawl, input.base.crawl) &&
           !basisChanged(issue, evidence.crawl, input.target.crawl),
       )
@@ -865,7 +888,7 @@ export interface TraceLike {
   urlHash: string
   snapshot: { state: string }
   issues: readonly { issue: string }[]
-  dismissed?: readonly string[] | undefined
+  legacyDismissals?: readonly string[] | undefined
   accepted?: readonly string[] | undefined
   audit: {
     participation: AuditParticipation
@@ -889,7 +912,7 @@ export function urlEvidenceOf(trace: TraceLike): UrlEvidence {
     conditions: conditionsKey(trace.audit?.conditions ?? {}),
     issues: new Set(trace.issues.map(({ issue }) => issue)),
     accepted: new Set(trace.accepted ?? []),
-    dismissed: new Set(trace.dismissed ?? []),
+    legacyDismissals: new Set(trace.legacyDismissals ?? []),
   }
 }
 
@@ -943,12 +966,21 @@ export function findingChangesBetween(
 /** Pair-wide limits on an issue summary; URL-specific limits still come from classification. */
 export function issuePairReasons(notes: readonly PairNoteCode[], issue: string): UnknownReason[] {
   return notes.flatMap((note): UnknownReason[] => {
+    if (note === 'basis') return issueBasisOf(issue) === 'response' ? [] : [note]
+    if (note === 'extractionVersion') return readsExtractedInput(issue) ? [note] : []
     // Changed identity can coalesce URLs and alter both page-local and site-wide findings.
-    if (note === 'basis') return issueBasisOf(issue) === 'response' ? [] : ['basis']
     if (note === 'ignoredParameters') return ['audit']
     if ((note === 'audit' || note === 'incomplete') && isPageLocalIssue(issue)) return []
     return [note === 'legacy' ? 'participation' : note]
   })
+}
+
+function extractionChanged(
+  issue: string,
+  a: Pick<CrawlFacts, 'extractionVersions'>,
+  b: Pick<CrawlFacts, 'extractionVersions'>,
+) {
+  return readsExtractedInput(issue) && !sameExtraction(a.extractionVersions, b.extractionVersions)
 }
 
 function basisChanged(

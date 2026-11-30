@@ -7,7 +7,7 @@ export function describeAcceptance(
 ): string {
   switch (acceptance.kind) {
     case 'dismissal':
-      return translate('FindingStates.dismissedByPerson')
+      return translate('UrlDetail.accepted.historical')
     case 'condition':
       return translate('UrlDetail.accepted.condition', {
         condition: translate(`AuditStatements.conditions.${acceptance.condition}.label`),

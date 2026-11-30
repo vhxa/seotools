@@ -15,6 +15,7 @@ function crawl(overrides: Partial<Crawl> & { id: string }): Crawl {
   return {
     startedBuild: null,
     runBuilds: null,
+    extractionVersions: null,
     analysisBuild: null,
     discoverySettings: null,
     rendering: null,

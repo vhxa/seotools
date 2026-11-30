@@ -8,6 +8,7 @@ const crawl = (id: string, overrides: Partial<Crawl> = {}): Crawl => ({
   id,
   startedBuild: null,
   runBuilds: null,
+  extractionVersions: null,
   analysisBuild: null,
   discoverySettings: null,
   rendering: null,
@@ -81,8 +82,8 @@ describe('urlEvidenceOf', () => {
       intent: 'indexable',
       conditions: '',
       issues: new Set(['noindex']),
-      dismissed: new Set(),
       accepted: new Set(),
+      legacyDismissals: new Set(),
     })
   })
 
