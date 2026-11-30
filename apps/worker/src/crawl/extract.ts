@@ -186,7 +186,7 @@ export function extractHtml(
   pageUrl: string,
   keepLink?: (url: string, kind: CrawlLinkKind) => boolean,
   documentUrl = pageUrl,
-  shadowMarker?: string,
+  shadowTemplateOffsets?: readonly number[],
 ): ExtractedHtml {
   const collector = new PageFactsCollector(pageUrl, (raw) => normalizeCrawlUrl(raw, base), keepLink)
   const result: ExtractedHtml = {
@@ -451,7 +451,7 @@ export function extractHtml(
         }
       },
     },
-    shadowMarker,
+    shadowTemplateOffsets,
   )
 
   if (robots.length > 0) result.metaRobots = robots.join(', ')

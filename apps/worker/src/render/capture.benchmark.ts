@@ -130,7 +130,7 @@ for (let round = 0; round < (singlePass ? 1 : 3); round++) {
             url,
             undefined,
             outcome.documentUrl,
-            outcome.shadowMarker,
+            outcome.shadowTemplateOffsets,
           )
           result.servedTextHash = served.facts.textHash
           result.renderedHash = rendered.facts.textHash

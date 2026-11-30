@@ -41,13 +41,13 @@ function textOf(element: Element): string {
 export function extractCustom(
   html: string,
   extractors: readonly Extractor[],
-  shadowMarker?: string,
+  shadowTemplateOffsets?: readonly number[],
 ): Extracted {
   if (extractors.length === 0) return {}
   const extracted: Extracted = {}
   try {
     const handler = new DomHandler()
-    parseActiveHtml(html, handler, shadowMarker)
+    parseActiveHtml(html, handler, shadowTemplateOffsets)
     const document = handler.root
     for (const extractor of extractors) {
       try {

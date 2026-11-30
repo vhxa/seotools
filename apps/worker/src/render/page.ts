@@ -631,6 +631,9 @@ export async function renderPage(
         typeof dom !== 'object' ||
         !('html' in dom) ||
         typeof dom.html !== 'string' ||
+        !('shadowTemplateOffsets' in dom) ||
+        !Array.isArray(dom.shadowTemplateOffsets) ||
+        !dom.shadowTemplateOffsets.every(Number.isSafeInteger) ||
         !('truncated' in dom) ||
         typeof dom.truncated !== 'boolean' ||
         !('afterMs' in dom) ||
@@ -674,7 +677,8 @@ export async function renderPage(
       }
       if (dom.overflow || syntaxErrorOverflow) recordFailure(input.url, 'SCRIPT_FAILURE_LIMIT')
       result.html = dom.html
-      result.shadowMarker = shadowMarker
+      if (dom.shadowTemplateOffsets.length > 0)
+        result.shadowTemplateOffsets = dom.shadowTemplateOffsets
       result.truncated ||= dom.truncated
       if (heap) {
         const bytes = await untilAborted(Promise.race([heap, ceilingReached]), input.signal)

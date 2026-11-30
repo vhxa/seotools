@@ -2,7 +2,12 @@ import { Parser, type Handler } from 'htmlparser2'
 
 /** Parse document content, omitting HTML template fragments. The snapshot marks live shadow roots
  * separately so the serialization's template wrappers do not hide observed content. */
-export function parseActiveHtml(html: string, handler: Partial<Handler>, shadowMarker?: string) {
+export function parseActiveHtml(
+  html: string,
+  handler: Partial<Handler>,
+  shadowTemplateOffsets?: readonly number[],
+) {
+  const shadowOffsets = shadowTemplateOffsets && new Set(shadowTemplateOffsets)
   const templates: boolean[] = []
   const inertScopes: Map<string, number>[] = []
   // htmlparser2 can unwind its stack all the way to a matching ancestor. Within an inert fragment
@@ -23,8 +28,7 @@ export function parseActiveHtml(html: string, handler: Partial<Handler>, shadowM
     onopentag(name, attributes, implied) {
       const scope = inertScopes.at(-1)
       if (name === 'template') {
-        const inert =
-          !!scope || !shadowMarker || attributes['data-seotools-shadow-root'] !== shadowMarker
+        const inert = !!scope || !shadowOffsets?.has(parser.startIndex)
         templates.push(inert)
         if (inert) inertScopes.push(new Map())
       } else if (scope) {

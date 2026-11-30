@@ -295,7 +295,13 @@ describe.skipIf(!available)('isolated Chromium rendering', () => {
     const result = await render('shadow', { document, url })
     expect(result.status).toBe('rendered')
     expect(result.html).toContain('/inert')
-    const rendered = extractHtml(result.html, url, undefined, undefined, result.shadowMarker)
+    const rendered = extractHtml(
+      result.html,
+      url,
+      undefined,
+      undefined,
+      result.shadowTemplateOffsets,
+    )
     expect(rendered.links.map((link) => link.url).sort()).toEqual([
       'http://site.test/live',
       'http://site.test/svg',
@@ -305,8 +311,10 @@ describe.skipIf(!available)('isolated Chromium rendering', () => {
   it('observes viewport lazy content and serializes open shadow roots', async () => {
     expect((await render('lazy')).html).toContain('href="/lazy"')
     const shadow = await render('shadow')
-    expect(shadow.html).toContain('<template shadowrootmode="open"')
-    expect(shadow.html).toContain('<a href="/shadow">')
+    expect(shadow.html).toContain('<template shadowrootmode="open"><a href="/shadow">')
+    const repeat = await render('shadow')
+    expect(repeat.html).toEqual(shadow.html)
+    expect(repeat.shadowTemplateOffsets).toEqual(shadow.shadowTemplateOffsets)
   })
   it.each(['http://site.test', 'http://site.test/space here', 'http://síté.test/#fragment'])(
     'supplies the first document when Chrome normalizes %s',

@@ -55,9 +55,9 @@ export function serializeDocument(cutoffMs: number, shadowMarker: string): strin
     const state = globalThis.seotoolsDocumentState();
     const root = document.documentElement;
     const elements = root.querySelectorAll('*');
-    const hosts = [...elements].filter(element => element.shadowRoot);
+    const hasShadow = Array.prototype.some.call(elements, element => element.shadowRoot);
     let markup = root;
-    if (hosts.length) {
+    if (hasShadow) {
       // The browser serializes live shadow roots as templates. Give them a worker-owned marker
       // on a detached copy so they cannot be confused with a site's inert templates.
       const detached = document.implementation.createHTMLDocument();
@@ -78,9 +78,25 @@ export function serializeDocument(cutoffMs: number, shadowMarker: string): strin
         }
       }
     }
-    const text = '<!DOCTYPE html>' + markup.outerHTML;
+    let text = '<!DOCTYPE html>' + markup.outerHTML;
+    const shadowTemplateOffsets = [];
+    if (hasShadow) {
+      // Replace the private marker before returning HTML. The trusted offsets distinguish the
+      // generated wrappers, while the captured markup and offsets remain stable between renders.
+      const opening = '<template shadowrootmode="open">';
+      const marked = '<template shadowrootmode="open" data-seotools-shadow-root="' +
+        ${JSON.stringify(shadowMarker)} + '">';
+      const parts = text.split(marked);
+      let offset = -opening.length;
+      for (let i = 0; i < parts.length - 1; i++) {
+        offset += opening.length + parts[i].length;
+        shadowTemplateOffsets.push(offset);
+      }
+      text = parts.join(opening);
+    }
     const bytes = new TextEncoder().encode(text);
-    return { html: new TextDecoder().decode(bytes.slice(0, ${RENDER_LIMITS.domBytes}), { stream: true }),
+    const html = new TextDecoder().decode(bytes.slice(0, ${RENDER_LIMITS.domBytes}), { stream: true });
+    return { html, shadowTemplateOffsets: shadowTemplateOffsets.filter(offset => offset < html.length),
       truncated: bytes.length > ${RENDER_LIMITS.domBytes}, afterMs, url, ...state };
   })()`
 }

@@ -676,7 +676,7 @@ export async function loadSite(
       url.documentObservation !== 'unobserved' &&
       url.documentObservation !== 'redirected',
   )
-  const comparableTexts = indexable.flatMap((url) => {
+  const comparableTexts = indexable.sort(byAddress).flatMap((url) => {
     const simhash = url.facts?.textSimhash
     return simhash ? [{ url, simhash, group: url.facts?.textHash ?? null }] : []
   })
