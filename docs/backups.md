@@ -109,28 +109,42 @@ Before you start:
 - Set **the same `SETTINGS_ENCRYPTION_KEY`** (or `BETTER_AUTH_SECRET` when that is unset) as when
   the backup was made.
 
-The commands below move the current database aside instead of deleting it. **Its `-wal` and `-shm`
-files must leave with it**: left beside a restored database, SQLite would apply the old log to it.
-They run as the user of the app, so the restored file has the right owner.
+The commands below move the current database aside, into a new `before-restore-<date>-<time>`
+folder, instead of deleting it. **Its `-wal`, `-shm` and `-journal` files must leave with it**: left
+beside a restored database, SQLite would apply the old log to it. The commands refuse to go on while
+one is still there. Run each block as a whole, with its `&&`: the app is started only if the restore
+worked. **If a command fails, do not start the app**; read the error, correct it and run the whole
+block again. Nothing is ever deleted: the previous database stays in its folder. The volume needs
+room for one more copy of the database. The commands run as the user of the app, so the restored file
+has the right owner.
 
 ### A backup that is on the volume
 
 With Docker Compose. Replace the file name with the one you want:
 
 ```bash
-docker compose stop seotools
+docker compose stop seotools &&
 docker compose run --rm --no-deps --entrypoint sh seotools -c '
   set -e
   cd /data
   backup=backups/seotools-20260101-031500.db
-  test -f "$backup"
-  mkdir before-restore
-  mv seotools.db* before-restore/
-  cp "$backup" seotools.db
-'
+  cp "$backup" restoring.db
+  [ "$(head -c 15 restoring.db)" = "SQLite format 3" ] ||
+    { echo "not a SQLite database: nothing was changed"; exit 1; }
+  old=before-restore-$(date -u +%Y%m%d-%H%M%S)
+  mkdir "$old"
+  for f in seotools.db seotools.db-wal seotools.db-shm seotools.db-journal; do
+    if [ -e "$f" ]; then mv "$f" "$old"/; fi
+  done
+  for f in seotools.db-wal seotools.db-shm seotools.db-journal; do
+    [ ! -e "$f" ] || { echo "$f is still here: do not start the app"; exit 1; }
+  done
+  mv restoring.db seotools.db
+' &&
 docker compose up -d seotools
-docker compose logs -f seotools   # look for: started in "all" mode
 ```
+
+Then look at `docker compose logs -f seotools` for `started in "all" mode`.
 
 ### A file you downloaded
 
@@ -138,14 +152,23 @@ The file is read by your shell and written by the app's user, whoever owns it on
 also restores onto a new server with an empty volume.
 
 ```bash
-docker compose stop seotools   # nothing to stop on a new server
+docker compose stop seotools &&
 docker compose run --rm --no-deps -T --entrypoint sh seotools -c '
   set -e
   cd /data
   cat > restoring.db
-  if [ -e seotools.db ]; then mkdir before-restore && mv seotools.db* before-restore/; fi
+  [ "$(head -c 15 restoring.db)" = "SQLite format 3" ] ||
+    { echo "not a SQLite database: nothing was changed"; exit 1; }
+  old=before-restore-$(date -u +%Y%m%d-%H%M%S)
+  mkdir "$old"
+  for f in seotools.db seotools.db-wal seotools.db-shm seotools.db-journal; do
+    if [ -e "$f" ]; then mv "$f" "$old"/; fi
+  done
+  for f in seotools.db-wal seotools.db-shm seotools.db-journal; do
+    [ ! -e "$f" ] || { echo "$f is still here: do not start the app"; exit 1; }
+  done
   mv restoring.db seotools.db
-' < seotools-20260101-031500.db
+' < seotools-20260101-031500.db &&
 docker compose up -d seotools
 ```
 
@@ -163,13 +186,23 @@ docker run --rm -i --entrypoint sh -v <volume>:/data <image> -c '
   set -e
   cd /data
   cat > restoring.db
-  if [ -e seotools.db ]; then mkdir before-restore && mv seotools.db* before-restore/; fi
+  [ "$(head -c 15 restoring.db)" = "SQLite format 3" ] ||
+    { echo "not a SQLite database: nothing was changed"; exit 1; }
+  old=before-restore-$(date -u +%Y%m%d-%H%M%S)
+  mkdir "$old"
+  for f in seotools.db seotools.db-wal seotools.db-shm seotools.db-journal; do
+    if [ -e "$f" ]; then mv "$f" "$old"/; fi
+  done
+  for f in seotools.db-wal seotools.db-shm seotools.db-journal; do
+    [ ! -e "$f" ] || { echo "$f is still here: do not start the app"; exit 1; }
+  done
   mv restoring.db seotools.db
 ' < seotools-20260101-031500.db
 ```
 
-Then start the application again. With a custom `DATABASE_URL`, use the directory and the file name
-of your database instead of `/data/seotools.db`.
+Start the application again **only if the command ended without an error** (`echo $?` right after it
+prints `0`). With a custom `DATABASE_URL`, use the directory and the file name of your database
+instead of `/data/seotools.db`.
 
 ### After restoring
 
@@ -183,11 +216,11 @@ The schedule counts from the last scheduled backup the restored database records
 not on this server. If that is less than a day (or a week) old, no scheduled backup is made until
 then: choose **Back up now** if you want one at once.
 
-Once you are sure, delete `/data/before-restore` (a second restore
-needs that name to be free):
+Once you are sure, delete the `before-restore-…` folders. Each holds a whole database, with its
+password hashes and secrets:
 
 ```bash
-docker compose exec seotools rm -r /data/before-restore
+docker compose exec seotools sh -c 'rm -r /data/before-restore-*'
 ```
 
 ## PostgreSQL
