@@ -178,7 +178,7 @@
     },
     "paused": {
       "title": "La automatización está en pausa",
-      "description": "SEOTOOLS_PAUSE_AUTOMATION está activada: los rastreos programados, las actualizaciones periódicas, la búsqueda de versiones y todo el correo están desactivados. Lo que inicias tú sigue funcionando."
+      "description": "SEOTOOLS_PAUSE_AUTOMATION está activada: los rastreos y las copias programadas, las actualizaciones periódicas, la búsqueda de versiones y todo el correo están desactivados. Lo que inicias tú sigue funcionando."
     },
     "columns": {
       "job": "Trabajo",

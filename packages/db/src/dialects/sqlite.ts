@@ -38,6 +38,7 @@ import {
   DEFAULT_CRAWL_SETTINGS,
   JOB_TYPES,
   BACKUP_JOB_ID,
+  JOB_LOCK_EXPIRED_ERROR,
   nextScheduledRun,
   type CrawlLinkKind,
 } from '@seotools/core'
@@ -1869,7 +1870,7 @@ export function createSqliteDatabase(options: {
         const reset = {
           lockedAt: null,
           lockedBy: null,
-          lastError: 'Worker lock expired',
+          lastError: JOB_LOCK_EXPIRED_ERROR,
           updatedAt: now,
         }
         return db.transaction((tx) => {

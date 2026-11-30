@@ -178,7 +178,7 @@
     },
     "paused": {
       "title": "Automation is paused",
-      "description": "SEOTOOLS_PAUSE_AUTOMATION is set: scheduled crawls, periodic refreshes, update checks and all email are off. What you start yourself still runs."
+      "description": "SEOTOOLS_PAUSE_AUTOMATION is set: scheduled crawls and backups, periodic refreshes, update checks and all email are off. What you start yourself still runs."
     },
     "columns": {
       "job": "Job",

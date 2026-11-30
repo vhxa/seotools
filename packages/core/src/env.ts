@@ -13,8 +13,9 @@ const int = (def: number, min = 1) => z.coerce.number().int().min(min).default(d
 
 export const commonEnvSchema = z.object({
   /**
-   * For staging copies of a production database: the worker fires no schedules, runs no periodic
-   * refreshers or update checks and sends no email. Manual actions from the UI still run.
+   * For staging copies of a production database: the worker fires no schedules (crawls or
+   * backups), runs no periodic refreshers or update checks and sends no email. Manual actions from
+   * the UI still run.
    */
   SEOTOOLS_PAUSE_AUTOMATION: bool.default(false),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),

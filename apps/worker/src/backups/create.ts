@@ -157,7 +157,11 @@ export async function createBackup(options: CreateBackupOptions): Promise<Backup
   } catch (error) {
     if (partial) await discard(partial, log)
     // A copy nobody has a record of would never be listed or pruned.
-    if (unrecorded) await rm(unrecorded, { force: true })
+    if (unrecorded) {
+      await rm(unrecorded, { force: true }).catch((err) =>
+        log.error({ err }, 'could not remove a backup that could not be recorded'),
+      )
+    }
     signal?.throwIfAborted()
     log.error({ err: error }, 'backup failed')
     return db.backups.add({

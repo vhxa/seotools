@@ -87,6 +87,12 @@ export type AuditRecomputePayload = z.infer<typeof auditRecomputePayload>
 export const urlVerifyPayload = z.object({ verificationId: z.string().min(1) })
 export type UrlVerifyPayload = z.infer<typeof urlVerifyPayload>
 
+/**
+ * What `requeueStale` writes as the error of a job whose worker stopped answering. It is how a
+ * handler tells a lost attempt from one that failed and is tried again.
+ */
+export const JOB_LOCK_EXPIRED_ERROR = 'Worker lock expired'
+
 /** Delay before retrying a job that failed `attempts` times: 5s, 10s, 20s… capped at 15 min. */
 export function retryDelayMs(attempts: number, baseMs = 5_000, maxMs = 15 * 60_000): number {
   return Math.min(maxMs, baseMs * 2 ** Math.max(0, attempts - 1))

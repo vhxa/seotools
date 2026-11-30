@@ -68,7 +68,7 @@ async function main() {
   const paused = env.SEOTOOLS_PAUSE_AUTOMATION
   if (paused) {
     log.warn(
-      'SEOTOOLS_PAUSE_AUTOMATION is set: no scheduled crawls, refreshers, update checks or email will run',
+      'SEOTOOLS_PAUSE_AUTOMATION is set: no scheduled crawls or backups, refreshers, update checks or email will run',
     )
   }
 

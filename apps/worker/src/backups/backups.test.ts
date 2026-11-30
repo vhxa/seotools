@@ -653,8 +653,8 @@ describe('the backup job', () => {
   })
   const handler = (options: Partial<Parameters<typeof createBackupHandler>[0]> = {}) =>
     createBackupHandler({ db, location, appVersion: '0.11.0', paused: false, ...options })
-  const job = (trigger: 'scheduled' | 'manual', attempts = 1) =>
-    ({ payload: { trigger }, attempts }) as unknown as Job
+  const job = (trigger: 'scheduled' | 'manual') =>
+    ({ payload: { trigger }, attempts: 1, lastError: null }) as unknown as Job
 
   it('runs from the queue, once however often it was asked for', async () => {
     await db.backups.request('manual')
@@ -717,10 +717,53 @@ describe('the backup job', () => {
     expect(await db.backups.failed(5)).toEqual([])
   })
 
-  it('records the attempt a stopped worker never finished, then makes the backup', async () => {
-    await handler()(job('manual', 2), context())
+  /** The job as the queue gives it, claimed by a worker. */
+  async function claim() {
+    const [claimed] = await db.jobs.claim({ workerId: 'w', limit: 1 })
+    return claimed!
+  }
+
+  it('records the attempt a killed worker never finished, then makes the backup', async () => {
+    await db.backups.request('manual')
+    await claim()
+    // Its lock expires: nobody renewed it.
+    await db.jobs.requeueStale({ lockedBefore: new Date(Date.now() + 1000) })
+    const again = await claim()
+    expect(again.attempts).toBe(2)
+    await handler()(again, context())
     expect(await db.backups.failed(5)).toMatchObject([{ error: BACKUP_FAILURES.interrupted }])
     expect(await db.backups.successful()).toHaveLength(1)
+  })
+
+  it('claims no killed worker when the queue tries a job again for another reason', async () => {
+    await db.backups.request('manual')
+    const first = await claim()
+    await db.jobs.fail({
+      id: first.id,
+      workerId: 'w',
+      error: 'database is locked',
+      retryAt: new Date(0),
+    })
+    await handler()(await claim(), context())
+    expect(await db.backups.failed(5)).toEqual([])
+    expect(await db.backups.successful()).toHaveLength(1)
+  })
+
+  it('is never retried by the queue, whatever goes wrong', async () => {
+    const failing: Database = {
+      ...db,
+      settings: {
+        ...db.settings,
+        get: async () => {
+          throw new Error('database is locked')
+        },
+      },
+    }
+    await expect(handler({ db: failing })(job('scheduled'), context())).rejects.toThrow(
+      PermanentJobError,
+    )
+    expect(await db.backups.failed(5)).toEqual([])
+    expect(files()).toEqual([])
   })
 
   it('does not run a scheduled backup while paused or once turned off', async () => {
