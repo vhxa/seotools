@@ -1,3 +1,4 @@
+import { refreshChangeSummary } from './change-summary'
 import { getWorkerBuildInfo } from '../build-info'
 import { unobservedCanonicalDifferences } from './render-differences'
 import {
@@ -240,6 +241,7 @@ export async function analyseCrawl(
       urls,
     },
   })
+  if (saved) await refreshChangeSummary(db, crawl.domainId)
   return {
     pages: audit.audited + audit.excluded,
     pagesByWorstIssue,

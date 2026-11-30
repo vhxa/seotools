@@ -38,6 +38,7 @@ import {
   countDistinct,
   desc,
   eq,
+  getTableName,
   exists,
   getTableColumns,
   gt,
@@ -56,7 +57,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm'
-import { alias, type PgColumn } from 'drizzle-orm/pg-core'
+import { alias, type PgColumn, type PgTable } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
@@ -258,6 +259,7 @@ const {
   crawlUrlHistory,
   crawlAnswerPairs,
   crawlUrlLinks,
+  crawlChangeSummaries,
   crawlComparisons,
   crawlComparisonUrls,
   priorityUrls,
@@ -291,12 +293,64 @@ const urlColumns = {
   data: crawlUrls.data,
 }
 
+/** Parameters of one insert built by `insertRows`, well under PostgreSQL's 65,535. */
+const INSERT_PARAMETERS = 30_000
+
 export function createPgDatabase(options: {
   url: string
   defaultMigrationsDir: () => string
 }): Database {
   const client = postgres(options.url, { max: 10, onnotice: () => {} })
   const db = drizzle(client, { schema })
+
+  /**
+   * Inserts rows in statements of as many rows as `INSERT_PARAMETERS` allows, each built once with
+   * placeholders and run for every full batch, in the caller's transaction: the rows a multi-row
+   * insert writes, without building its SQL again for every batch. Rows that do not all set the same
+   * columns go in the usual batches.
+   */
+  const insertRows = async <T extends PgTable>(
+    tx: Pick<typeof db, 'insert'>,
+    table: T,
+    rows: readonly T['$inferInsert'][],
+  ) => {
+    const first = rows[0]
+    if (!first) return
+    const columns = Object.keys(first)
+    const uniform = rows.every((row) => {
+      const values = row as Record<string, unknown>
+      return (
+        Object.keys(values).length === columns.length &&
+        columns.every((column) => values[column] !== undefined)
+      )
+    })
+    if (!uniform) {
+      for (const batch of chunk([...rows])) await tx.insert(table).values(batch)
+      return
+    }
+    const size = Math.max(1, Math.floor(INSERT_PARAMETERS / columns.length))
+    const statement = (count: number) =>
+      tx
+        .insert(table)
+        .values(
+          Array.from({ length: count }, (_, i) =>
+            Object.fromEntries(
+              columns.map((column) => [column, sql.placeholder(`${column}:${i}`)]),
+            ),
+          ) as T['$inferInsert'][],
+        )
+        .prepare(`insert_rows_${getTableName(table)}_${count}`)
+    const full = rows.length >= size ? statement(size) : null
+    for (let start = 0; start < rows.length; start += size) {
+      const batch = rows.slice(start, start + size)
+      const values: Record<string, unknown> = {}
+      batch.forEach((row, i) => {
+        for (const column of columns)
+          values[`${column}:${i}`] = (row as Record<string, unknown>)[column]
+      })
+      await (batch.length === size && full ? full : statement(batch.length)).execute(values)
+    }
+  }
 
   async function checkMigrations(dir = options.defaultMigrationsDir()) {
     const [table] = await client`select to_regclass('drizzle.__drizzle_migrations') as name`
@@ -812,6 +866,17 @@ export function createPgDatabase(options: {
   const refOf = async (crawlId: string) =>
     (await db.select({ ref: crawls.ref }).from(crawls).where(eq(crawls.id, crawlId)))[0]?.ref ??
     null
+
+  /** The numbers (`seq`) of these URLs of a crawl, to their hashes; URLs without one are left out. */
+  const sourceSeqs = async (crawlId: string, urlHashes: string[]) =>
+    new Map(
+      (
+        await db
+          .select({ seq: crawlUrls.seq, urlHash: crawlUrls.urlHash })
+          .from(crawlUrls)
+          .where(and(eq(crawlUrls.crawlId, crawlId), inArray(crawlUrls.urlHash, urlHashes)))
+      ).flatMap(({ seq, urlHash }) => (seq === null ? [] : [[seq, urlHash] as const])),
+    )
 
   /** Where the links of a URL of a crawl are (`ref` and `seq`), or `null` when it has none. */
   const linkScope = async (crawlId: string, urlHash: string): Promise<LinkScope | null> => {
@@ -2438,6 +2503,8 @@ export function createPgDatabase(options: {
               const ref = crawl.ref
               // Why URLs differ goes with the results it explains: the header first (a run that is
               // saving holds it), then its rows, so no row outlives it.
+              // What changed since the crawl before is only kept for crawls with their results.
+              await tx.delete(crawlChangeSummaries).where(eq(crawlChangeSummaries.targetRef, ref))
               const headers = await tx
                 .delete(crawlComparisons)
                 .where(or(eq(crawlComparisons.baseRef, ref), eq(crawlComparisons.targetRef, ref)))
@@ -3078,6 +3145,15 @@ export function createPgDatabase(options: {
         }))
       },
 
+      async listUrlHashes(query) {
+        const rows = await db
+          .select({ urlHash: crawlUrls.urlHash })
+          .from(crawlUrls)
+          .where(crawlUrlWhere(urlColumns, query, subqueries(query.crawlId)))
+          .orderBy(...crawlUrlOrder(urlColumns))
+        return rows.map((row) => row.urlHash)
+      },
+
       async countListed(query) {
         const row = (
           await db
@@ -3380,29 +3456,44 @@ export function createPgDatabase(options: {
       async linksFrom(crawlId, sourceHashes) {
         const ref = await refOf(crawlId)
         if (ref === null) return []
-        const sources = alias(crawlUrls, 'sources')
         const targets = alias(crawlUrls, 'targets')
+        // Each link's target by its number, one index lookup per link: a join can scan every URL
+        // of the crawl for each batch.
+        const targetHash = sql<string | null>`(${db
+          .select({ urlHash: targets.urlHash })
+          .from(targets)
+          .where(and(eq(targets.crawlId, crawlId), eq(targets.seq, crawlUrlLinks.target)))})`
         const found: CrawlLink[] = []
         for (const batch of chunk(sourceHashes)) {
+          // The sources' numbers first, then their links by the links' primary key: each link is read
+          // once, never every link of the crawl for each batch.
+          const hashOf = await sourceSeqs(crawlId, batch)
+          if (hashOf.size === 0) continue
           const rows = await db
             .select({
-              sourceHash: sources.urlHash,
-              targetHash: targets.urlHash,
+              source: crawlUrlLinks.source,
+              targetHash,
               kind: crawlUrlLinks.kind,
               rendered: crawlUrlLinks.rendered,
             })
             .from(crawlUrlLinks)
-            .innerJoin(
-              sources,
-              and(eq(sources.crawlId, crawlId), eq(sources.seq, crawlUrlLinks.source)),
+            .where(
+              and(
+                eq(crawlUrlLinks.crawlRef, ref),
+                inArray(crawlUrlLinks.source, [...hashOf.keys()]),
+              ),
             )
-            .innerJoin(
-              targets,
-              and(eq(targets.crawlId, crawlId), eq(targets.seq, crawlUrlLinks.target)),
-            )
-            .where(and(eq(crawlUrlLinks.crawlRef, ref), inArray(sources.urlHash, batch)))
-          for (const { rendered, ...row } of rows as CrawlLink[])
-            found.push({ ...row, ...(rendered ? { rendered } : {}) })
+            .orderBy(asc(crawlUrlLinks.source), asc(crawlUrlLinks.target), asc(crawlUrlLinks.kind))
+          for (const { source, targetHash, kind, rendered } of rows) {
+            // A target the crawl has no row for is not a link of it.
+            if (targetHash === null) continue
+            found.push({
+              sourceHash: hashOf.get(source)!,
+              targetHash,
+              kind: kind as CrawlLinkKind,
+              ...(rendered ? { rendered } : {}),
+            })
+          }
         }
         return found
       },
@@ -3495,13 +3586,11 @@ export function createPgDatabase(options: {
             return false
           }
           await tx.delete(crawlUrlIssues).where(eq(crawlUrlIssues.crawlId, crawlId))
-          for (const batch of chunk(issueRows)) await tx.insert(crawlUrlIssues).values(batch)
+          await insertRows(tx, crawlUrlIssues, issueRows)
           await tx.delete(crawlUrlAcceptedIssues).where(eq(crawlUrlAcceptedIssues.crawlId, crawlId))
-          for (const batch of chunk(acceptedRows)) {
-            await tx.insert(crawlUrlAcceptedIssues).values(batch)
-          }
+          await insertRows(tx, crawlUrlAcceptedIssues, acceptedRows)
           await tx.delete(crawlUrlAudit).where(eq(crawlUrlAudit.crawlId, crawlId))
-          for (const batch of chunk(auditRows)) await tx.insert(crawlUrlAudit).values(batch)
+          await insertRows(tx, crawlUrlAudit, auditRows)
           await tx
             .update(crawls)
             .set({
@@ -3513,6 +3602,7 @@ export function createPgDatabase(options: {
                 audit: audit.pages,
               }),
               analysisBuild: build ? JSON.stringify(build) : null,
+              analysisToken: randomUUID(),
             })
             .where(eq(crawls.id, crawlId))
           return true
@@ -3867,6 +3957,52 @@ export function createPgDatabase(options: {
         )
       },
 
+      async listCompared(query) {
+        const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
+        if (!comparison) return []
+        const pair =
+          query.change === 'added' || query.change === 'missing' || query.change === 'configuration'
+            ? await explainedPair(query.baseId, query.targetId)
+            : null
+        const columns = { urlHash: crawlUrls.urlHash, url: crawlUrls.url }
+        if (query.change === 'configuration') {
+          if (!pair) return []
+          const list = explanationList(query, pair)
+          return await db
+            .select(columns)
+            .from(crawlComparisonUrls)
+            .innerJoin(crawlUrls, list.join)
+            .where(list.where)
+            .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+        }
+        const plan = comparePlan(query)
+        return await db
+          .select(columns)
+          .from(crawlUrls)
+          .leftJoin(
+            otherUrls,
+            and(eq(otherUrls.crawlId, plan.otherCrawlId), eq(otherUrls.urlHash, crawlUrls.urlHash)),
+          )
+          .leftJoin(
+            crawlComparisonUrls,
+            pair
+              ? and(ofPair(pair), eq(crawlComparisonUrls.urlHash, crawlUrls.urlHash))
+              : sql`false`,
+          )
+          .where(
+            compareWhere(
+              query,
+              crawlUrls,
+              otherUrls,
+              pgDiffers,
+              findingDifferences(query.baseId, query.targetId),
+              comparison.comparableExtraction,
+              pair ? reasonFilter(query.change, query.reason) : undefined,
+            ),
+          )
+          .orderBy(asc(crawlUrls.url), asc(crawlUrls.urlHash))
+      },
+
       async countCompared(query) {
         const comparison = await comparablePair(query.domainId, query.baseId, query.targetId)
         if (!comparison) return 0
@@ -3910,6 +4046,33 @@ export function createPgDatabase(options: {
               .where(where)
           : await base.where(where)
         return sumOf(row?.count)
+      },
+
+      async changeSummary(targetId) {
+        const [row] = await db
+          .select({ key: crawlChangeSummaries.key, summary: crawlChangeSummaries.summary })
+          .from(crawlChangeSummaries)
+          .innerJoin(crawls, eq(crawls.ref, crawlChangeSummaries.targetRef))
+          .where(eq(crawls.id, targetId))
+        return row ?? null
+      },
+
+      async saveChangeSummary({ targetId, key, summary, now = new Date() }) {
+        return db.transaction(async (tx) => {
+          // Shared, as a comparison's claim holds it: a prune of the crawl waits, or goes first.
+          const [crawl] = await tx
+            .select({ ref: crawls.ref, pruned: crawls.pruned })
+            .from(crawls)
+            .where(eq(crawls.id, targetId))
+            .for('share')
+          if (!crawl || crawl.ref === null || crawl.pruned) return false
+          const values = { targetRef: crawl.ref, key, summary, computedAt: now }
+          await tx
+            .insert(crawlChangeSummaries)
+            .values(values)
+            .onConflictDoUpdate({ target: crawlChangeSummaries.targetRef, set: values })
+          return true
+        })
       },
 
       async comparisonHeader({ domainId, baseId, targetId }) {

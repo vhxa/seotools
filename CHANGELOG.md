@@ -34,6 +34,10 @@ which moves the entries of `[Unreleased]` into the new version.
   robots.txt unverified. This applies to crawl comparisons and URL rechecks. The overview trend
   also breaks across that change, and a robots.txt that reads differently only because of it does
   not raise a "robots.txt changed" alert.
+- Faster analysis of large crawls: the time now grows in step with the number of URLs instead of
+  much faster. The dashboard and the Issues page load faster: the worker stores what changed
+  since the previous crawl after each analysis, and pages read it while nothing it was worked out
+  from has changed (otherwise they work it out as before).
 
 ### Fixed
 

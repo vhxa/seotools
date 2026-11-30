@@ -9,7 +9,8 @@ import {
   PAGE_ISSUES,
   type PageIssueId,
 } from '@seotools/core/crawl/issues'
-import { compareWithPrevious } from '@seotools/db'
+import { compareWithPreviousStored } from '@seotools/db'
+import { getBuildInfo } from '@/lib/build-info'
 import { SearchIcon } from 'lucide-react'
 import Link from 'next/link'
 import { getFormatter, getTranslations } from 'next-intl/server'
@@ -77,7 +78,9 @@ export default async function IssuesPage({
     db.crawlFiles.list(domain.id, ['robots', 'sitemap', 'llms', 'security']),
     db.crawls.settings(domain.id),
     // Capped like the alerts: past the cap the counts are not shown, never shown short.
-    latest && !latest.pruned ? compareWithPrevious({ db, target: latest }) : null,
+    latest && !latest.pruned
+      ? compareWithPreviousStored({ db, target: latest, build: getBuildInfo() })
+      : null,
   ])
   const site = siteFindings(
     {

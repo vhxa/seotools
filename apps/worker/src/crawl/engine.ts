@@ -75,6 +75,7 @@ import {
 } from './requests'
 import { MAX_ROBOTS_BYTES, analyseResponse, emptyResult, failureResult } from './response'
 import { isGuessSource } from './site-audit'
+import { refreshChangeSummary } from './change-summary'
 import { explainLatestPair, type ExplainSources } from './explain'
 
 /** How many queued URLs are read from the database at a time. Must exceed the max concurrency. */
@@ -1069,6 +1070,8 @@ export async function runCrawl(
   } catch (error) {
     log.warn({ err: error }, 'could not prune old crawl results')
   }
+  // A prune or an ended history changes what the comparison reads: stored again for what pages show.
+  if (crawl.type === 'full') await refreshChangeSummary(db, crawl.domainId, { log })
   const final = await db.crawls.get(crawlId)
   log.info(
     { status: final?.status, pages: final?.pagesCount, urls: final?.urlsCount },

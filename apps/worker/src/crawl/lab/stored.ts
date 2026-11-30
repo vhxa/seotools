@@ -65,6 +65,8 @@ const VOLATILE_COLUMNS: Record<string, readonly string[]> = {
     'finished_at',
     'retry_after_until',
     'browser_wait_ms',
+    // Which analysis wrote the findings: new with every one, whatever it found.
+    'analysis_token',
     // How fast the answers and captures were.
     'capacity_metrics',
   ],

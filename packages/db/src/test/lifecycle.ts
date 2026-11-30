@@ -317,6 +317,8 @@ export function describeLifecycle(
           },
         ],
       })
+      // What changed since the crawl before, as the worker stores it.
+      await db.crawls.saveChangeSummary({ targetId: crawl.id, key: 'key', summary: '{}' })
       await db.alerts.save({
         userId: member.id,
         locale: 'en',
@@ -594,6 +596,7 @@ export function describeLifecycle(
         expect(tables).toEqual(
           expect.arrayContaining([
             'audit_rules',
+            'crawl_change_summaries',
             'crawl_comparison_urls',
             'crawl_comparisons',
             'crawl_files',

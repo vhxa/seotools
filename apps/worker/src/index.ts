@@ -30,6 +30,7 @@ import { createAccessEmailHandler } from './handlers/access-email'
 import { createAuditRecomputeHandler } from './handlers/audit-recompute'
 import { createCrawlAlertsHandler } from './handlers/crawl-alerts'
 import { createCompareExplainHandler } from './handlers/compare-explain'
+import { refreshChangeSummaries } from './crawl/change-summary'
 import { requestLatestExplanations } from './crawl/explain'
 import { createCrawlRunHandler } from './handlers/crawl-run'
 import { createCwvCollectHandler } from './handlers/cwv-collect'
@@ -207,6 +208,10 @@ async function main() {
         }),
       )
       .catch((err) => log.error({ err }, 'could not prune the record of sent email or old history'))
+      // What changed since the crawl before, stored again where an ended history or a deleted
+      // crawl changed it (current ones cost a few reads).
+      .then(() => refreshChangeSummaries({ db, log: log.child({ lane: 'comparison' }) }))
+      .catch((err) => log.error({ err }, 'could not store what changed since the crawl before'))
       .then(() =>
         db.jobs.prune({
           finishedBefore: new Date(Date.now() - COMPLETED_JOBS_MAX_AGE_MS),
@@ -267,6 +272,17 @@ async function main() {
     log: log.child({ lane: 'comparison' }),
     stopped: () => stopping,
   }).catch((err) => log.error({ err }, 'asking for comparisons to be explained failed'))
+  // A new build stores what changed since the crawl before under its own key, after the analyses
+  // above (each analysis stores its domain's again).
+  const changeSummaries = reanalysis
+    .then(() =>
+      refreshChangeSummaries({
+        db,
+        log: log.child({ lane: 'comparison' }),
+        stopped: () => stopping,
+      }),
+    )
+    .catch((err) => log.error({ err }, 'could not store what changed since the crawl before'))
 
   const shutdown = async (signal: string) => {
     if (stopping) return
@@ -291,6 +307,7 @@ async function main() {
       rendering.stop(),
       reanalysis,
       explanations,
+      changeSummaries,
     ])
     await db.close()
     process.exit(0)
