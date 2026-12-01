@@ -171,29 +171,37 @@ const errorSchema = z.object({
     }),
   ]),
 })
-function failure(status: number, body: unknown) {
+const QUOTA_REASONS = [
+  'quotaExceeded',
+  'rateLimitExceeded',
+  'dailyLimitExceeded',
+  'userRateLimitExceeded',
+]
+
+/**
+ * What an error answer means, by the endpoint that gave it, never by the shape of its body alone:
+ * the OAuth endpoints (token, revoke) speak RFC 6749, the API its own errors. A 401 is the client's
+ * authentication at the token endpoint, a refused access token at the API.
+ */
+function failure(endpoint: Endpoint, status: number, body: unknown): SearchConsoleFailure {
   const error = errorSchema.safeParse(body).data?.error
-  if (error === 'invalid_grant') return 'reconnect'
-  // RFC 6749 5.2: the client ID or secret is wrong, the client was deleted or may not use the flow.
-  if (error === 'invalid_client' || error === 'unauthorized_client') return 'client-rejected'
+  if (endpoint === 'oauth') {
+    // RFC 6749 5.2: the grant expired or was revoked; or the client ID or secret is wrong, the
+    // client was deleted or may not use the flow (a 401 is always that). Never `forbidden`.
+    if (error === 'invalid_grant') return 'reconnect'
+    if (status === 401 || error === 'invalid_client' || error === 'unauthorized_client')
+      return 'client-rejected'
+    if (status === 429) return 'quota'
+    return 'http'
+  }
   if (
     status === 429 ||
     (typeof error === 'object' &&
       (error.status === 'RESOURCE_EXHAUSTED' ||
-        error.errors?.some(
-          ({ reason }) =>
-            reason &&
-            [
-              'quotaExceeded',
-              'rateLimitExceeded',
-              'dailyLimitExceeded',
-              'userRateLimitExceeded',
-            ].includes(reason),
-        )))
+        error.errors?.some(({ reason }) => reason && QUOTA_REASONS.includes(reason))))
   )
     return 'quota'
-  // RFC 6749 5.2: at the token endpoint (a string error), a 401 is the client's authentication.
-  if (status === 401) return typeof error === 'string' ? 'client-rejected' : 'unauthorized'
+  if (status === 401) return 'unauthorized'
   if (status === 403) return 'forbidden'
   if (status === 404) return 'not-found'
   return 'http'
@@ -230,8 +238,11 @@ function retryDelay(header: string | null, attempt: number) {
 
 type RequestGuard = () => Promise<void>
 
+type Endpoint = 'oauth' | 'api'
+
 export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
   async function request<S extends z.ZodType>(
+    endpoint: Endpoint,
     url: string,
     init: RequestInit,
     schema: S,
@@ -262,7 +273,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
         if (!parsed.success) throw new SearchConsoleError('invalid-response')
         return parsed.data
       }
-      const category = failure(response.status, body)
+      const category = failure(endpoint, response.status, body)
       if (
         category === 'reconnect' ||
         category === 'client-rejected' ||
@@ -288,6 +299,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
     beforeRequest?: RequestGuard,
   ) {
     return request(
+      'oauth',
       url,
       { method: 'POST', body: new URLSearchParams(form) },
       schema,
@@ -307,6 +319,7 @@ export function createSearchConsoleClient(fetcher: typeof fetch = fetch) {
     beforeRequest?: RequestGuard,
   ) {
     return request(
+      'api',
       `${API}/${path}`,
       {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

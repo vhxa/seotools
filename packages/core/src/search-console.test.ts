@@ -279,6 +279,57 @@ describe('Grants seotools does not keep', () => {
   })
 })
 
+describe('How a Google error answer is read', () => {
+  const bodies = {
+    empty: () => null,
+    html: () => '<!doctype html><title>Error</title>',
+    'empty object': () => ({}),
+    'API-style': (status: number) => ({
+      error: { code: status, status: 'UNAUTHENTICATED', errors: [{ reason: 'authError' }] },
+    }),
+    'OAuth invalid_token': () => ({ error: 'invalid_token' }),
+    'OAuth invalid_grant': () => ({ error: 'invalid_grant' }),
+    'OAuth invalid_client': () => ({ error: 'invalid_client' }),
+    'OAuth unauthorized_client': () => ({ error: 'unauthorized_client' }),
+  } as const
+  type Body = keyof typeof bodies
+  /** What the token endpoint means (RFC 6749): never `forbidden` or `unauthorized`. */
+  const oauth = (status: number, body: Body) =>
+    body === 'OAuth invalid_grant'
+      ? 'reconnect'
+      : status === 401 || body === 'OAuth invalid_client' || body === 'OAuth unauthorized_client'
+        ? 'client-rejected'
+        : status === 429
+          ? 'quota'
+          : 'http'
+  /** What the API means, whatever its body says. */
+  const api = (status: number) =>
+    ({ 401: 'unauthorized', 403: 'forbidden', 404: 'not-found', 429: 'quota' })[status] ?? 'http'
+  const cases = [400, 401, 403, 404, 429, 500].flatMap((status) =>
+    (Object.keys(bodies) as Body[]).flatMap((body) => [
+      ['token endpoint', status, body, oauth(status, body)] as const,
+      ['API', status, body, api(status)] as const,
+    ]),
+  )
+
+  it.each(cases)('%s, %i, %s body → %s', async (endpoint, status, body, category) => {
+    const content = bodies[body](status)
+    const client = createSearchConsoleClient(async () =>
+      typeof content === 'string' || content === null
+        ? new Response(content, {
+            status,
+            headers: { 'content-type': 'text/html', 'retry-after': '0' },
+          })
+        : Response.json(content, { status, headers: { 'retry-after': '0' } }),
+    )
+    const answer =
+      endpoint === 'API'
+        ? client.sites('access')
+        : client.refresh({ clientId, clientSecret: secret }, 'fixture-refresh')
+    await expect(answer).rejects.toMatchObject({ category, status })
+  })
+})
+
 describe('A 401 from Google', () => {
   it('is a refused token on an API request and the client’s at the token endpoint', async () => {
     const client = createSearchConsoleClient(async (url) =>
