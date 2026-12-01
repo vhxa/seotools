@@ -1,4 +1,4 @@
-import { EMPTY_AUDIT_SNAPSHOT, crawlUrlHash, searchConsoleBaseHash } from '@seotools/core'
+import { EMPTY_AUDIT_SNAPSHOT, crawlUrlHash } from '@seotools/core'
 import { describe, expect, it } from 'vitest'
 import {
   computeIssueTraffic,
@@ -7,62 +7,12 @@ import {
   storeIssueTraffic,
   trafficSnapshot,
 } from '../issue-traffic'
-import { searchConsoleRunKey } from '../search-console'
+import { publishSearchConsoleSnapshot } from './search-console-snapshot'
 import type { Database } from '../types'
 import { createCompany } from '../workspace'
 
 const HOST = 'traffic.example'
 const SEO_ISSUE = 'title-too-long'
-
-/** Publishes a complete Search Console snapshot of these page rows, as the worker's sync does. */
-export async function publishSearchConsoleSnapshot(
-  db: Database,
-  domainId: string,
-  rows: { url: string; clicks: number; impressions: number }[],
-  options: { id?: string; truncated?: boolean; property?: string } = {},
-) {
-  const now = new Date()
-  const property = options.property ?? `https://${HOST}/`
-  await db.searchConsole.configure(domainId, property, 2, now)
-  const workerId = `traffic-${options.id ?? 'snapshot'}`
-  await db.jobs.claim({ workerId, now, limit: 1, types: ['search-console.sync'] })
-  const lease = { domainId, property, workerId, runKey: searchConsoleRunKey({ createdAt: now }) }
-  const snapshot = {
-    id: options.id ?? 'traffic-snapshot',
-    domainId,
-    property,
-    finalDay: '2026-11-28',
-    currentStart: '2026-11-01',
-    previousStart: '2026-10-04',
-    previousEnd: '2026-10-31',
-    startedAt: now,
-    fetchedAt: null,
-    currentRows: 0,
-    outside: 0,
-    truncated: false,
-  }
-  expect(await db.searchConsole.write(lease, { snapshot })).toBe(true)
-  await db.searchConsole.write(lease, {
-    page: {
-      id: snapshot.id,
-      rows: rows.map(({ url, clicks, impressions }) => ({
-        url,
-        urlHash: crawlUrlHash(url),
-        baseHash: searchConsoleBaseHash(url)!,
-        clicks,
-        impressions,
-        ctr: impressions ? clicks / impressions : 0,
-        position: 3,
-      })),
-      outside: 0,
-      truncated: options.truncated ?? false,
-    },
-  })
-  await db.searchConsole.write(lease, { publish: snapshot.id })
-  const published = await db.searchConsole.latestSnapshot(domainId)
-  expect(published?.id).toBe(snapshot.id)
-  return published!
-}
 
 type Page = {
   path: string

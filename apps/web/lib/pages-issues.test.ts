@@ -92,6 +92,38 @@ describe('orderIssueCounts', () => {
       expect(parseIssueOrder(value)).toBe('importance')
     }
   })
+
+  it('orders by clicks only with Search Console traffic to order by', () => {
+    expect(parseIssueOrder('clicks', { clicks: true })).toBe('clicks')
+    expect(parseIssueOrder('clicks', { clicks: false })).toBe('importance')
+  })
+
+  it('orders by clicks of the affected URLs, then importance and type, then pages, then id', () => {
+    const traffic = new Map([
+      ['title-too-short', { clicks: 50 }],
+      ['nofollow', { clicks: 50 }],
+      ['title-too-long', { clicks: 7 }],
+      // Clicks of an issue the counts do not have change nothing.
+      ['retired-check', { clicks: 999 }],
+    ])
+    expect(orderIssueCounts(counts, 'clicks', traffic).map((row) => row.issue)).toEqual([
+      // 50 each: the more important first.
+      'nofollow',
+      'title-too-short',
+      'title-too-long',
+      // No clicks (absent from the traffic): by importance, then pages.
+      'no-response',
+      'noindex',
+    ])
+    // Without traffic every issue has none: the importance order.
+    expect(orderIssueCounts(counts, 'clicks').map((row) => row.issue)).toEqual(
+      orderIssueCounts(counts, 'importance').map((row) => row.issue),
+    )
+    // Deterministic whatever order the counts come in.
+    expect(orderIssueCounts([...counts].reverse(), 'clicks', traffic)).toEqual(
+      orderIssueCounts(counts, 'clicks', traffic),
+    )
+  })
 })
 
 describe('summariseIssues', () => {

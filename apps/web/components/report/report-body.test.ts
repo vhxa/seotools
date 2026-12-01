@@ -84,3 +84,62 @@ describe('the report body of a shared link', () => {
     },
   )
 })
+
+describe('the Search Console figures of a report', () => {
+  const ready = (property: Extract<ReportData['searchConsole'], { kind: 'ready' }>['property']) =>
+    ({
+      ...data([]),
+      changes: null,
+      order: 'clicks',
+      fixFirst: [
+        {
+          issue: 'noindex',
+          pages: 2,
+          examples: [],
+          traffic: { clicks: 1234, impressions: 5678 },
+        },
+      ],
+      searchConsole: {
+        kind: 'ready',
+        start: '2026-11-01',
+        end: '2026-11-28',
+        truncated: true,
+        pages: { clicks: 4321, impressions: 8765 },
+        property,
+      },
+    }) satisfies ReportData
+
+  it('on a shared link: the domain’s own pages and the window, as minimums, nothing of the property', async () => {
+    const html = await render(ready(null), 'en')
+    expect(html).toContain('Pages of client.example')
+    expect(html).toContain('November 1, 2026')
+    expect(html).toContain('November 28, 2026')
+    expect(html).toContain('At least this much')
+    expect(html).toContain('At least 1,234 clicks · 5,678 impressions')
+    expect(html).toContain('the most clicks from Google Search first')
+    expect(html).not.toContain('Whole property')
+    expect(html).not.toContain('sc-domain')
+  })
+
+  it('in the app: also the whole property, labelled as including other subdomains', async () => {
+    const html = await render(
+      ready({ name: 'sc-domain:client.example', domainProperty: true, totals: null, days: 0 }),
+      'es',
+    )
+    expect(html).toContain('sc-domain:client.example')
+    expect(html).toContain('Al menos 1234 clics')
+  })
+
+  it('says when the figures are not available yet', async () => {
+    const html = await render(
+      {
+        ...data([]),
+        changes: null,
+        searchConsole: { kind: 'pending', start: '2026-11-01', end: '2026-11-28' },
+      },
+      'en',
+    )
+    expect(html).toContain('not available yet')
+    expect(html).not.toContain('Pages of')
+  })
+})
