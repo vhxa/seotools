@@ -132,9 +132,10 @@ itself. Just before replacing, it checks that the database is still the same fil
 These checks catch some interference, not all of it.
 
 With separate web and worker containers, stop both, and any other tool you have connected to the
-database. If it says anything failed, it says whether it replaced anything. **Do not start the app
-after a failure**: read the message, correct it and run the same command again. Run each block as a whole,
-with its `&&`: the app starts only if the restore worked.
+database. A failure ends in one of two ways, and the message says which: the restore replaced
+nothing, or it did not finish. **Do not start the app after either**: read the message, correct what
+it names and run the same command again. Run each block as a whole, with its `&&`: the app starts
+only if the restore worked.
 
 ### With Docker Compose
 
