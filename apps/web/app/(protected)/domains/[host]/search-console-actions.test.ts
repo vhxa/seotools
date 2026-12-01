@@ -54,6 +54,26 @@ it('changes the budget of the linked property without asking Google', async () =
   expect(mocks.token).not.toHaveBeenCalled()
 })
 
+it('never brings back a link another editor removed while the budget was being saved', async () => {
+  const real = db.searchConsole
+  // The other editor unlinks right after this action read the link.
+  mocks.db = {
+    ...db,
+    searchConsole: {
+      ...real,
+      async link(id) {
+        const link = await real.link(id)
+        await real.configure(id, null, 0)
+        return link
+      },
+    },
+  }
+  expect(await save(linked, '50')).toEqual({ result: 'changed' })
+  expect(await db.searchConsole.link(domainId)).toBeNull()
+  expect(await db.jobs.get(core.searchConsoleSyncJobId(domainId))).toBeNull()
+  expect(mocks.token).not.toHaveBeenCalled()
+})
+
 it('unlinks without asking Google', async () => {
   expect(await save('', '0')).toEqual({ result: 'saved' })
   expect(await db.searchConsole.link(domainId)).toBeNull()

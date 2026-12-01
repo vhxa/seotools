@@ -92,6 +92,29 @@ export function describeSearchConsole(getDb: () => Database) {
     expect((await db.jobs.get(jobId))?.status).toBe('pending')
   })
 
+  it('changes only the budget, and only while the same property is still linked', async () => {
+    const db = getDb()
+    const result = await createCompany(db, { name: 'Budget', domain: 'budget.example.com' })
+    if (!result.ok) throw new Error('test domain')
+    const { id } = result.domain
+    const { property, jobId } = await searchConsoleFixture(db, id, 'https://budget.example.com/')
+    expect(await db.searchConsole.setBudget(id, property, 50)).toBe('saved')
+    expect(await db.searchConsole.link(id)).toMatchObject({ property, budget: 50 })
+    // Another editor unlinks: a budget saved from a page read before never brings the link back.
+    expect(await db.searchConsole.configure(id, null, 0)).toBe('saved')
+    expect(await db.searchConsole.setBudget(id, property, 70)).toBe('changed')
+    expect(await db.searchConsole.link(id)).toBeNull()
+    expect(await db.jobs.get(jobId)).toBeNull()
+    // Another editor links another property: its budget stays.
+    const other = 'sc-domain:budget.example.com'
+    await db.searchConsole.configure(id, other, 300)
+    expect(await db.searchConsole.setBudget(id, property, 10)).toBe('changed')
+    expect(await db.searchConsole.link(id)).toMatchObject({ property: other, budget: 300 })
+    expect(await db.searchConsole.setBudget('missing-domain', other, 10)).toBe('missing')
+    await db.domains.archive(id)
+    await expect(db.searchConsole.setBudget(id, other, 10)).rejects.toThrow()
+  })
+
   it('makes a sync that failed on the Google connection due again sooner than a day', async () => {
     const db = getDb()
     const result = await createCompany(db, { name: 'Retry', domain: 'retry.example.com' })

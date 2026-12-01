@@ -117,6 +117,16 @@ export interface SearchConsoleRepository {
     now?: Date,
   ): Promise<'saved' | 'missing'>
   /**
+   * Changes only the daily inspection budget, and only while the domain is still linked to
+   * `property`: a link removed or replaced meanwhile is `changed`, never brought back.
+   */
+  setBudget(
+    domainId: string,
+    property: string,
+    budget: number,
+    now?: Date,
+  ): Promise<'saved' | 'changed' | 'missing'>
+  /**
    * Linked, non-archived domains whose last attempt is older than `before`, or, when given, whose
    * last attempt failed on the Google connection (`SEARCH_CONSOLE_CONNECTION_OUTCOMES`) and is
    * older than `connectionBefore`: once an administrator reconnects they need not wait a day.

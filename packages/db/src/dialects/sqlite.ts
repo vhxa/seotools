@@ -1108,6 +1108,27 @@ export function createSqliteDatabase(options: {
         { behavior: 'immediate' },
       )
     },
+    async setBudget(domainId, property, budget, now = new Date()) {
+      return db.transaction(
+        (tx) => {
+          const domain = activeSearchConsoleDomain(tx, domainId)
+          if (!domain) return 'missing'
+          if (domain.archivedAt) throw new DomainArchivedError(domainId)
+          const { changes } = tx
+            .update(searchConsoleLinks)
+            .set({ budget, updatedAt: now })
+            .where(
+              and(
+                eq(searchConsoleLinks.domainId, domainId),
+                eq(searchConsoleLinks.property, property),
+              ),
+            )
+            .run()
+          return changes > 0 ? 'saved' : 'changed'
+        },
+        { behavior: 'immediate' },
+      )
+    },
     async due(before, limit, after, connectionBefore) {
       const due = db
         .select({ domainId: searchConsoleLinks.domainId })

@@ -1107,6 +1107,25 @@ export function createPgDatabase(options: {
         return 'saved'
       })
     },
+    async setBudget(domainId, property, budget, now = new Date()) {
+      return db.transaction(async (tx) => {
+        // The domain row is the lock `configure` takes too: a link change waits, or is seen.
+        const domain = await activeSearchConsoleDomain(tx, domainId)
+        if (!domain) return 'missing'
+        if (domain.archivedAt) throw new DomainArchivedError(domainId)
+        const updated = await tx
+          .update(searchConsoleLinks)
+          .set({ budget, updatedAt: now })
+          .where(
+            and(
+              eq(searchConsoleLinks.domainId, domainId),
+              eq(searchConsoleLinks.property, property),
+            ),
+          )
+          .returning({ domainId: searchConsoleLinks.domainId })
+        return updated.length > 0 ? 'saved' : 'changed'
+      })
+    },
     async due(before, limit, after, connectionBefore) {
       const due = await db
         .select({ domainId: searchConsoleLinks.domainId })

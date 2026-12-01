@@ -21,6 +21,7 @@ type Result =
   | 'busy'
   | 'throttled'
   | 'saved'
+  | 'changed'
   | 'queued'
 export interface SearchConsoleActionState {
   result?: Result
@@ -72,13 +73,21 @@ export async function saveSearchConsolePropertyAction(
   }
   const { searchConsole } = await getDb()
   try {
+    const budget = Number(rawBudget)
     // Only a newly chosen property is checked with Google: changing the budget of the linked one,
-    // or unlinking it, needs no request and works while the account is disconnected.
+    // or unlinking it, needs no request and works while the account is disconnected. The budget
+    // is saved only while that property is still linked, so it never undoes another editor's
+    // unlink or change made since this was read.
     const linked = (await searchConsole.link(domain.id))?.property
-    if (property && property !== linked && !(await propertiesOf(domain.host)).includes(property)) {
+    if (property && property === linked) {
+      const result = await searchConsole.setBudget(domain.id, property, budget)
+      revalidatePath(`/domains/${host}`, 'layout')
+      return { result: result === 'missing' ? 'invalid' : result }
+    }
+    if (property && !(await propertiesOf(domain.host)).includes(property)) {
       return { result: 'forbidden' }
     }
-    const result = await searchConsole.configure(domain.id, property || null, Number(rawBudget))
+    const result = await searchConsole.configure(domain.id, property || null, budget)
     revalidatePath(`/domains/${host}`, 'layout')
     return { result: result === 'missing' ? 'invalid' : result }
   } catch (error) {
