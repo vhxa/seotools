@@ -37,6 +37,10 @@ import BetterSqlite3 from 'better-sqlite3'
  * Until the rename, the database holds what it held: any failure leaves it so, and running the
  * command again starts over. Nothing is ever deleted that the rollback copy does not have.
  *
+ * The copy of the current database is made in a hidden `.partial` folder, and gets its
+ * `before-restore-…` name only once it is whole, checked and on the disk: a folder with that name is
+ * never one a killed run left half made.
+ *
  * Two restores never run at once (`.seotools-restore.lock` beside the database). Where there is no
  * database, the backup takes its name with an operation that fails if anything has it by then.
  */
@@ -108,6 +112,8 @@ export interface RestoreOptions extends Omit<RestoreArgs, 'source'> {
   now?: () => Date
   /** How long to wait for a database that something else holds. */
   busyTimeoutMs?: number
+  /** Something the operator should know, said whatever becomes of the restore. */
+  notice?: (message: string) => void
   /** Where tests make a step fail. */
   steps?: {
     copyCurrent?: (database: BetterSqlite3.Database, destination: string) => Promise<void>
@@ -340,14 +346,27 @@ function lock(databaseFile: string, busyTimeoutMs: number) {
   }
 }
 
-/** A folder of this run's own: `before-restore-<UTC time>`, and a number if that is taken. */
-async function createRollbackDirectory(parent: string, now: Date) {
+/** Where a rollback copy is made, and the name it gets when it is complete. */
+interface RollbackFolder {
+  partial: string
+  directory: string
+}
+
+const UNFINISHED = /^\.before-restore-\d{8}-\d{6}(-\d+)?\.partial$/
+
+/**
+ * A folder of this run's own: `before-restore-<UTC time>`, and a number if that is taken. It is made
+ * as `.before-restore-<UTC time>.partial`.
+ */
+async function createRollbackFolder(parent: string, now: Date): Promise<RollbackFolder> {
   const time = now.toISOString().slice(0, 19).replaceAll(/[-:]/g, '').replace('T', '-')
   for (let n = 1; ; n++) {
-    const directory = join(parent, `before-restore-${time}${n === 1 ? '' : `-${n}`}`)
+    const name = `before-restore-${time}${n === 1 ? '' : `-${n}`}`
+    const folder = { partial: join(parent, `.${name}.partial`), directory: join(parent, name) }
+    if (await find(folder.directory)) continue
     try {
-      await mkdir(directory, { mode: PRIVATE_DIRECTORY })
-      return directory
+      await mkdir(folder.partial, { mode: PRIVATE_DIRECTORY })
+      return folder
     } catch (error) {
       if (codeOf(error) !== 'EEXIST') throw error
     }
@@ -413,7 +432,8 @@ async function takeRestoreLock(parent: string, now: Date) {
     throw new RestoreRefusedError(
       `There is a restore lock, ${path}${holder ? ` (${holder})` : ''}: another restore is ` +
         'running, or one was killed before it could remove it. Make sure none is running, delete ' +
-        'that file and run this again.',
+        `that file and run this again. With Docker Compose: docker compose run --rm --no-deps ` +
+        `--entrypoint rm seotools ${path}`,
     )
   }
   const release = () => rm(path, { force: true })
@@ -519,9 +539,17 @@ async function restoreUnderLock(
   }
 
   await removeAbandonedCopies(parent, basename(databaseFile))
+  for (const name of await readdir(parent)) {
+    if (!UNFINISHED.test(name)) continue
+    options.notice?.(
+      `${join(parent, name)} is a copy that a stopped restore never finished: it is incomplete, ` +
+        'do not restore from it. It is left where it is.',
+    )
+  }
   const staged = join(parent, stagedName(basename(databaseFile)))
   let live: BetterSqlite3.Database | null = null
-  let directory: string | null = null
+  /** The rollback copy while it has not got its name. */
+  let making: (RollbackFolder & { kind: 'verified' | 'as-it-was' }) | null = null
   let rollback: RestoreResult['rollback'] = null
   try {
     await stage(options.source, staged, databaseFile)
@@ -550,13 +578,13 @@ async function restoreUnderLock(
     }
     const leftovers = await Promise.all(SIDECARS.map((suffix) => find(`${databaseFile}${suffix}`)))
     if (live) {
-      directory = await createRollbackDirectory(parent, now())
+      const folder = await createRollbackFolder(parent, now())
       try {
-        await copyDatabaseWhole(live, join(directory, basename(databaseFile)), steps.copyCurrent)
-        rollback = { directory, kind: 'verified' }
+        const copy = join(folder.partial, basename(databaseFile))
+        await copyDatabaseWhole(live, copy, steps.copyCurrent)
+        making = { ...folder, kind: 'verified' }
       } catch (error) {
-        await rm(directory, { recursive: true, force: true })
-        directory = null
+        await rm(folder.partial, { recursive: true, force: true })
         if (!isDamage(error)) {
           throw new RestoreRefusedError(
             `The current database could not be copied first: ${describe(error)}`,
@@ -574,26 +602,30 @@ async function restoreUnderLock(
     }
     // A damaged database, or the log a deleted one left behind: kept as found.
     if (damage !== null || (!current && leftovers.some(Boolean))) {
-      directory = await createRollbackDirectory(parent, now())
+      const folder = await createRollbackFolder(parent, now())
       try {
-        await copyFilesAsTheyAre(databaseFile, directory)
+        await copyFilesAsTheyAre(databaseFile, folder.partial)
+        making = { ...folder, kind: 'as-it-was' }
       } catch (error) {
-        await rm(directory, { recursive: true, force: true })
-        directory = null
+        await rm(folder.partial, { recursive: true, force: true })
         throw new RestoreRefusedError(
           `The current files could not be copied first: ${describe(error)}`,
         )
       }
-      rollback = { directory, kind: 'as-it-was' }
     }
-    if (directory) {
-      for (const name of await readdir(directory)) {
-        await sync(join(directory, name))
-        await handOver(join(directory, name))
+    if (making) {
+      const { partial, directory, kind } = making
+      for (const name of await readdir(partial)) {
+        await sync(join(partial, name))
+        await handOver(join(partial, name))
       }
-      await sync(directory)
-      await handOver(directory)
+      await sync(partial)
+      await handOver(partial)
+      // Only now is it a rollback copy, and called one.
+      await rename(partial, directory)
+      making = null
       await sync(parent)
+      rollback = { directory, kind }
     }
 
     await steps.beforeReplacing?.()
@@ -640,5 +672,7 @@ async function restoreUnderLock(
     }
     // Gone already when it took the database's name.
     await removeDatabase(staged).catch(() => {})
+    // A copy that failed before it got its name.
+    if (making) await rm(making.partial, { recursive: true, force: true }).catch(() => {})
   }
 }

@@ -22,7 +22,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createLogger } from '@seotools/core'
 import {
   backupLocation,
@@ -45,6 +45,13 @@ import {
 const driver = createRequire(import.meta.url).resolve('better-sqlite3')
 const migrationsDir = migrationsDirFor('sqlite')()
 const SIDECARS = ['-wal', '-shm', '-journal']
+
+/**
+ * For tests that start the restore as a process of its own, which loads Node and compiles its
+ * sources with tsx first: under half a second here, several times that on a loaded CI runner, so
+ * the default 5 s is not a limit they are about. What only needs the arguments runs in-process.
+ */
+const STARTS_A_PROCESS = { timeout: 30_000 }
 
 /**
  * One installation, made once: a database as it was when it was backed up (a real backup of the
@@ -719,6 +726,88 @@ describe('a database path that is a symbolic link', () => {
   )
 })
 
+describe('a restore killed while it saves the current database', STARTS_A_PROCESS, () => {
+  const module = pathToFileURL(fileURLToPath(new URL('./restore.ts', import.meta.url))).href
+  /** The real restore in a process of its own, SIGKILLed halfway through the rollback copy. */
+  const killedWhileCopying = () =>
+    spawnSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        `import { writeFileSync } from 'node:fs'
+         import { restoreDatabase } from ${JSON.stringify(module)}
+         await restoreDatabase({
+           databaseFile: ${JSON.stringify(databaseFile)},
+           source: { path: ${JSON.stringify(backupFile)} },
+           newInstallation: false,
+           replaceDamaged: false,
+           migrationsDir: ${JSON.stringify(migrationsDir)},
+           steps: { copyCurrent: async (_, destination) => {
+             writeFileSync(destination, 'half a copy')
+             process.kill(process.pid, 'SIGKILL')
+           } },
+         })`,
+      ],
+      { cwd: fileURLToPath(new URL('../..', import.meta.url)), encoding: 'utf8' },
+    )
+
+  it('leaves no folder that looks like a rollback copy, and the next run says what is left', async () => {
+    const before = contents(databaseFile)
+
+    expect(killedWhileCopying().signal).toBe('SIGKILL')
+
+    expect(contents(databaseFile)).toEqual(before)
+    expect(rollbackFolders()).toEqual([])
+    const partial = readdirSync(data).filter((name) => name.endsWith('.partial'))
+    expect(partial).toEqual([expect.stringMatching(/^\.before-restore-\d{8}-\d{6}\.partial$/)])
+    expect(modeOf(join(data, partial[0]!))).toBe(0o700)
+
+    // Its lock stops the next run, which says how to remove it.
+    const lockFile = join(data, '.seotools-restore.lock')
+    await expect(restore()).rejects.toThrow(new RegExp(`--entrypoint rm seotools ${lockFile}$`))
+    rmSync(lockFile)
+
+    const notices: string[] = []
+    const result = await restore({ notice: (message) => notices.push(message) })
+
+    expect(notices).toEqual([
+      expect.stringMatching(new RegExp(`${partial[0]} is a copy .* never finished.*incomplete`)),
+    ])
+    expect(readFileSync(join(data, partial[0]!, 'seotools.db'), 'utf8')).toBe('half a copy')
+    expect(hasLaterWrite(join(result.rollback!.directory, 'seotools.db'))).toBe(true)
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+
+  it('gives the copy its name only once it is whole', async () => {
+    let during: string[] = []
+    const result = await restore({
+      now: () => new Date('2026-03-01T09:05:07Z'),
+      steps: {
+        copyCurrent: async (database, destination) => {
+          during = readdirSync(data).filter((name) => name.includes('before-restore'))
+          await database.backup(destination)
+        },
+      },
+    })
+    expect(during).toEqual(['.before-restore-20260301-090507.partial'])
+    expect(rollbackFolders()).toEqual(['before-restore-20260301-090507'])
+    expect(result.rollback!.directory).toBe(join(data, 'before-restore-20260301-090507'))
+    expect(strays()).toEqual([])
+  })
+
+  it('never takes the name of a folder that is there, finished or not', async () => {
+    mkdirSync(join(data, 'before-restore-20260301-090507'))
+    mkdirSync(join(data, '.before-restore-20260301-090507-2.partial'))
+    const result = await restore({ now: () => new Date('2026-03-01T09:05:07Z') })
+    expect(result.rollback!.directory).toBe(join(data, 'before-restore-20260301-090507-3'))
+    expect(readdirSync(join(data, 'before-restore-20260301-090507'))).toEqual([])
+    expect(readdirSync(join(data, '.before-restore-20260301-090507-2.partial'))).toEqual([])
+  })
+})
+
 describe('where there is no database', () => {
   const empty = () => {
     rmSync(data, { recursive: true })
@@ -926,13 +1015,6 @@ describe('a current database that is damaged', () => {
   })
 })
 
-/**
- * Each of these starts the command as a process of its own, which loads Node and compiles its
- * sources with tsx first: under half a second here, several times that on a loaded CI runner, so
- * the default 5 s is not a limit they are about. What only needs the arguments runs in-process.
- */
-const STARTS_A_PROCESS = { timeout: 30_000 }
-
 describe('restore.mjs', STARTS_A_PROCESS, () => {
   const cli = fileURLToPath(new URL('../restore.ts', import.meta.url))
   const worker = fileURLToPath(new URL('../..', import.meta.url))
@@ -950,12 +1032,14 @@ describe('restore.mjs', STARTS_A_PROCESS, () => {
   }
 
   it('restores from a file, and says where the replaced database is', () => {
+    mkdirSync(join(data, '.before-restore-20200101-000000.partial'))
     const result = run([backupFile])
     expect(result.err).toBe('')
     expect(result.code).toBe(0)
     const [folder] = rollbackFolders()
     expect(result.out).toContain(`Restored ${databaseFile} from ${backupFile}`)
     expect(result.out).toContain(join(data, folder!, 'seotools.db'))
+    expect(result.out).toMatch(/Note: .*20200101-000000\.partial .*incomplete/)
     expect(result.out).toContain('Start seotools again.')
     expect(result.out).toMatch(
       new RegExp(`delete \\S*${folder} and no other.*earlier before-restore folder may hold`),

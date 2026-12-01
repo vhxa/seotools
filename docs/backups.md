@@ -231,6 +231,26 @@ docker compose exec seotools rm -r /data/before-restore-20260101-031500
 
 With plain Docker: `docker exec "$container" rm -r /data/before-restore-20260101-031500`.
 
+### When a restore was killed
+
+A restore that was stopped halfway (the machine restarted, you pressed Ctrl+C) leaves the database
+either as it was or already restored, never half written. It can leave two things:
+
+- **Its lock**, `.seotools-restore.lock` beside the database. The next restore stops and says so,
+  since only you can tell whether the other one is still running. Make sure none is, remove the file
+  and run the restore again:
+
+  ```bash
+  docker compose run --rm --no-deps --entrypoint rm seotools /data/.seotools-restore.lock
+  ```
+
+  With plain Docker: `docker run --rm --volumes-from "$container" --entrypoint rm <image> /data/.seotools-restore.lock`.
+
+- **A hidden folder** `.before-restore-<date>-<time>.partial` (`ls -a` shows it): the copy of the
+  current database that it had not finished. **It is incomplete: do not restore from it.** A copy
+  only gets the name `before-restore-…` once it is whole and checked. The next restore names the
+  folder and leaves it; delete it by its name once your data is back.
+
 ### When the current database is damaged
 
 If the current database cannot be copied intact, the command stops and changes nothing. To restore

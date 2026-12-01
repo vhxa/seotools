@@ -55,6 +55,7 @@ try {
   const result = await restoreDatabase({
     ...args,
     source,
+    notice: (message) => console.log(`Note: ${message}`),
     databaseFile: location.databaseFile,
     migrationsDir: migrationsDirFor('sqlite')(),
   })

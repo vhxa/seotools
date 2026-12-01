@@ -94,6 +94,16 @@ describe('the restore commands of the guide', () => {
     )
   })
 
+  it('say how to clear up after a killed restore', () => {
+    const guide = read('docs/backups.md')
+    expect(guide).toContain(
+      'docker compose run --rm --no-deps --entrypoint rm seotools /data/.seotools-restore.lock',
+    )
+    expect(guide.replaceAll(/\s+/g, ' ')).toMatch(
+      /\.before-restore-<date>-<time>\.partial.*It is incomplete: do not restore from it/,
+    )
+  })
+
   it('claim to detect no more than it can: seotools, and anything in WAL mode', () => {
     const flat = (text: string) => text.replaceAll('**', '').replaceAll(/\s+/g, ' ')
     const unreleased = read('CHANGELOG.md').split('\n## [Unreleased]\n')[1]!.split('\n## [')[0]!
