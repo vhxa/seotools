@@ -1078,8 +1078,9 @@ export function createPgDatabase(options: {
       )[0]
       return row ? mapSearchConsoleLink(row) : null
     },
-    async configure(domainId, property, budget, now = new Date()) {
+    async configure(domainId, property, budget, now = new Date(), expected) {
       return db.transaction(async (tx) => {
+        // The domain row lock serialises every change of the link: `expected` is checked under it.
         const domain = await activeSearchConsoleDomain(tx, domainId)
         if (!domain) return 'missing'
         if (domain.archivedAt) throw new DomainArchivedError(domainId)
@@ -1089,6 +1090,7 @@ export function createPgDatabase(options: {
             .from(searchConsoleLinks)
             .where(eq(searchConsoleLinks.domainId, domainId))
         )[0]
+        if (expected !== undefined && (link?.property ?? null) !== expected) return 'changed'
         if (link?.property === property) {
           await tx
             .update(searchConsoleLinks)

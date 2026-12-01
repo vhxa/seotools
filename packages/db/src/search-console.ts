@@ -118,12 +118,17 @@ export interface SearchConsoleWrite {
 
 export interface SearchConsoleRepository {
   link(domainId: string): Promise<SearchConsoleLink | null>
+  /**
+   * Links `property` (or none) with this budget. With `expected` (a property, or `null` for none),
+   * only while the domain is still linked to it: a link changed meanwhile is `changed`, untouched.
+   */
   configure(
     domainId: string,
     property: string | null,
     budget: number,
     now?: Date,
-  ): Promise<'saved' | 'missing'>
+    expected?: string | null,
+  ): Promise<'saved' | 'changed' | 'missing'>
   /**
    * Changes only the daily inspection budget, and only while the domain is still linked to
    * `property`: a link removed or replaced meanwhile is `changed`, never brought back.

@@ -41,11 +41,22 @@ afterEach(async () => {
   await db.close()
 })
 
-const save = (property: string, budget: string) => {
+/** Submits the form as an editor saw it: `expected` is the property it showed. */
+const save = (property: string, budget: string, expected = linked) => {
   const form = new FormData()
   form.set('property', property)
+  form.set('expectedProperty', expected)
   form.set('budget', budget)
   return saveSearchConsolePropertyAction(host, {}, form)
+}
+const prefix = `https://${host}/`
+const other = `http://${host}/`
+/** The installation's account is connected and Google lists these properties. */
+const connected = (...properties: string[]) => {
+  mocks.token.mockResolvedValue({ token: 'access' })
+  mocks.sites.mockResolvedValue(
+    properties.map((siteUrl) => ({ siteUrl, permissionLevel: 'siteOwner' })),
+  )
 }
 
 it('changes the budget of the linked property without asking Google', async () => {
@@ -54,24 +65,34 @@ it('changes the budget of the linked property without asking Google', async () =
   expect(mocks.token).not.toHaveBeenCalled()
 })
 
-it('never brings back a link another editor removed while the budget was being saved', async () => {
-  const real = db.searchConsole
-  // The other editor unlinks right after this action read the link.
-  mocks.db = {
-    ...db,
-    searchConsole: {
-      ...real,
-      async link(id) {
-        const link = await real.link(id)
-        await real.configure(id, null, 0)
-        return link
-      },
-    },
-  }
+it('never relinks from a form opened before another editor unlinked', async () => {
+  connected(linked)
+  await db.searchConsole.configure(domainId, null, 0)
+  // The stale form still shows the old property: this is a budget edit, not a new choice.
   expect(await save(linked, '50')).toEqual({ result: 'changed' })
   expect(await db.searchConsole.link(domainId)).toBeNull()
   expect(await db.jobs.get(core.searchConsoleSyncJobId(domainId))).toBeNull()
   expect(mocks.token).not.toHaveBeenCalled()
+})
+
+it('never replaces or removes a property another editor linked after the form was opened', async () => {
+  connected(linked, prefix, other)
+  await db.searchConsole.configure(domainId, other, 300)
+  expect(await save(prefix, '200')).toEqual({ result: 'changed' })
+  expect(await save('', '0')).toEqual({ result: 'changed' })
+  expect(await db.searchConsole.link(domainId)).toMatchObject({ property: other, budget: 300 })
+})
+
+it('never links a new property when the link changed while Google was being asked', async () => {
+  connected(linked, prefix)
+  mocks.sites.mockImplementation(async () => {
+    // Another editor unlinks while this action checks the new property with Google.
+    await db.searchConsole.configure(domainId, null, 0)
+    return [{ siteUrl: prefix, permissionLevel: 'siteOwner' }]
+  })
+  expect(await save(prefix, '200')).toEqual({ result: 'changed' })
+  expect(await db.searchConsole.link(domainId)).toBeNull()
+  expect(await db.jobs.get(core.searchConsoleSyncJobId(domainId))).toBeNull()
 })
 
 it('unlinks without asking Google', async () => {
@@ -81,16 +102,14 @@ it('unlinks without asking Google', async () => {
 })
 
 it('checks a newly chosen property with Google before linking it', async () => {
-  const prefix = `https://${host}/`
   expect(await save(prefix, '200')).toEqual({ result: 'not-connected' })
   expect((await db.searchConsole.link(domainId))?.property).toBe(linked)
 
-  mocks.token.mockResolvedValue({ token: 'access' })
-  mocks.sites.mockResolvedValue([{ siteUrl: linked, permissionLevel: 'siteOwner' }])
+  connected(linked)
   expect(await save(prefix, '200')).toEqual({ result: 'forbidden' })
   expect((await db.searchConsole.link(domainId))?.property).toBe(linked)
 
-  mocks.sites.mockResolvedValue([{ siteUrl: prefix, permissionLevel: 'siteOwner' }])
+  connected(prefix)
   expect(await save(prefix, '200')).toEqual({ result: 'saved' })
   expect((await db.searchConsole.link(domainId))?.property).toBe(prefix)
 })

@@ -1075,7 +1075,7 @@ export function createSqliteDatabase(options: {
         .get()
       return row ? mapSearchConsoleLink(row) : null
     },
-    async configure(domainId, property, budget, now = new Date()) {
+    async configure(domainId, property, budget, now = new Date(), expected) {
       return db.transaction(
         (tx) => {
           const domain = activeSearchConsoleDomain(tx, domainId)
@@ -1086,6 +1086,7 @@ export function createSqliteDatabase(options: {
             .from(searchConsoleLinks)
             .where(eq(searchConsoleLinks.domainId, domainId))
             .get()
+          if (expected !== undefined && (link?.property ?? null) !== expected) return 'changed'
           if (link?.property === property) {
             tx.update(searchConsoleLinks)
               .set({ budget, updatedAt: now })
