@@ -96,7 +96,8 @@ try {
         ? error.message
         : `The restore failed: ${error instanceof Error ? error.message : String(error)}`,
     )
-    console.error('Nothing was replaced: the database is as it was.')
+    // Not "as it was": a refusal may be that something else changed it.
+    console.error('This restore replaced nothing.')
   }
   process.exit(1)
 }

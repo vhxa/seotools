@@ -117,19 +117,23 @@ In every case the command does the same, in this order:
 1. Copies the backup beside the database and **checks that copy**: it must be a whole SQLite
    database (its size is what its header says, `PRAGMA quick_check` answers `ok`) with a seotools
    migration history that this image knows.
-2. **Refuses while seotools (or anything in WAL mode) has the database open**, an idle app
-   included. It cannot see every program: one that opened the database in another journal mode and
-   sits idle goes unnoticed. **Stop every program that uses the database first.** (seotools always
-   uses WAL mode.)
+2. **Refuses when it cannot get SQLite's exclusive lock on the database.** A running seotools holds
+   a lock that stops it, idle or not. That lock is all this step sees: a program that has the file
+   open and holds none, because it has not read it yet for instance, goes unnoticed. **Stop
+   seotools and every other program that uses the file first.**
 3. Copies the **current database**, with what is still only in its write-ahead log, into a new
    `before-restore-<date>-<time>` folder beside it, and checks that copy. The folder is `0700` and
    the file `0600`.
 4. Only then puts the backup in the database's place, in one step.
 
+**Nothing else may touch the database folder while the restore runs**: the command needs it to
+itself. Just before replacing, it checks that the database is still the same file and that no
+`-wal`, `-shm` or `-journal` file has appeared or changed beside it, and replaces nothing otherwise.
+These checks catch some interference, not all of it.
+
 With separate web and worker containers, stop both, and any other tool you have connected to the
-database. If it says anything failed, it says whether the
-database is as it was. **Do not start the app after
-a failure**: read the message, correct it and run the same command again. Run each block as a whole,
+database. If it says anything failed, it says whether it replaced anything. **Do not start the app
+after a failure**: read the message, correct it and run the same command again. Run each block as a whole,
 with its `&&`: the app starts only if the restore worked.
 
 ### With Docker Compose
@@ -261,9 +265,13 @@ both.) It can leave two things:
 
 ### When the current database is damaged
 
-If the current database cannot be copied intact, the command stops and changes nothing. To restore
+If the current database cannot be copied intact, the command stops and replaces nothing. To restore
 all the same, with the app stopped, add `--replace-damaged` before the file: the current files are
-then kept byte for byte in the `before-restore` folder.
+then kept byte for byte in the `before-restore` folder. **A database that damaged may not be lockable
+at all, so the command cannot tell whether anything is using it: make sure nothing is.** When there
+is a `-wal` or `-journal` file beside the database and SQLite cannot read the database's header (or
+the file is empty), the command does not even open it: opening it would write that log into the file
+and delete the log.
 
 With a custom `DATABASE_URL`, the command restores the database it names, and keeps the
 `before-restore` folder beside it. With PostgreSQL it does nothing: see below.

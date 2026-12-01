@@ -540,7 +540,7 @@ describe('a database that is in use', () => {
     const app = await openElsewhere()
     await expectUntouched(
       restore(),
-      /database is in use: seotools, or another program that has it open in WAL mode.*every other program/,
+      /database is in use: this command cannot get SQLite's exclusive lock.*every other program that uses the file/,
     )
     await stop(app)
     await expectRetryWorks()
@@ -1372,12 +1372,12 @@ describe('restore.mjs', STARTS_A_PROCESS, () => {
     expect(contents(databaseFile)).toEqual(contents(backupFile))
   })
 
-  it('exits 1 on a refusal, saying nothing was replaced', async () => {
+  it('exits 1 on a refusal, saying it replaced nothing', async () => {
     const before = contents(databaseFile)
     const result = run(['-'], { input: Buffer.from('SQLite format 3') })
     expect(result.code).toBe(1)
     expect(result.err).toContain('This is not a SQLite database.')
-    expect(result.err).toContain('Nothing was replaced: the database is as it was.')
+    expect(result.err).toContain('This restore replaced nothing.')
     expect(contents(databaseFile)).toEqual(before)
     expect(rollbackFolders()).toEqual([])
     expect(strays()).toEqual([])

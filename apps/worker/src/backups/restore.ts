@@ -28,13 +28,15 @@ import BetterSqlite3 from 'better-sqlite3'
  *
  * 1. The backup is copied beside the database, privately, and that copy is verified: what is
  *    checked is exactly what is installed.
- * 2. The database is locked, which fails while seotools, or anything else in WAL mode, has it open.
- *    An idle connection in another journal mode holds no lock and cannot be seen; seotools always
- *    opens the database in WAL mode.
+ * 2. SQLite's exclusive lock on the database is taken. A running seotools holds a lock that stops
+ *    it; a connection that holds none (one that has not read yet, or an idle one outside WAL mode)
+ *    cannot be seen. So the restore needs the database's folder to itself.
  * 3. The current database is copied, write-ahead log included, into a new folder, and verified.
- * 4. Only then is the database replaced, with one rename.
+ * 4. Only then is the database replaced, with one rename. Just before, the database must still be
+ *    the same file and nothing beside it may have appeared or changed: that catches some
+ *    interference, and not what comes between the last look and the rename.
  *
- * Until the rename, the database holds what it held: any failure leaves it so, and running the
+ * Until the rename, the restore changes nothing the database holds: after any failure, running the
  * command again starts over. Nothing is ever deleted that the rollback copy does not have.
  *
  * The copy of the current database is made in a hidden `.partial` folder, and gets its
@@ -54,9 +56,11 @@ export const RESTORE_USAGE = `Usage: restore.mjs [--new-installation] [--replace
   --replace-damaged   restore even though the current database cannot be copied intact: its files
                       are then kept as they are
 
-Stop seotools, and every other program that uses the database, first: the command refuses while
-seotools (or anything in WAL mode) has it open, and cannot see every other program. The database
-that is replaced is kept in a before-restore-<time> folder.`
+Stop seotools, and every other program that uses the database file, first. The command refuses when
+it cannot get SQLite's exclusive lock on the database: a running seotools holds a lock that stops
+it, but another program may have the file open and hold none. Nothing else may touch the database
+folder while the restore runs. The database that is replaced is kept in a before-restore-<time>
+folder.`
 
 export interface RestoreArgs {
   /** A path, or `-` for standard input. */
@@ -87,7 +91,7 @@ export function parseRestoreArgs(argv: readonly string[]): RestoreArgs | null {
   }
 }
 
-/** Something the operator has to act on. The database is as it was. */
+/** Something the operator has to act on. The restore replaced nothing. */
 export class RestoreRefusedError extends Error {
   override name = 'RestoreRefusedError'
 }
@@ -390,9 +394,9 @@ function lock(databaseFile: string, busyTimeoutMs: number) {
     database.close()
     if (isInUse(error)) {
       throw new RestoreRefusedError(
-        'The database is in use: seotools, or another program that has it open in WAL mode. Stop ' +
+        "The database is in use: this command cannot get SQLite's exclusive lock on it. Stop " +
           'seotools (docker compose stop seotools, or stop the container or application) and ' +
-          'every other program that uses the database, then run this again.',
+          'every other program that uses the file, then run this again.',
       )
     }
     throw error

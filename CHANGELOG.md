@@ -45,10 +45,11 @@ which moves the entries of `[Unreleased]` into the new version.
   PostgreSQL installations get instructions instead: seotools makes and schedules no backups of
   them. [Backup and restore guide](docs/backups.md).
 - **`restore.mjs`**, in the image, puts a SQLite backup back with the app stopped: it checks that
-  the backup is whole, is a seotools database and is not from a newer version, refuses while
-  seotools (or anything in WAL mode) has the database open (stop every program that uses it first),
-  keeps a verified copy of the current database in a `before-restore` folder, and only then
-  replaces it.
+  the backup is whole, is a seotools database and is not from a newer version, keeps a verified
+  copy of the current database in a `before-restore` folder, and only then replaces it. It refuses
+  when it cannot get SQLite's exclusive lock on the database: a running seotools holds a lock that
+  stops it, but stop every other program that uses the file too. Nothing else may touch the database
+  folder while the restore runs.
 - **Administration → Status** warns, while scheduled backups are on, when the last one failed or
   none has succeeded in twice the interval.
 

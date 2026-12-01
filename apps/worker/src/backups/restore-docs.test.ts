@@ -157,7 +157,7 @@ esac
     )
   })
 
-  it('claim to detect no more than it can: seotools, and anything in WAL mode', () => {
+  it('say exactly what is checked, and that the restore needs the folder to itself', () => {
     const flat = (text: string) => text.replaceAll('**', '').replaceAll(/\s+/g, ' ')
     const unreleased = read('CHANGELOG.md').split('\n## [Unreleased]\n')[1]!.split('\n## [')[0]!
     for (const [where, text] of [
@@ -165,14 +165,21 @@ esac
       ['the CHANGELOG', unreleased],
       ['the usage of the command', RESTORE_USAGE],
     ] as const) {
-      expect(flat(text), where).toMatch(/refuses while seotools \(or anything in WAL mode\)/i)
-      expect(flat(text), where).not.toMatch(
-        /while (anything|something) (else )?(has the database open|is using)/i,
-      )
+      for (const claim of [
+        /refuses when it cannot get SQLite's exclusive lock on the database/i,
+        /a running seotools holds a lock that stops it/i,
+        /stop (seotools,? and )?every other program that uses the (database )?file/i,
+        /nothing else may touch the database folder while the restore runs/i,
+      ]) {
+        expect(flat(text), where).toMatch(claim)
+      }
+      // A connection that holds no lock is not seen, in WAL mode or any other.
+      expect(flat(text), where).not.toMatch(/anything( else)? in WAL mode|refuses while/i)
     }
-    for (const text of [read('docs/backups.md'), unreleased, RESTORE_USAGE]) {
-      expect(flat(text)).toMatch(/stop (seotools, and )?every (other )?program that uses/i)
-    }
+    expect(flat(read('docs/backups.md'))).toMatch(/checks catch some interference, not all of it/)
+    expect(flat(read('docs/backups.md'))).toMatch(
+      /may not be lockable at all, so the command cannot tell whether anything is using it/,
+    )
   })
 
   it('explain every option the command has', () => {
