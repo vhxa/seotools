@@ -303,12 +303,55 @@ describe('a restore', () => {
     )
   })
 
-  it('clears what a killed run left half copied', async () => {
-    writeFileSync(join(data, '.seotools.db.restore-0123456789ab'), 'half')
-    writeFileSync(join(data, '.seotools.db.restore-0123456789ab-wal'), 'half')
-    writeFileSync(join(data, 'notes.txt'), 'mine')
+  it('clears what a killed run left half copied, and only that', async () => {
+    const abandoned = ['', '-wal', '-shm', '-journal'].map(
+      (suffix) => `.seotools.db.restore-0123456789ab${suffix}`,
+    )
+    // Names that start like one and are not: someone else's.
+    const others = [
+      '.seotools.db.restore-my-archive',
+      '.seotools.db.restore-0123456789ab.old',
+      '.seotools.db.restore-0123456789ab-backup',
+      '.seotools.db.restore-0123456789a',
+      '.seotools.db.restore-0123456789abc',
+      // Capitals. Not the abandoned name's, which macOS would take for the same file.
+      '.seotools.db.restore-FEDCBA987654',
+      '.seotools.db.restore-',
+      '.seotoolsXdb.restore-0123456789ab',
+      '.other.db.restore-0123456789ab',
+      'seotools.db.restore-0123456789ab',
+      'notes.txt',
+    ]
+    for (const name of [...abandoned, ...others]) writeFileSync(join(data, name), 'content')
+    // A directory is never one, however it is named.
+    mkdirSync(join(data, '.seotools.db.restore-ffffffffffff'))
+
     await restore()
-    expect(strays()).toEqual(['notes.txt'])
+
+    expect(strays().sort()).toEqual([...others, '.seotools.db.restore-ffffffffffff'].sort())
+    for (const name of others) expect(readFileSync(join(data, name), 'utf8'), name).toBe('content')
+  })
+
+  it('keeps an archive beside a database whose name a pattern could mistake', async () => {
+    // `DATABASE_URL` may name any file: its characters are only text.
+    const custom = join(data, 'live')
+    for (const suffix of ['', '-wal', '-shm']) {
+      renameSync(`${databaseFile}${suffix}`, `${custom}${suffix}`)
+    }
+    writeFileSync(join(data, '.live.restore-my-archive'), 'mine')
+    writeFileSync(join(data, '.live.restore-0123456789ab'), 'half')
+    await restore({ databaseFile: custom })
+    expect(readFileSync(join(data, '.live.restore-my-archive'), 'utf8')).toBe('mine')
+    expect(existsSync(join(data, '.live.restore-0123456789ab'))).toBe(false)
+    expect(contents(custom)).toEqual(contents(backupFile))
+  })
+
+  it('removes nothing while another restore holds the lock', async () => {
+    const half = join(data, '.seotools.db.restore-0123456789ab')
+    writeFileSync(half, 'being written by the other')
+    writeFileSync(join(data, '.seotools-restore.lock'), 'started now\n')
+    await expect(restore()).rejects.toThrow(/restore lock/)
+    expect(existsSync(half)).toBe(true)
   })
 })
 

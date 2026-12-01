@@ -370,6 +370,31 @@ async function refuseLinkedDatabase(databaseFile: string) {
   )
 }
 
+const STAGE_BYTES = 6
+
+/** The name a restore of `database` gives the copy it stages beside it. */
+const stagedName = (database: string) =>
+  `.${database}.restore-${randomBytes(STAGE_BYTES).toString('hex')}`
+
+/** Exactly such a name, or what SQLite writes beside one: a name only this command makes. */
+function isStagedName(name: string, database: string) {
+  const prefix = `.${database}.restore-`
+  const generated = new RegExp(`^[0-9a-f]{${STAGE_BYTES * 2}}(-journal|-wal|-shm)?$`)
+  return name.startsWith(prefix) && generated.test(name.slice(prefix.length))
+}
+
+/**
+ * Removes the copies a killed restore left half made. Only for the holder of the restore lock, so
+ * none of them is being written. Any other file is someone's, whatever its name starts with.
+ */
+async function removeAbandonedCopies(parent: string, database: string) {
+  for (const entry of await readdir(parent, { withFileTypes: true })) {
+    if (entry.isFile() && isStagedName(entry.name, database)) {
+      await rm(join(parent, entry.name), { force: true })
+    }
+  }
+}
+
 const RESTORE_LOCK = '.seotools-restore.lock'
 
 /**
@@ -493,8 +518,8 @@ async function restoreUnderLock(
     if (process.getuid?.() === 0) await chown(path, owner.uid, owner.gid)
   }
 
-  const stagePrefix = `.${basename(databaseFile)}.restore-`
-  const staged = join(parent, `${stagePrefix}${randomBytes(6).toString('hex')}`)
+  await removeAbandonedCopies(parent, basename(databaseFile))
+  const staged = join(parent, stagedName(basename(databaseFile)))
   let live: BetterSqlite3.Database | null = null
   let directory: string | null = null
   let rollback: RestoreResult['rollback'] = null
@@ -523,13 +548,6 @@ async function restoreUnderLock(
         damage = describe(error)
       }
     }
-    // What a killed run left behind, now that this one holds the database (or there is none).
-    for (const name of await readdir(parent)) {
-      if (name.startsWith(stagePrefix) && !name.startsWith(basename(staged))) {
-        await rm(join(parent, name), { force: true })
-      }
-    }
-
     const leftovers = await Promise.all(SIDECARS.map((suffix) => find(`${databaseFile}${suffix}`)))
     if (live) {
       directory = await createRollbackDirectory(parent, now())
