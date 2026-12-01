@@ -3,10 +3,12 @@ import { createReadStream } from 'node:fs'
 import {
   chown,
   link,
+  lstat,
   mkdir,
   open,
   readFile,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
@@ -347,6 +349,22 @@ async function createRollbackDirectory(parent: string, now: Date) {
   }
 }
 
+/**
+ * A database reached through a link would be split: the rename replaces the link with a file, and
+ * the database it pointed to, with its logs beside it, stays as it was. A dangling link too.
+ */
+async function refuseLinkedDatabase(databaseFile: string) {
+  const found = await lstat(databaseFile).catch((error: unknown) => {
+    if (codeOf(error) === 'ENOENT') return null
+    throw error
+  })
+  if (!found?.isSymbolicLink()) return
+  throw new RestoreRefusedError(
+    `${databaseFile} is a symbolic link (to ${await readlink(databaseFile)}). A restore would ` +
+      'replace the link and leave what it points to. Set DATABASE_URL to the database file itself.',
+  )
+}
+
 const RESTORE_LOCK = '.seotools-restore.lock'
 
 /**
@@ -449,6 +467,7 @@ async function restoreUnderLock(
 ): Promise<RestoreResult> {
   const { newInstallation, replaceDamaged, migrationsDir, steps = {} } = options
   const now = options.now ?? (() => new Date())
+  await refuseLinkedDatabase(databaseFile)
   const current = await find(databaseFile)
   // The commonest way to restore into the wrong place: an empty volume, or another DATABASE_URL.
   if (!current && !newInstallation) {
@@ -480,6 +499,7 @@ async function restoreUnderLock(
     await sync(staged)
     await handOver(staged)
     // Reading a large backup takes a while: what was true before may not be now.
+    await refuseLinkedDatabase(databaseFile)
     if (Boolean(await find(databaseFile)) !== Boolean(current)) {
       if (!current) throw appeared(databaseFile)
       throw new RestoreRefusedError(
@@ -568,6 +588,7 @@ async function restoreUnderLock(
         )
       }
     }
+    await refuseLinkedDatabase(databaseFile)
     try {
       // An old log must be gone before the new database takes the name, or SQLite would apply it.
       // Where there was no database, only the logs found then, and kept, are removed: any other

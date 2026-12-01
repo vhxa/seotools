@@ -4,6 +4,7 @@ import {
   closeSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -593,6 +594,82 @@ describe('a failure on the way', () => {
     expect(strays()).toEqual([])
     await expectRetryWorks(2)
   })
+})
+
+describe('a database path that is a symbolic link', () => {
+  /** The database moved elsewhere, with its log, and a link left in its place. */
+  function behindALink() {
+    const real = join(root, 'real')
+    mkdirSync(real)
+    for (const suffix of ['', '-wal', '-shm']) {
+      renameSync(`${databaseFile}${suffix}`, join(real, `app.db${suffix}`))
+    }
+    symlinkSync(join(real, 'app.db'), databaseFile)
+    return join(real, 'app.db')
+  }
+
+  it('is refused: neither the link nor the database behind it changes', async () => {
+    const target = behindALink()
+    const before = contents(target)
+    expect(hasLaterWrite(target)).toBe(true)
+
+    await expect(restore()).rejects.toThrow(
+      /seotools\.db is a symbolic link \(to .*app\.db\).*database file itself/,
+    )
+
+    expect(lstatSync(databaseFile).isSymbolicLink()).toBe(true)
+    expect(contents(target)).toEqual(before)
+    expect(readdirSync(data)).toEqual(['seotools.db'])
+  })
+
+  it.each([false, true])(
+    'is refused when it points nowhere (new installation: %s)',
+    async (newInstallation) => {
+      rmSync(data, { recursive: true })
+      mkdirSync(data)
+      const target = join(root, 'nowhere', 'app.db')
+      symlinkSync(target, databaseFile)
+
+      await expect(restore({ newInstallation })).rejects.toThrow(/is a symbolic link/)
+
+      expect(lstatSync(databaseFile).isSymbolicLink()).toBe(true)
+      expect(existsSync(target)).toBe(false)
+      expect(readdirSync(data)).toEqual(['seotools.db'])
+    },
+  )
+
+  it.each(['while the backup streams in', 'just before replacing'])(
+    'is refused when it becomes one %s',
+    async (when) => {
+      const bytes = readFileSync(backupFile)
+      let target = ''
+      const during = Readable.from(
+        (async function* () {
+          yield bytes.subarray(0, 8192)
+          target = behindALink()
+          yield bytes.subarray(8192)
+        })(),
+      )
+      const attempt =
+        when === 'just before replacing'
+          ? restore({
+              steps: {
+                beforeReplacing: () => {
+                  // The locked database stays open; only its name becomes a link.
+                  renameSync(databaseFile, join(root, 'moved.db'))
+                  target = join(root, 'moved.db')
+                  symlinkSync(target, databaseFile)
+                },
+              },
+            })
+          : restore({ source: { stream: during } })
+
+      await expect(attempt).rejects.toThrow(/is a symbolic link/)
+
+      expect(lstatSync(databaseFile).isSymbolicLink()).toBe(true)
+      expect(existsSync(target)).toBe(true)
+    },
+  )
 })
 
 describe('where there is no database', () => {
