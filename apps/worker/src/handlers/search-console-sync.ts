@@ -1,3 +1,4 @@
+import { refreshIssueTraffic } from '@seotools/db'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -327,6 +328,9 @@ export function createSearchConsoleSyncHandler({
           ...(progress.step === 'inspection' ? { publish: snapshot.id } : {}),
           link: { progress },
         })
+        // Published: the traffic of the latest crawl's issues follows the new snapshot, before the
+        // inspections (which can take the rest of the day). A failure leaves it to the next refresh.
+        if (progress.step === 'inspection') await refreshIssueTraffic(db, domainId)
       }
 
       // Stops recorded for this Google day hold for every later sync that day, Sync now included.

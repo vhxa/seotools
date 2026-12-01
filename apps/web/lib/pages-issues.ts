@@ -1,6 +1,7 @@
 import { issuePairReasons, type UnknownReason } from '@seotools/core/crawl/compare'
 import type { CrawlComparison } from '@seotools/db'
 import { basisChanges, trendBasisOf, type BasisChange } from './dashboard'
+import { isMeasured } from './traffic-label'
 import {
   ISSUE_GROUPS,
   compareIssueSeverity,
@@ -25,32 +26,52 @@ export interface IssueCount {
  * - `importance` (the default): importance, then type (`compareIssueSeverity`), then the pages
  *   affected, then the issue id.
  * - `pages`: the pages affected, then importance and type, then the issue id.
+ * - `clicks`: the issues Search Console measured (`isMeasured`: some of their URLs covered by the
+ *   property) first, by their clicks; then the ones it did not measure, never as if they had 0;
+ *   each group then by importance and type, the pages affected and the issue id. Only with
+ *   traffic to order by.
  */
-export const ISSUE_ORDERS = ['importance', 'pages'] as const
+export const ISSUE_ORDERS = ['importance', 'pages', 'clicks'] as const
 export type IssueOrder = (typeof ISSUE_ORDERS)[number]
 
-/** The order an address asks for; anything else is the default. */
-export function parseIssueOrder(value: unknown): IssueOrder {
+/**
+ * The order an address asks for; anything else is the default, and so is `clicks` without
+ * Search Console traffic to order by (`clicks: false`).
+ */
+export function parseIssueOrder(
+  value: unknown,
+  available: { clicks: boolean } = { clicks: false },
+): IssueOrder {
+  if (value === 'clicks') return available.clicks ? 'clicks' : 'importance'
   return (ISSUE_ORDERS as readonly unknown[]).includes(value) ? (value as IssueOrder) : 'importance'
 }
 
 /**
  * What a crawl found, in `order` (see `ISSUE_ORDERS`). The counts are taken as given (the distinct
- * URLs `issueCounts` returns): this only sorts them. The issue id breaks every tie, so the same
- * counts always give the same order. Ids the code no longer defines are left out: they are old data
- * without a name to show.
+ * URLs `issueCounts` returns) and so is the traffic: this only sorts them. The issue id breaks every
+ * tie, so the same counts always give the same order. Ids the code no longer defines are left out:
+ * they are old data without a name to show. An issue missing from `clicks` is not measured.
  */
 export function orderIssueCounts<T extends { issue: string; pages: number }>(
   counts: T[],
   order: IssueOrder,
+  clicks?: ReadonlyMap<string, { clicks: number; covered: number }>,
 ): (T & { issue: PageIssueId })[] {
   const severity = (a: PageIssueId, b: PageIssueId) => compareIssueSeverity(a, b)
+  const measured = (issue: string) => (isMeasured(clicks?.get(issue)) ? 1 : 0)
+  const clicksOf = (issue: string) => (measured(issue) ? (clicks?.get(issue)?.clicks ?? 0) : 0)
   return counts
     .filter((row): row is T & { issue: PageIssueId } => isPageIssueId(row.issue))
     .sort((a, b) =>
       order === 'pages'
         ? b.pages - a.pages || severity(a.issue, b.issue) || a.issue.localeCompare(b.issue)
-        : severity(a.issue, b.issue) || b.pages - a.pages || a.issue.localeCompare(b.issue),
+        : order === 'clicks'
+          ? measured(b.issue) - measured(a.issue) ||
+            clicksOf(b.issue) - clicksOf(a.issue) ||
+            severity(a.issue, b.issue) ||
+            b.pages - a.pages ||
+            a.issue.localeCompare(b.issue)
+          : severity(a.issue, b.issue) || b.pages - a.pages || a.issue.localeCompare(b.issue),
     )
 }
 

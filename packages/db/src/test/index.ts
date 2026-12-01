@@ -10,3 +10,4 @@ export async function createTestDatabase(): Promise<Database> {
 
 export { createScratchDatabase, type ScratchDatabase, type StoredTable } from './scratch'
 export type { Database } from '../types'
+export { publishSearchConsoleSnapshot } from './search-console-snapshot'

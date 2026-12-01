@@ -6,8 +6,11 @@ import {
   type Crawl,
   type CrawlComparison,
   type Database,
+  readIssueTraffic,
+  refreshIssueTraffic,
+  storeIssueTraffic,
 } from '@seotools/db'
-import { createTestDatabase } from '@seotools/db/test'
+import { createTestDatabase, publishSearchConsoleSnapshot } from '@seotools/db/test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dashboardTiles } from './dashboard'
 import { issueChangeBlock } from './pages-issues'
@@ -435,5 +438,177 @@ describe('reportIssueHref', () => {
     expect(href.startsWith('/domains/example.com/urls?')).toBe(true)
     const query = parseDetailQuery(Object.fromEntries(new URL(href, 'http://x').searchParams))
     expect(query).toMatchObject({ crawl: id, issue: 'noindex' })
+  })
+})
+
+describe('loadReport with Search Console', () => {
+  const site = (path: string) => `https://report.test${path}`
+  const pages: Page[] = [
+    // `noindex` is the more important issue, `SEO_ISSUE` the one whose URLs get the clicks.
+    { path: '/', issues: ['noindex'] },
+    { path: '/a', issues: [SEO_ISSUE] },
+    { path: '/b', issues: [SEO_ISSUE] },
+  ]
+
+  it('shows no Search Console figure and orders by importance without a snapshot', async () => {
+    await analysedCrawl(db, domainId, pages)
+    const report = await loadReport(db, domain(), { build, order: 'clicks' })
+    expect(report.searchConsole).toBeNull()
+    expect(report).toMatchObject({ order: 'importance', orderFallback: true })
+    expect(report.fixFirst?.map((item) => item.issue)).toEqual(['noindex', SEO_ISSUE])
+    expect(report.fixFirst?.every((item) => item.traffic === null)).toBe(true)
+  })
+
+  it('orders by the clicks of the affected URLs, with the window and the totals in the app', async () => {
+    await analysedCrawl(db, domainId, pages)
+    await publishSearchConsoleSnapshot(
+      db,
+      domainId,
+      [
+        { url: site('/a'), clicks: 30, impressions: 300 },
+        { url: site('/b'), clicks: 12, impressions: 40 },
+        { url: site('/'), clicks: 2, impressions: 10 },
+      ],
+      { truncated: true },
+    )
+    const report = await loadReport(db, domain(), { build, order: 'clicks' })
+    expect(report).toMatchObject({ order: 'clicks', orderFallback: false })
+    expect(report.fixFirst?.map((item) => [item.issue, item.traffic])).toEqual([
+      [SEO_ISSUE, { clicks: 42, impressions: 340, urls: 2, covered: 2 }],
+      ['noindex', { clicks: 2, impressions: 10, urls: 1, covered: 1 }],
+    ])
+    expect(report.searchConsole).toMatchObject({
+      kind: 'ready',
+      start: '2026-11-01',
+      end: '2026-11-28',
+      // Google's row cap was reached: the figures are minimums, and the report says so.
+      truncated: true,
+      pages: { clicks: 44, impressions: 350 },
+      property: { name: 'https://report.test/', domainProperty: false },
+    })
+  })
+
+  it('on a shared link, shows only what was stored and nothing of the property', async () => {
+    const crawlId = await analysedCrawl(db, domainId, pages)
+    // A domain property: its totals include other subdomains, which a shared link never shows.
+    const snapshot = await publishSearchConsoleSnapshot(
+      db,
+      domainId,
+      [{ url: site('/a'), clicks: 30, impressions: 300 }],
+      {
+        property: 'sc-domain:report.test',
+        daily: [{ day: '2026-11-28', clicks: 9999, impressions: 99999 }],
+      },
+    )
+    const store = vi.spyOn(db.issueTraffic, 'save')
+    const before = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    // Not worked out for an anonymous view: it waits, in the importance order.
+    expect(before.searchConsole).toEqual({
+      kind: 'pending',
+      start: '2026-11-01',
+      end: '2026-11-28',
+    })
+    expect(before).toMatchObject({ order: 'importance', orderFallback: true })
+    expect(store).not.toHaveBeenCalled()
+    const crawl = (await db.crawls.get(crawlId))!
+    await storeIssueTraffic(db, crawl, snapshot, 'report.test')
+    expect(await readIssueTraffic(db, crawl, snapshot)).not.toBeNull()
+    const after = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(after).toMatchObject({ order: 'clicks', orderFallback: false })
+    expect(after.searchConsole).toMatchObject({ kind: 'ready', property: null })
+    // Neither the property nor its totals (other subdomains included) reach a shared link.
+    expect(JSON.stringify(after)).not.toContain('sc-domain')
+    expect(JSON.stringify(after)).not.toContain('9999')
+    // The page in the app shows them, labelled as the whole property.
+    const inApp = await loadReport(db, domain(), { build, order: 'clicks' })
+    expect(inApp.searchConsole).toMatchObject({
+      kind: 'ready',
+      property: {
+        name: 'sc-domain:report.test',
+        domainProperty: true,
+        totals: { clicks: 9999, impressions: 99999 },
+        days: 1,
+      },
+    })
+  })
+})
+
+describe('a shared report while its Search Console figures are being worked out again', () => {
+  it('says they are not available yet after a newer snapshot, never the old figures or zeros', async () => {
+    const crawlId = await analysedCrawl(db, domainId, [{ path: '/a', issues: [SEO_ISSUE] }])
+    const crawl = () => db.crawls.get(crawlId).then((row) => row!)
+    const row = (clicks: number) => [{ url: 'https://report.test/a', clicks, impressions: clicks }]
+    const first = await publishSearchConsoleSnapshot(db, domainId, row(40), { id: 'first' })
+    await storeIssueTraffic(db, await crawl(), first, 'report.test')
+    const before = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(before.fixFirst?.[0]?.traffic).toMatchObject({ clicks: 40, impressions: 40 })
+
+    // The sync publishes a newer snapshot; the worker has not worked the traffic out yet.
+    await publishSearchConsoleSnapshot(db, domainId, row(7), { id: 'second' })
+    const during = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(during.searchConsole).toMatchObject({ kind: 'pending' })
+    expect(during.fixFirst?.[0]?.traffic).toBeNull()
+    expect(during).toMatchObject({ order: 'importance', orderFallback: true })
+    expect(JSON.stringify(during)).not.toContain('"clicks":40')
+
+    // Worked out again (as the worker does after a sync): the new figures.
+    expect(await refreshIssueTraffic(db, domainId)).toBe(true)
+    const after = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(after.fixFirst?.[0]?.traffic).toMatchObject({ clicks: 7, impressions: 7 })
+  })
+})
+
+describe('a URL-prefix property in the report', () => {
+  it('never shows an issue outside the prefix as 0, in the app or on a shared link', async () => {
+    const crawlId = await analysedCrawl(db, domainId, [
+      { path: '/', issues: [] },
+      { path: '/blog/a', issues: [SEO_ISSUE] },
+      { path: '/shop/b', issues: [SEO_ISSUE, 'noindex'] },
+    ])
+    const snapshot = await publishSearchConsoleSnapshot(
+      db,
+      domainId,
+      [{ url: 'https://report.test/blog/a', clicks: 9, impressions: 90 }],
+      { property: 'https://report.test/blog/' },
+    )
+    const inApp = await loadReport(db, domain(), { build, order: 'clicks' })
+    // Measured first (in part: one of two URLs covered); `noindex` (only /shop/) not measured.
+    expect(inApp.fixFirst?.map((item) => [item.issue, item.traffic])).toEqual([
+      [SEO_ISSUE, { clicks: 9, impressions: 90, urls: 2, covered: 1 }],
+      ['noindex', { clicks: 0, impressions: 0, urls: 1, covered: 0 }],
+    ])
+    const crawl = (await db.crawls.get(crawlId))!
+    await storeIssueTraffic(db, crawl, snapshot, 'report.test')
+    const shared = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(shared.fixFirst?.map((item) => item.traffic)).toEqual(
+      inApp.fixFirst?.map((item) => item.traffic),
+    )
+    expect(JSON.stringify(shared)).not.toContain('/blog/"')
+  })
+
+  it('leaves the property totals out when the link changed while the report was read', async () => {
+    await analysedCrawl(db, domainId, [{ path: '/blog/a', issues: [SEO_ISSUE] }])
+    await publishSearchConsoleSnapshot(
+      db,
+      domainId,
+      [{ url: 'https://report.test/blog/a', clicks: 9, impressions: 90 }],
+      {
+        property: 'https://report.test/',
+        daily: [{ day: '2026-11-28', clicks: 1, impressions: 2 }],
+      },
+    )
+    const read = db.searchConsole.currentDaily.bind(db.searchConsole)
+    // Between the snapshot and the days: relinked to a domain property, and a new sync published.
+    vi.spyOn(db.searchConsole, 'currentDaily').mockImplementationOnce(async (...args) => {
+      await publishSearchConsoleSnapshot(db, domainId, [], {
+        id: 'relinked',
+        property: 'sc-domain:report.test',
+        daily: [{ day: '2026-11-28', clicks: 5555, impressions: 6666 }],
+      })
+      return read(...args)
+    })
+    const report = await loadReport(db, domain(), { build })
+    expect(report.searchConsole).toMatchObject({ kind: 'ready', property: null })
+    expect(JSON.stringify(report)).not.toContain('5555')
   })
 })

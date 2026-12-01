@@ -11,6 +11,8 @@ import {
 import { compareWithPreviousStored } from '@seotools/db'
 import { describeBasisChange } from '@/lib/basis-change-text'
 import { getBuildInfo } from '@/lib/build-info'
+import { issueTrafficFor } from '@/lib/issue-traffic'
+import { trafficLabel } from '@/lib/traffic-label'
 import { SearchIcon } from 'lucide-react'
 import Link from 'next/link'
 import { getFormatter, getTranslations } from 'next-intl/server'
@@ -78,7 +80,6 @@ export default async function IssuesPage({
   const type = first(raw.type) ?? ''
   const group = ISSUE_GROUPS.find((item) => item.id === first(raw.group))
   const search = (first(raw.q) ?? '').trim().slice(0, 200)
-  const order = parseIssueOrder(first(raw.order))
   const [names, filesText, compareText, format, files, settings, comparison] = await Promise.all([
     getTranslations('PageIssues'),
     getTranslations('CrawlFiles'),
@@ -110,10 +111,29 @@ export default async function IssuesPage({
     names(`${issue}.name`).toLocaleLowerCase().includes(search.toLocaleLowerCase())
   const state = auditResultsState(latest, config)
   const checked = latest !== null && latest.pagesWithType !== null && !latest.pruned
-  const [counts, acceptedCounts] =
+  const [counts, acceptedCounts, trafficState] =
     latest && checked
-      ? await Promise.all([db.crawls.issueCounts(latest.id), db.crawls.acceptedCounts(latest.id)])
-      : [[], []]
+      ? await Promise.all([
+          db.crawls.issueCounts(latest.id),
+          db.crawls.acceptedCounts(latest.id),
+          issueTrafficFor(db, latest, domain.host, { live: true }),
+        ])
+      : [[], [], { kind: 'none' as const }]
+  // Search Console figures only with a complete snapshot: never a column of zeros without one.
+  const traffic = trafficState.kind === 'ready' ? trafficState.traffic : null
+  const order = parseIssueOrder(first(raw.order), { clicks: traffic !== null })
+  const googleDate = (day: string) =>
+    format.dateTime(new Date(`${day}T00:00:00Z`), { dateStyle: 'medium', timeZone: 'UTC' })
+  const trafficLabelOf = traffic
+    ? (issue: PageIssueId) => {
+        const label = trafficLabel(traffic.byIssue.get(issue), traffic.truncated)
+        return label.key === 'notMeasured'
+          ? t('traffic.notMeasured')
+          : label.key === 'rowPartial'
+            ? t('traffic.rowPartial', label.values)
+            : t(`traffic.${label.key}`, label.values)
+      }
+    : undefined
   const issues = rankIssueCounts(
     counts.filter(
       (row) =>
@@ -189,6 +209,7 @@ export default async function IssuesPage({
       hrefOf={(issue) => detailHref(domain.host, query, { issue })}
       countLabel={(pages) => t('urls', { count: pages })}
       secondaryLabel={(pages, alone) => t(alone ? 'secondaryOnly' : 'secondary', { count: pages })}
+      trafficLabel={trafficLabelOf}
     />
   )
 
@@ -320,7 +341,7 @@ export default async function IssuesPage({
           name="order"
           defaultValue={order}
         >
-          {ISSUE_ORDERS.map((value) => (
+          {ISSUE_ORDERS.filter((value) => value !== 'clicks' || traffic).map((value) => (
             <option key={value} value={value}>
               {t(`order.${value}`)}
             </option>
@@ -352,15 +373,27 @@ export default async function IssuesPage({
               )}
             </div>
           )}
-          {order === 'pages' && (
-            <section aria-labelledby="by-pages" className="grid gap-3">
-              <h2 id="by-pages" className="text-base font-medium">
-                {t('order.pagesTitle')}
+          {traffic && (
+            <div className="grid gap-1 text-sm text-muted-foreground">
+              <p>
+                {t('traffic.source', {
+                  start: googleDate(traffic.start),
+                  end: googleDate(traffic.end),
+                  host: domain.host,
+                })}
+              </p>
+              {traffic.truncated && <p>{t('traffic.truncated')}</p>}
+            </div>
+          )}
+          {order !== 'importance' && (
+            <section aria-labelledby="by-order" className="grid gap-3">
+              <h2 id="by-order" className="text-base font-medium">
+                {t(order === 'clicks' ? 'order.clicksTitle' : 'order.pagesTitle')}
               </h2>
               {issues.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t('order.empty')}</p>
               ) : (
-                rowsOf(orderIssueCounts(issues, 'pages'), latest)
+                rowsOf(orderIssueCounts(issues, order, traffic?.byIssue), latest)
               )}
             </section>
           )}

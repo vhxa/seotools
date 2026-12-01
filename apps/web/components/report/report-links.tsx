@@ -47,6 +47,8 @@ export interface ReportLinkRow {
   /** The start of its id: tells links apart, says nothing about the token. */
   label: string
   locale: 'en' | 'es'
+  /** The order of its "Fix first" list. */
+  issueOrder: 'importance' | 'pages' | 'clicks'
   createdBy: string | null
   createdAt: Date
   expiresAt: Date
@@ -63,11 +65,17 @@ export function ReportLinks({
   host,
   links,
   archived,
+  order,
+  clicksAvailable,
 }: {
   host: string
   links: ReportLinkRow[]
   /** An archived domain gets no new link; its links can still be revoked. */
   archived: boolean
+  /** The order the report shows now: what a new link starts with. */
+  order: 'importance' | 'pages' | 'clicks'
+  /** Whether the domain has Search Console figures to order by. */
+  clicksAvailable: boolean
 }) {
   const t = useTranslations('Report.share')
   const format = useFormatter()
@@ -127,7 +135,10 @@ export function ReportLinks({
                     <TableCell>
                       <span className="font-mono">{link.label}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {t(`locales.${link.locale}`)}
+                        {t('linkDetails', {
+                          language: t(`locales.${link.locale}`),
+                          order: t(`orders.${link.issueOrder}`),
+                        })}
                       </span>
                     </TableCell>
                     <TableCell>
@@ -161,14 +172,30 @@ export function ReportLinks({
 
       <Dialog open={creating && !archived} onOpenChange={setCreating}>
         <DialogContent className="sm:max-w-lg">
-          <CreateLinkForm key={attempt} host={host} onDone={() => setCreating(false)} />
+          <CreateLinkForm
+            key={attempt}
+            host={host}
+            order={order}
+            clicksAvailable={clicksAvailable}
+            onDone={() => setCreating(false)}
+          />
         </DialogContent>
       </Dialog>
     </section>
   )
 }
 
-function CreateLinkForm({ host, onDone }: { host: string; onDone: () => void }) {
+function CreateLinkForm({
+  host,
+  order,
+  clicksAvailable,
+  onDone,
+}: {
+  host: string
+  order: 'importance' | 'pages' | 'clicks'
+  clicksAvailable: boolean
+  onDone: () => void
+}) {
   const t = useTranslations('Report.share')
   const [state, action, pending] = useActionState<CreateReportLinkState, FormData>(
     createReportLinkAction.bind(null, host),
@@ -238,6 +265,18 @@ function CreateLinkForm({ host, onDone }: { host: string; onDone: () => void }) 
             ))}
           </select>
         </div>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="report-link-order">{t('order')}</Label>
+        <select id="report-link-order" name="order" defaultValue={order} className={NATIVE_SELECT}>
+          {(['importance', 'pages', 'clicks'] as const)
+            .filter((value) => value !== 'clicks' || clicksAvailable)
+            .map((value) => (
+              <option key={value} value={value}>
+                {t(`orders.${value}`)}
+              </option>
+            ))}
+        </select>
       </div>
       <p className="text-sm text-muted-foreground">{t('reveals')}</p>
       {state.error && (

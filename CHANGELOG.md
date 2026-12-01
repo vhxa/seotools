@@ -28,15 +28,22 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ### Added
 
-- An **Order** control on the Issues page: by importance (the default, as before) or by pages
-  affected.
+- An **Order** control on the Issues page: by importance (the default, as before), by pages
+  affected or, with Search Console data, by the clicks of the URLs each issue affects. With a
+  complete Search Console snapshot each issue also shows those clicks and impressions, for the 28
+  days of the snapshot: of its URLs the linked property covers ("at least" when it covers only
+  some, or when Google limited its rows), and "Not measured by Search Console" when it covers
+  none.
 - A **Report** page for each domain: the latest full crawl's figures (as on the dashboard), what
   changed since the previous full crawl (only what both crawls could observe), up to 15 issue types
-  to fix first with example URLs, and the origin's Core Web Vitals. It prints, or saves as PDF, from
-  the browser, without the app around it.
+  to fix first with example URLs in the order chosen, with their Search Console clicks and
+  impressions, the origin's Core Web Vitals and a Search Console summary (the domain's own pages,
+  and in the app the whole property, labelled as such). It prints, or saves as PDF, from the
+  browser, without the app around it.
 - **Shared report links**: editors can give a client a link (`/r/<token>`) that shows the report
-  without an account, in English or Spanish, for 7, 30 or 90 days, see how often it was opened and
-  revoke it. Only a hash of the token is stored; see [docs/reports.md](docs/reports.md).
+  without an account, in English or Spanish and in the order chosen, for 7, 30 or 90 days, see how
+  often it was opened and revoke it. It shows the Search Console figures of the domain's own pages,
+  never the property or other subdomains. Only a hash of the token is stored; see [docs/reports.md](docs/reports.md).
 - Connect Google Search Console to see final search performance and URL inspections and compare
   Google's data with the latest full crawl. See the [setup guide](docs/search-console.md).
 - **Administration → Backups**, for SQLite: verified copies of the database made while the app keeps
@@ -68,6 +75,8 @@ which moves the entries of `[Unreleased]` into the new version.
   signed-in traffic through, allow `/r/` for the links to work.
 - Migration `0046_search_console` adds the Search Console tables. Going back to an earlier image
   needs the backup taken before updating.
+- Migration `0048_report_traffic` adds the stored Search Console traffic of issues and the order of
+  each shared link. Going back to an earlier image needs the backup taken before updating.
 - **Take your usual backup before updating** ([docs/updating.md](docs/updating.md#backups-and-restore)).
   The automatic backups start after the update, from the updated database, so they cannot take you
   back. Migration `0047_backups` adds the record of backups: going back to 0.10 requires restoring

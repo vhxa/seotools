@@ -8,7 +8,7 @@ import {
   searchConsoleSyncJobId,
   type Job,
 } from '@seotools/core'
-import { createCompany } from '@seotools/db'
+import { createCompany, readIssueTraffic } from '@seotools/db'
 import { createTestDatabase, type Database } from '@seotools/db/test'
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { runCrawl } from '../crawl/engine'
@@ -269,8 +269,14 @@ it('inspects priority, traffic and sitemap pages in order, honors the budget and
       0,
     ).createFetcher,
   })
+  // Nothing to add up before a snapshot exists.
+  expect(await db.issueTraffic.get(crawl!.id)).toBeNull()
   const job = await claim()
   await f.handler()(job, ctx())
+  // Publishing the snapshot stored the traffic of the latest crawl's issues for the pages to read.
+  const latest = (await db.crawls.get(crawl!.id))!
+  const snapshot = (await db.searchConsole.latestSnapshot(domainId))!
+  expect(await readIssueTraffic(db, latest, snapshot)).toMatchObject({ snapshotId: snapshot.id })
   expect(f.inspected).toEqual(
     ['priority', 'clicks', 'weak-clicks', 'impressions', 'second'].map((path) => `${SITE}/${path}`),
   )

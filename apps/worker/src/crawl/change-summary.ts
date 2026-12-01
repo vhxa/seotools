@@ -1,10 +1,11 @@
 import type { BuildInfo, Logger } from '@seotools/core'
-import { storeChangeSummary, type Database } from '@seotools/db'
+import { refreshIssueTraffic, storeChangeSummary, type Database } from '@seotools/db'
 import { getWorkerBuildInfo } from '../build-info'
 
 /**
  * Stores what changed since the crawl before for the latest full crawl of a domain (the one its
- * dashboard and Issues page show), after anything that changes it: an analysis of any of its crawls,
+ * dashboard and Issues page show), and the Search Console traffic of its issues, after anything
+ * that changes them: an analysis of any of its crawls,
  * the explanation of its pair, a prune or the end of a crawl's history. Pages read it only while its
  * key still matches, and work it out themselves otherwise, so a refresh that fails or never runs
  * only costs time: it never throws (a failure is logged).
@@ -14,6 +15,11 @@ export async function refreshChangeSummary(
   domainId: string,
   options: { build?: BuildInfo; log?: Logger; signal?: AbortSignal } = {},
 ): Promise<boolean> {
+  // The Search Console traffic of its issues follows the same analyses and crawls; it does not
+  // depend on the build. A failure is logged and left to the next refresh.
+  await refreshIssueTraffic(db, domainId, (err) =>
+    options.log?.warn({ err, domainId }, 'could not store the Search Console traffic of issues'),
+  )
   const build = options.build ?? getWorkerBuildInfo()
   if (!build.commit) return false
   try {

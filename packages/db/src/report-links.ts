@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import type { Database, ReportLink, ReportLinkLocale } from './types'
+import type { Database, ReportLink, ReportLinkLocale, ReportLinkOrder } from './types'
 
 /** How long a shared report link may work, in days: the only choices offered. */
 export const REPORT_LINK_DAYS = [7, 30, 90] as const
@@ -34,6 +34,8 @@ export async function createReportLink(
     domainId: string
     createdBy: string
     locale: ReportLinkLocale
+    /** The order of its "Fix first" list (`importance` by default). */
+    issueOrder?: ReportLinkOrder
     days: ReportLinkDays
     now?: Date
   },
@@ -45,6 +47,7 @@ export async function createReportLink(
     domainId: input.domainId,
     tokenHash: hashReportToken(token),
     locale: input.locale,
+    issueOrder: input.issueOrder ?? 'importance',
     createdBy: input.createdBy,
     expiresAt: new Date(now.getTime() + input.days * 24 * 60 * 60_000),
     now,

@@ -2,7 +2,9 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
-import { ADMIN, ADMIN_STATE, HOST, VIEWER, VIEWER_STATE } from './support/env'
+import { createDatabase } from '@seotools/db'
+import { publishSearchConsoleSnapshot } from '@seotools/db/test'
+import { ADMIN, ADMIN_STATE, DATABASE_URL, HOST, VIEWER, VIEWER_STATE } from './support/env'
 
 const domain = `/domains/${HOST}`
 /** Opt-in: a folder to save screenshots of what this spec looks at (`E2E_SCREENS=<dir>`). */
@@ -49,6 +51,18 @@ test.describe('the report, as an editor', () => {
     await expect(page.getByRole('region', { name: /^High importance/ })).toHaveCount(0)
     await expect(byPages.getByRole('link').first()).toBeVisible()
     await screen(page, 'issues-order')
+
+    // The seed has a complete Search Console snapshot: the clicks order and figures appear.
+    await page.getByLabel('Order').selectOption('clicks')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(page).toHaveURL(/order=clicks/)
+    const byClicks = page.getByRole('region', { name: 'By Search Console clicks' })
+    await expect(byClicks).toBeVisible()
+    await expect(
+      page.getByText('Clicks and impressions from Google Search Console', { exact: false }),
+    ).toBeVisible()
+    await expect(byClicks.getByText(/\d+ clicks? · \d+ impressions?/).first()).toBeVisible()
+    await screen(page, 'issues-clicks')
   })
 
   test('shows the latest full crawl, prints without the app around it', async ({ page }) => {
@@ -62,6 +76,12 @@ test.describe('the report, as an editor', () => {
     await expect(page.getByRole('region', { name: 'Fix first' })).toBeVisible()
     await expect(page.getByRole('region', { name: /^Changes since/ })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Print or save as PDF' })).toBeVisible()
+    // Search Console: the domain's own pages and, in the app, the whole property labelled as such.
+    const google = page.getByRole('region', { name: 'Google Search Console' })
+    await expect(google.getByText(`Pages of ${HOST}`, { exact: true })).toBeVisible()
+    await expect(
+      google.getByText(`Whole property sc-domain:${HOST} · includes other subdomains`),
+    ).toBeVisible()
     await screen(page, 'report')
 
     await page.emulateMedia({ media: 'print', colorScheme: 'dark' })
@@ -135,6 +155,14 @@ test.describe('the report, as an editor', () => {
       shared.getByRole('heading', { name: `Informe SEO: ${HOST}`, level: 1 }),
     ).toBeVisible()
     await expect(shared.getByRole('region', { name: 'Corregir primero' })).toBeVisible()
+    // The domain's own pages in Search Console; never the property or its totals.
+    await expect(
+      shared
+        .getByRole('region', { name: 'Google Search Console' })
+        .getByText(`Páginas de ${HOST}`, { exact: true }),
+    ).toBeVisible()
+    expect(await shared.content()).not.toContain('sc-domain')
+    expect(await shared.content()).not.toContain('Toda la propiedad')
     await expect(shared.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
     await expect(shared.locator('meta[name="robots"]')).toHaveAttribute('content', /nofollow/)
     await expect(shared.getByRole('link')).toHaveCount(0)
@@ -213,5 +241,43 @@ test.describe('the report, as a viewer', () => {
     await expect(page.getByRole('button', { name: 'Create link' })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Shared links' })).toHaveCount(0)
     await screen(page, 'report-viewer')
+  })
+})
+
+test.describe('Search Console figures with a URL-prefix property', () => {
+  test.use({ storageState: ADMIN_STATE })
+
+  // Last in the file: it relinks the seed domain to a property that covers only `/products/`.
+  test('an issue none of whose URLs the property covers is not measured, never 0', async ({
+    page,
+  }) => {
+    const db = await createDatabase({ url: DATABASE_URL, dialect: 'sqlite' })
+    try {
+      const domainRow = await db.domains.findByHost(HOST)
+      if (!domainRow) throw new Error('the seed domain is missing')
+      await publishSearchConsoleSnapshot(
+        db,
+        domainRow.id,
+        [{ url: `https://${HOST}/products/widget`, clicks: 3, impressions: 30 }],
+        { id: 'e2e-prefix', property: `https://${HOST}/products/` },
+      )
+    } finally {
+      await db.close()
+    }
+    await page.goto(`${domain}/issues?order=clicks`)
+    const byClicks = page.getByRole('region', { name: 'By Search Console clicks' })
+    await expect(byClicks).toBeVisible()
+    // `/missing` (client error 4xx) is outside `/products/`: not measured.
+    await expect(byClicks.getByText('Not measured by Search Console').first()).toBeVisible()
+    expect(await byClicks.textContent()).toMatch(/Not measured by Search Console/)
+    await expect(
+      page.getByText(`the sum over the pages of ${HOST} that Search Console covers`, {
+        exact: false,
+      }),
+    ).toBeVisible()
+    // Measured issues come first: the first row is not the unmeasured one.
+    const rows = byClicks.getByRole('listitem')
+    await expect(rows.first()).not.toContainText('Not measured by Search Console')
+    await screen(page, 'issues-prefix')
   })
 })

@@ -92,6 +92,52 @@ describe('orderIssueCounts', () => {
       expect(parseIssueOrder(value)).toBe('importance')
     }
   })
+
+  it('orders by clicks only with Search Console traffic to order by', () => {
+    expect(parseIssueOrder('clicks', { clicks: true })).toBe('clicks')
+    expect(parseIssueOrder('clicks', { clicks: false })).toBe('importance')
+  })
+
+  it('orders by clicks of the affected URLs, then importance and type, then pages, then id', () => {
+    const traffic = new Map([
+      ['title-too-short', { clicks: 50, covered: 1 }],
+      ['nofollow', { clicks: 50, covered: 3 }],
+      ['title-too-long', { clicks: 7, covered: 1 }],
+      // Not measured: none of its URLs is covered. It goes after every measured issue, never
+      // as if it had 0 clicks, whatever its (zero) figures say.
+      ['no-response', { clicks: 0, covered: 0 }],
+      // Clicks of an issue the counts do not have change nothing.
+      ['retired-check', { clicks: 999, covered: 1 }],
+    ])
+    expect(orderIssueCounts(counts, 'clicks', traffic).map((row) => row.issue)).toEqual([
+      // 50 each: the more important first.
+      'nofollow',
+      'title-too-short',
+      'title-too-long',
+      // Not measured (absent or nothing covered): by importance, then pages.
+      'no-response',
+      'noindex',
+    ])
+    // A measured issue with 0 clicks goes before one that is not measured at all.
+    expect(
+      orderIssueCounts(
+        counts,
+        'clicks',
+        new Map([
+          ['title-too-long', { clicks: 0, covered: 2 }],
+          ['no-response', { clicks: 0, covered: 0 }],
+        ]),
+      ).map((row) => row.issue)[0],
+    ).toBe('title-too-long')
+    // Without traffic every issue has none: the importance order.
+    expect(orderIssueCounts(counts, 'clicks').map((row) => row.issue)).toEqual(
+      orderIssueCounts(counts, 'importance').map((row) => row.issue),
+    )
+    // Deterministic whatever order the counts come in.
+    expect(orderIssueCounts([...counts].reverse(), 'clicks', traffic)).toEqual(
+      orderIssueCounts(counts, 'clicks', traffic),
+    )
+  })
 })
 
 describe('summariseIssues', () => {

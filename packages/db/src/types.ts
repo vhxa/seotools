@@ -1086,6 +1086,15 @@ export interface CrawlRepository {
   issueCategoryCounts(crawlId: string): Promise<{ category: string; pages: number }[]>
   /** The issues of these URLs of a crawl. URLs without issues have no entry. */
   issuesOf(crawlId: string, urlHashes: string[]): Promise<CrawlUrlIssue[]>
+  /**
+   * The URLs of a crawl by URL hash after `after`: keyset paging on the primary key (an index
+   * range scan, never a sort), a bounded batch at a time.
+   */
+  urlsByHash(
+    crawlId: string,
+    after: string | null,
+    limit: number,
+  ): Promise<{ urlHash: string; url: string }[]>
   /** For each issue a rule accepts in a crawl, how many URLs it accepts it on. */
   acceptedCounts(crawlId: string): Promise<{ issue: string; pages: number }[]>
   /** The findings rules accept on these URLs of a crawl. */
@@ -1910,12 +1919,17 @@ export interface IncidentRepository {
 /** The languages a shared report can be shown in. */
 export const REPORT_LINK_LOCALES = ['en', 'es'] as const
 export type ReportLinkLocale = (typeof REPORT_LINK_LOCALES)[number]
+/** The orders a shared report's "Fix first" list can keep (the web's `ISSUE_ORDERS`). */
+export const REPORT_LINK_ORDERS = ['importance', 'pages', 'clicks'] as const
+export type ReportLinkOrder = (typeof REPORT_LINK_ORDERS)[number]
 
 /** A link that shows a domain's report without an account. Its token is never stored. */
 export interface ReportLink {
   id: string
   domainId: string
   locale: ReportLinkLocale
+  /** The order of its "Fix first" list. */
+  issueOrder: ReportLinkOrder
   /** Who made it; `null` once that account was deleted. */
   createdBy: { id: string; name: string } | null
   createdAt: Date
@@ -1932,6 +1946,7 @@ export interface ReportLinkRepository {
     domainId: string
     tokenHash: string
     locale: ReportLinkLocale
+    issueOrder?: ReportLinkOrder
     createdBy: string
     expiresAt: Date
     now?: Date
@@ -1999,7 +2014,29 @@ export interface BackupRepository {
   pruneFailed(before: Date): Promise<number>
 }
 
+/** What `issueTraffic` stores for a crawl: a key and the summary it was worked out for. */
+export interface IssueTrafficRepository {
+  get(crawlId: string): Promise<{ key: string; summary: string } | null>
+  /**
+   * Stores it only while every input it was worked out from is still current, checked in the
+   * transaction that writes: the crawl not pruned and still at `analysisToken`, the domain still
+   * linked to `property`, and `snapshotId` still its newest published snapshot. `false` otherwise,
+   * and nothing is written: a delayed writer never replaces newer figures.
+   */
+  save(input: {
+    crawlId: string
+    domainId: string
+    analysisToken: string | null
+    property: string
+    snapshotId: string
+    key: string
+    summary: string
+    now?: Date
+  }): Promise<boolean>
+}
+
 export interface Database {
+  readonly issueTraffic: IssueTrafficRepository
   readonly reportLinks: ReportLinkRepository
   readonly backups: BackupRepository
   readonly incidents: IncidentRepository

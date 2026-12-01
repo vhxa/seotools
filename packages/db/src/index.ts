@@ -11,6 +11,7 @@ export * from './dialect'
 export { assertKnownMigrations, isUnknownMigrationError } from './migration-guard'
 export * from './explain'
 export * from './types'
+export * from './issue-traffic'
 export * from './report-links'
 export * from './search-console'
 

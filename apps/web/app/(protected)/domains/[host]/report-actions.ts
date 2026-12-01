@@ -5,8 +5,10 @@ import {
   DomainArchivedError,
   REPORT_LINK_DAYS,
   REPORT_LINK_LOCALES,
+  REPORT_LINK_ORDERS,
   type ReportLinkDays,
   type ReportLinkLocale,
+  type ReportLinkOrder,
 } from '@seotools/db'
 import { revalidatePath } from 'next/cache'
 import { getTranslations } from 'next-intl/server'
@@ -29,13 +31,18 @@ export async function createReportLinkAction(
   const t = await getTranslations('Report.share')
   const days = Number(form.get('days'))
   const locale = form.get('locale')
+  // Not sent by an older form: the default order.
+  const issueOrder = form.get('order') ?? 'importance'
   if (!(REPORT_LINK_DAYS as readonly number[]).includes(days)) return { error: t('invalid') }
   if (!(REPORT_LINK_LOCALES as readonly unknown[]).includes(locale)) return { error: t('invalid') }
+  if (!(REPORT_LINK_ORDERS as readonly unknown[]).includes(issueOrder))
+    return { error: t('invalid') }
   try {
     const { token } = await createReportLink(await getDb(), {
       domainId: domain.id,
       createdBy: session.user.id,
       locale: locale as ReportLinkLocale,
+      issueOrder: issueOrder as ReportLinkOrder,
       days: days as ReportLinkDays,
     })
     revalidatePath(`/domains/${domain.host}/report`)

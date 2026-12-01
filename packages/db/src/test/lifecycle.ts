@@ -362,6 +362,18 @@ export function describeLifecycle(
       })
       // What changed since the crawl before, as the worker stores it.
       await db.crawls.saveChangeSummary({ targetId: crawl.id, key: 'key', summary: '{}' })
+      // The Search Console traffic of its issues, as the worker stores it.
+      expect(
+        await db.issueTraffic.save({
+          crawlId: crawl.id,
+          domainId,
+          analysisToken: (await db.crawls.get(crawl.id))!.analysisToken ?? null,
+          property: (await db.searchConsole.latestSnapshot(domainId))!.property,
+          snapshotId: (await db.searchConsole.latestSnapshot(domainId))!.id,
+          key: 'key',
+          summary: '{}',
+        }),
+      ).toBe(true)
       await db.alerts.save({
         userId: member.id,
         locale: 'en',
