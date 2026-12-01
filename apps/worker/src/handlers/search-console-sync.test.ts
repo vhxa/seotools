@@ -476,6 +476,32 @@ it('gets a new access token once when Google answers an inspection with 401', as
   ).toEqual({ verdict: 'PASS' })
 })
 
+it.each([
+  ['429', () => Response.json({}, { status: 429, headers: { 'retry-after': '0' } }), 'quota'],
+  ['400', () => Response.json({ error: 'invalid_request' }, { status: 400 }), 'http'],
+] as const)(
+  'never takes a token refresh answered %s for the inspection’s quota or a URL refusal',
+  async (_status, refreshed, category) => {
+    let failing = false
+    const f = fixture({
+      budget: 5,
+      // The inspection answers 401; the token refresh that follows fails.
+      hook: (stage) => {
+        if (stage !== 'inspection') return undefined
+        failing = true
+        return Response.json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, { status: 401 })
+      },
+      refresh: () => (failing ? refreshed() : undefined),
+    })
+    await f.connect()
+    const job = await claim()
+    await expect(f.handler()(job, ctx())).rejects.toMatchObject({ category })
+    const link = await db.searchConsole.link(domainId)
+    expect(link).toMatchObject({ outcome: category, quotaDay: null, refusalStreak: 0 })
+    expect(await db.searchConsole.inspection(domainId, crawlUrlHash(`${SITE}/traffic`))).toBeNull()
+  },
+)
+
 it('asks to reconnect, never reports forbidden, when Google keeps answering 401', async () => {
   const f = fixture({
     hook: (stage) =>

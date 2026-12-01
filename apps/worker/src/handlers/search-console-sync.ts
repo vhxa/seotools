@@ -353,11 +353,21 @@ export function createSearchConsoleSyncHandler({
         await active()
         lastSent = now().getTime()
         let result
+        // What Google answered to the inspection itself. A failure to refresh the access token
+        // (during the retry after a 401) or a connection error is not about this URL or the
+        // inspection quota: it keeps its own category and ends the step like any other request.
+        let answered: unknown = undefined
         try {
-          result = await google((token) =>
-            client.inspect(token, lease.property, url, signal, beforeRequest),
-          )
+          result = await google(async (token) => {
+            try {
+              return await client.inspect(token, lease.property, url, signal, beforeRequest)
+            } catch (error) {
+              answered = error
+              throw error
+            }
+          })
         } catch (error) {
+          if (error !== answered) throw error
           if (error instanceof SearchConsoleError && error.category === 'quota') {
             await save({ link: { quotaDay: inspectionDay } })
             return finish('inspection-quota', true)
