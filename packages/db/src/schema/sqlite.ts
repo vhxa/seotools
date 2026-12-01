@@ -1176,6 +1176,8 @@ export const searchConsoleLinks = sqliteTable('search_console_links', {
   inspectionDay: text('inspection_day'),
   inspectionAttempts: integer('inspection_attempts').notNull().default(0),
   quotaDay: text('quota_day'),
+  /** Google's date on which it refused `REFUSALS_IN_A_ROW` inspections in a row: none more that day. */
+  refusedDay: text('refused_day'),
   lastInspected: integer('last_inspected').notNull().default(0),
 })
 

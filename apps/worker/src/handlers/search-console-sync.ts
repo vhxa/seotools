@@ -313,8 +313,11 @@ export function createSearchConsoleSyncHandler({
         })
       }
 
+      // Stops recorded for this Google day hold for every later sync that day, Sync now included.
       const day = googleDay(now())
-      if ((await repo.link(domainId))?.quotaDay === day) return finish('inspection-quota', true)
+      const stopped = await repo.link(domainId)
+      if (stopped?.quotaDay === day) return finish('inspection-quota', true)
+      if (stopped?.refusedDay === day) return finish('inspections-refused', true)
       if (!link.budget) return finish('success', true)
       let lastSent = -Infinity
       let refusals = 0
@@ -349,7 +352,10 @@ export function createSearchConsoleSyncHandler({
           })
           // Not `forbidden`: Google still lists the property for the account (a lost property
           // ended the sync above). The performance data of this sync is complete.
-          if (++refusals >= REFUSALS_IN_A_ROW) return finish('inspections-refused', true)
+          if (++refusals >= REFUSALS_IN_A_ROW) {
+            await save({ link: { refusedDay: inspectionDay } })
+            return finish('inspections-refused', true)
+          }
           continue
         }
         refusals = 0

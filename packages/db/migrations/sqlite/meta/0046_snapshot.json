@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "86434afb-40ea-4c4a-b65f-cb4fdfa48937",
+  "id": "12229a98-d5c2-4483-a46c-26039cdcbf14",
   "prevId": "cdb1f680-ad1b-4c31-b3c5-b0cea8da43f1",
   "tables": {
     "account": {
@@ -4237,6 +4237,13 @@
         },
         "quota_day": {
           "name": "quota_day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "refused_day": {
+          "name": "refused_day",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

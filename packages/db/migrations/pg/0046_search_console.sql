@@ -32,6 +32,7 @@ CREATE TABLE "search_console_links" (
 	"inspection_day" text,
 	"inspection_attempts" integer DEFAULT 0 NOT NULL,
 	"quota_day" text,
+	"refused_day" text,
 	"last_inspected" integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint

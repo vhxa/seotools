@@ -35,6 +35,7 @@ CREATE TABLE `search_console_links` (
 	`inspection_day` text,
 	`inspection_attempts` integer DEFAULT 0 NOT NULL,
 	`quota_day` text,
+	`refused_day` text,
 	`last_inspected` integer DEFAULT 0 NOT NULL,
 	FOREIGN KEY (`domain_id`) REFERENCES `domains`(`id`) ON UPDATE no action ON DELETE cascade
 );

@@ -41,7 +41,8 @@ and [Search Console property types](https://support.google.com/webmasters/answer
   shared with other tools. seotools checks priority URLs first, then pages by traffic, then
   indexable sitemap URLs. It skips URLs inspected in the last seven days. When Google refuses to
   inspect one URL, seotools records the refusal, shows it in the URL drawer and tries that URL
-  again after seven days. Ten refusals in a row end that sync's inspections for the domain.
+  again after seven days. Ten refusals in a row stop the domain's inspections until the next day in
+  Google's time zone, also for a sync queued with **Sync now**.
 - seotools sends the selected property and the URLs it inspects to Google. It stores daily
   totals, the latest two completed page snapshots and the latest inspection per URL. Changing or
   removing a link deletes the old property’s data from that domain.

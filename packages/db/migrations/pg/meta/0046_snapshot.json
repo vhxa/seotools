@@ -1,5 +1,5 @@
 {
-  "id": "9f78a515-7de6-4d1e-bf51-0b6bfac38c4b",
+  "id": "00396150-7786-4d89-9d57-604aa5aa12fc",
   "prevId": "51d0c04e-62ce-435c-b90f-ac6405b727c9",
   "version": "7",
   "dialect": "postgresql",
@@ -4347,6 +4347,12 @@
         },
         "quota_day": {
           "name": "quota_day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refused_day": {
+          "name": "refused_day",
           "type": "text",
           "primaryKey": false,
           "notNull": false

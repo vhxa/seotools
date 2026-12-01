@@ -417,6 +417,40 @@ it.each([400, 403])(
   },
 )
 
+it('keeps the ten-refusal stop for the rest of Google’s day, Sync now included', async () => {
+  let refusing = true
+  const pages = Array.from({ length: 12 }, (_, i) => `${SITE}/refused-${i}`)
+  const f = fixture({
+    budget: 20,
+    pages,
+    hook: (stage) =>
+      stage === 'inspection' && refusing ? Response.json({}, { status: 400 }) : undefined,
+  })
+  await f.connect()
+  await runQueued(f)
+  expect(f.inspected).toHaveLength(10)
+  expect(await db.searchConsole.link(domainId)).toMatchObject({
+    outcome: 'inspections-refused',
+    refusedDay: '2026-03-12',
+  })
+
+  // Two hours later, the same Google day: a Sync now refreshes the data but inspects nothing.
+  clock += 2 * 3600_000
+  expect(await db.searchConsole.queue(domainId, 3600_000, now())).toBe('queued')
+  await runQueued(f)
+  expect(f.inspected).toHaveLength(10)
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('inspections-refused')
+
+  // The next Google day inspections resume, after the refused URLs' 7-day wait.
+  refusing = false
+  clock += 24 * 3600_000
+  expect(await db.searchConsole.queue(domainId, 3600_000, now())).toBe('queued')
+  await runQueued(f)
+  const refused = f.inspected.slice(0, 10)
+  expect(f.inspected.slice(10).sort()).toEqual(pages.filter((url) => !refused.includes(url)).sort())
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('success')
+})
+
 it('neither schedules nor requests Google when paused or the domain is archived', async () => {
   const f = fixture()
   await f.connect()

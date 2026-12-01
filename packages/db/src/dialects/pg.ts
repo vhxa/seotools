@@ -1211,7 +1211,7 @@ export function createPgDatabase(options: {
         if (change.reserveInspection) {
           const { day } = change.reserveInspection
           const count = day === link.inspectionDay ? link.inspectionAttempts : 0
-          if (link.quotaDay === day || count >= link.budget) return false
+          if (link.quotaDay === day || link.refusedDay === day || count >= link.budget) return false
           budgetPatch.inspectionDay = day
           budgetPatch.inspectionAttempts = count + 1
         }

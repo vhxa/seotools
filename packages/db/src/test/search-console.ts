@@ -160,6 +160,14 @@ export function describeSearchConsole(getDb: () => Database) {
       inspection: { ...page, inspectedAt: now, result: { verdict: 'PASS' } },
     })
     expect(await db.searchConsole.inspectedHashes(id, [page.urlHash])).toEqual([page.urlHash])
+    // After refusals in a row, no inspection is reserved for the rest of that Google day.
+    expect(await db.searchConsole.write(lease, { link: { refusedDay: '2026-03-12' } })).toBe(true)
+    expect(await db.searchConsole.write(lease, { reserveInspection: { day: '2026-03-12' } })).toBe(
+      false,
+    )
+    expect(await db.searchConsole.write(lease, { reserveInspection: { day: '2026-03-13' } })).toBe(
+      true,
+    )
     expect(await db.searchConsole.inspection(id, page.urlHash)).toMatchObject({
       refusedStatus: null,
       result: { verdict: 'PASS' },
