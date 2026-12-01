@@ -20,6 +20,8 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-01
+
 ### Breaking
 
 - SQLite installations now back up their database **every day by default**, into a new `backups`
