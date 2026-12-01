@@ -1910,12 +1910,17 @@ export interface IncidentRepository {
 /** The languages a shared report can be shown in. */
 export const REPORT_LINK_LOCALES = ['en', 'es'] as const
 export type ReportLinkLocale = (typeof REPORT_LINK_LOCALES)[number]
+/** The orders a shared report's "Fix first" list can keep (the web's `ISSUE_ORDERS`). */
+export const REPORT_LINK_ORDERS = ['importance', 'pages', 'clicks'] as const
+export type ReportLinkOrder = (typeof REPORT_LINK_ORDERS)[number]
 
 /** A link that shows a domain's report without an account. Its token is never stored. */
 export interface ReportLink {
   id: string
   domainId: string
   locale: ReportLinkLocale
+  /** The order of its "Fix first" list. */
+  issueOrder: ReportLinkOrder
   /** Who made it; `null` once that account was deleted. */
   createdBy: { id: string; name: string } | null
   createdAt: Date
@@ -1932,6 +1937,7 @@ export interface ReportLinkRepository {
     domainId: string
     tokenHash: string
     locale: ReportLinkLocale
+    issueOrder?: ReportLinkOrder
     createdBy: string
     expiresAt: Date
     now?: Date
@@ -1999,7 +2005,15 @@ export interface BackupRepository {
   pruneFailed(before: Date): Promise<number>
 }
 
+/** What `issueTraffic` stores for a crawl: a key and the summary it was worked out for. */
+export interface IssueTrafficRepository {
+  get(crawlId: string): Promise<{ key: string; summary: string } | null>
+  /** `false`: the crawl is gone or pruned, and nothing was stored. */
+  save(input: { crawlId: string; key: string; summary: string; now?: Date }): Promise<boolean>
+}
+
 export interface Database {
+  readonly issueTraffic: IssueTrafficRepository
   readonly reportLinks: ReportLinkRepository
   readonly backups: BackupRepository
   readonly incidents: IncidentRepository

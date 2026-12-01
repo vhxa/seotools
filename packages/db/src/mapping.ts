@@ -81,7 +81,13 @@ import {
   type CrawlUrlSource,
   type VerificationOutcome,
 } from '@seotools/core'
-import { REPORT_LINK_LOCALES, type ReportLink, type ReportLinkLocale } from './types'
+import {
+  REPORT_LINK_LOCALES,
+  REPORT_LINK_ORDERS,
+  type ReportLink,
+  type ReportLinkLocale,
+  type ReportLinkOrder,
+} from './types'
 import type {
   ComparisonHeader,
   ComparisonHeaderState,
@@ -2266,6 +2272,7 @@ export function toReportLink(row: {
   id: string
   domainId: string
   locale: string
+  issueOrder: string
   createdBy: string | null
   creatorName: string | null
   createdAt: Date
@@ -2280,6 +2287,9 @@ export function toReportLink(row: {
     locale: (REPORT_LINK_LOCALES as readonly string[]).includes(row.locale)
       ? (row.locale as ReportLinkLocale)
       : 'en',
+    issueOrder: (REPORT_LINK_ORDERS as readonly string[]).includes(row.issueOrder)
+      ? (row.issueOrder as ReportLinkOrder)
+      : 'importance',
     createdBy:
       row.createdBy === null ? null : { id: row.createdBy, name: row.creatorName ?? row.createdBy },
     createdAt: row.createdAt,

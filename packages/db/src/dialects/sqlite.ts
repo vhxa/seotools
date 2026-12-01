@@ -6144,6 +6144,36 @@ export function createSqliteDatabase(options: {
       },
     },
 
+    issueTraffic: {
+      async get(crawlId) {
+        const [row] = db
+          .select({
+            key: schema.searchConsoleIssueTraffic.key,
+            summary: schema.searchConsoleIssueTraffic.summary,
+          })
+          .from(schema.searchConsoleIssueTraffic)
+          .where(eq(schema.searchConsoleIssueTraffic.crawlId, crawlId))
+          .all()
+        return row ?? null
+      },
+      async save({ crawlId, key, summary, now = new Date() }) {
+        return db.transaction((tx) => {
+          const [crawl] = tx
+            .select({ pruned: crawls.pruned })
+            .from(crawls)
+            .where(eq(crawls.id, crawlId))
+            .all()
+          if (!crawl || crawl.pruned) return false
+          const values = { crawlId, key, summary, computedAt: now }
+          tx.insert(schema.searchConsoleIssueTraffic)
+            .values(values)
+            .onConflictDoUpdate({ target: schema.searchConsoleIssueTraffic.crawlId, set: values })
+            .run()
+          return true
+        })
+      },
+    },
+
     reportLinks: {
       async create(input) {
         db.insert(schema.reportLinks)
@@ -6152,6 +6182,7 @@ export function createSqliteDatabase(options: {
             domainId: input.domainId,
             tokenHash: input.tokenHash,
             locale: input.locale,
+            issueOrder: input.issueOrder ?? 'importance',
             createdBy: input.createdBy,
             createdAt: input.now ?? new Date(),
             expiresAt: input.expiresAt,

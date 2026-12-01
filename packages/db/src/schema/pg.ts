@@ -1174,6 +1174,8 @@ export const reportLinks = pgTable(
     tokenHash: text('token_hash').notNull(),
     /** The language the report is shown in: `en` or `es`. */
     locale: text('locale').notNull(),
+    /** The order of its "Fix first" list (`ISSUE_ORDERS`), chosen when it was made. */
+    issueOrder: text('issue_order').notNull().default('importance'),
     /** Who made it; `null` once that account is deleted. */
     createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
     createdAt: ts('created_at').notNull().$defaultFn(now),
@@ -1291,3 +1293,19 @@ export const searchConsoleInspections = pgTable(
     index('search_console_inspections_base_idx').on(t.domainId, t.baseHash),
   ],
 )
+
+/**
+ * Search Console traffic of each issue of a crawl (`issueTraffic`, `@seotools/db`): the clicks
+ * and impressions of the newest complete snapshot, added up over the distinct URLs that have the
+ * issue pending, matched to the crawl with Search Console's URL identity. Worked out once (the
+ * worker, after an analysis or a sync) and read by pages while its key still matches: a shared
+ * report never works it out.
+ */
+export const searchConsoleIssueTraffic = pgTable('search_console_issue_traffic', {
+  crawlId: text('crawl_id')
+    .primaryKey()
+    .references(() => crawls.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  summary: text('summary').notNull(),
+  computedAt: ts('computed_at').notNull(),
+})

@@ -5986,6 +5986,36 @@ export function createPgDatabase(options: {
       },
     },
 
+    issueTraffic: {
+      async get(crawlId) {
+        const [row] = await db
+          .select({
+            key: schema.searchConsoleIssueTraffic.key,
+            summary: schema.searchConsoleIssueTraffic.summary,
+          })
+          .from(schema.searchConsoleIssueTraffic)
+          .where(eq(schema.searchConsoleIssueTraffic.crawlId, crawlId))
+        return row ?? null
+      },
+      async save({ crawlId, key, summary, now = new Date() }) {
+        return db.transaction(async (tx) => {
+          // Shared, as the change summaries do: a prune of the crawl waits, or goes first.
+          const [crawl] = await tx
+            .select({ pruned: crawls.pruned })
+            .from(crawls)
+            .where(eq(crawls.id, crawlId))
+            .for('share')
+          if (!crawl || crawl.pruned) return false
+          const values = { crawlId, key, summary, computedAt: now }
+          await tx
+            .insert(schema.searchConsoleIssueTraffic)
+            .values(values)
+            .onConflictDoUpdate({ target: schema.searchConsoleIssueTraffic.crawlId, set: values })
+          return true
+        })
+      },
+    },
+
     reportLinks: {
       async create(input) {
         await db.insert(schema.reportLinks).values({
@@ -5993,6 +6023,7 @@ export function createPgDatabase(options: {
           domainId: input.domainId,
           tokenHash: input.tokenHash,
           locale: input.locale,
+          issueOrder: input.issueOrder ?? 'importance',
           createdBy: input.createdBy,
           createdAt: input.now ?? new Date(),
           expiresAt: input.expiresAt,

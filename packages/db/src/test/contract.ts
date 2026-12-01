@@ -10,6 +10,7 @@ import { describeBackups } from './backups'
 import { describeBotAccess } from './bot-access'
 import { describeAuditModel } from './audit-model'
 import { describeIncidents } from './incidents'
+import { describeIssueTraffic } from './issue-traffic'
 import { describeReportLinks } from './report-links'
 import { describeVitals } from './vitals'
 import { describeComparisonReasons, type RawSessions } from './comparison-reasons'
@@ -1011,6 +1012,7 @@ export function describeDatabaseContract(
       (table) => countRows(table),
     )
     describeUsers(() => db)
+    describeIssueTraffic(() => db)
     describeReportLinks(
       () => db,
       (id) => deleteUser(id),
