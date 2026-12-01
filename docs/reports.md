@@ -18,18 +18,23 @@ hand to a client:
 
 ## Search Console figures
 
-The clicks and impressions of an issue are those of the distinct URLs where it is pending (the URLs
-the Issues page counts), as Google reported them for the addresses that are those URLs in the
-crawl: Search Console's own URL matching (the crawl's ignored parameters, then exact equality), so
-two Google addresses that are one URL of the crawl add up, and a page Google reported that the
-crawl does not have counts for no issue. When Google limited the page rows it returned, every
-figure is shown as "at least".
+The clicks and impressions of an issue add up the distinct URLs where it is pending (the URLs the
+Issues page counts) that the linked Search Console property covers: a domain property covers the
+domain and its `www.`, a URL-prefix property only the addresses under its prefix. Each URL is
+matched with Search Console's own rule (the crawl's ignored parameters, then exact equality), so two
+Google addresses that are one URL of the crawl add up. A covered URL Google reported nothing for had
+no impression in the window. A URL the property does not cover is not measured, never 0: an issue
+none of whose URLs it covers shows "Not measured by Search Console" and comes after the measured
+ones in the clicks order, and one it covers in part shows "at least" its figures with how many of
+its URLs are covered. When Google limited the page rows it returned, every figure is "at least".
 
-They are worked out once per crawl and snapshot and stored: by the worker after every analysis of
+They are worked out a bounded batch of URLs at a time, and stored once per crawl and snapshot: by the worker after every analysis of
 the latest full crawl (a crawl's end, a change of rules, a new issue catalog) and after every
 Search Console sync publishes a snapshot, and by the Issues page or the report in the app when they
 find nothing current. What is stored names the crawl's analysis and the snapshot it was worked out
-from: anything else is never read, and it is deleted with its snapshot (a newer one, another
+from, and a result is stored only if, as it is written, the crawl's analysis, the linked property
+and the newest snapshot are still the ones it was worked out from: a delayed writer never replaces
+newer figures. Anything else is never read, and what is stored is deleted with its snapshot (a newer one, another
 property or unlinking the domain). Until they are worked out again, a shared link says they are not
 available yet and orders by importance: it never shows the figures of an older snapshot, or zeros.
 

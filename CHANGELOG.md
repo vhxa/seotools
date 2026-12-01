@@ -31,7 +31,9 @@ which moves the entries of `[Unreleased]` into the new version.
 - An **Order** control on the Issues page: by importance (the default, as before), by pages
   affected or, with Search Console data, by the clicks of the URLs each issue affects. With a
   complete Search Console snapshot each issue also shows those clicks and impressions, for the 28
-  days of the snapshot ("at least" when Google limited its rows).
+  days of the snapshot: of its URLs the linked property covers ("at least" when it covers only
+  some, or when Google limited its rows), and "Not measured by Search Console" when it covers
+  none.
 - A **Report** page for each domain: the latest full crawl's figures (as on the dashboard), what
   changed since the previous full crawl (only what both crawls could observe), up to 15 issue types
   to fix first with example URLs in the order chosen, with their Search Console clicks and

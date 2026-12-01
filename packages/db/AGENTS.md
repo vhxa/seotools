@@ -59,7 +59,7 @@ Who may do what with companies and domains in the UI is in `apps/web/AGENTS.md`.
 
 ## Retention and compaction
 
-`search_console_issue_traffic` (`issueTraffic`, `issue-traffic.ts`) holds the Search Console traffic of a crawl's issues: one row per crawl, cascading from the crawl and from the snapshot it was worked out from, so a newer snapshot, another property or unlinking deletes it. It is read only while its key (the crawl's `analysisToken` and ignored parameters, the snapshot and its property) matches: anything else is missing, never stale figures.
+`search_console_issue_traffic` (`issueTraffic`, `issue-traffic.ts`) holds the Search Console traffic of a crawl's issues: one row per crawl, cascading from the crawl and from the snapshot it was worked out from, so a newer snapshot, another property or unlinking deletes it. `issueTraffic.save` writes only if, in its transaction (PostgreSQL: the domain and crawl rows `for share`, which `searchConsole.write`, `configure` and `saveAnalysis` take to change them), the crawl's analysis, the linked property and the newest published snapshot are still its inputs; it is read only while its key (the crawl's `analysisToken` and ignored parameters, the snapshot and its property) matches: anything else is missing, never stale figures.
 
 `crawl_vitals` keeps origin trends and crawl-level collection state after pruning; `crawl_url_vitals` is pruned with per-URL results. Both cascade from crawls.
 
