@@ -76,7 +76,40 @@ test('an editor can configure Search Console but cannot call the admin callback'
     await expect(page.getByLabel('Search Console property')).toBeEnabled()
     await expect(page.getByRole('slider')).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Load eligible properties' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Save Search Console settings' })).toBeVisible()
+    const saveButton = page.getByRole('button', { name: 'Save Search Console settings' })
+    await expect(saveButton).toBeVisible()
+
+    // A budget change says it was saved, and the form keeps the saved budget.
+    const slider = page.getByRole('slider')
+    await expect(slider).toHaveValue('200')
+    await slider.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(slider).toHaveValue('201')
+    await saveButton.click()
+    await expect(page.getByText('Search Console settings saved.', { exact: true })).toBeVisible()
+    await expect(slider).toHaveValue('201')
+
+    // Another editor saves a budget meanwhile: this form's save changes nothing and says so, and
+    // the form shows the current settings.
+    const other = await createDatabase({ url: DATABASE_URL, dialect: 'sqlite' })
+    try {
+      const seeded = await other.domains.findByHost(HOST)
+      if (!seeded) throw new Error('the seed domain is missing')
+      expect(await other.searchConsole.setBudget(seeded.id, `sc-domain:${HOST}`, 150)).toBe('saved')
+    } finally {
+      await other.close()
+    }
+    await slider.focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(slider).toHaveValue('202')
+    await saveButton.click()
+    await expect(
+      page.getByText('Nothing was saved: the Search Console settings changed meanwhile.', {
+        exact: false,
+      }),
+    ).toBeVisible()
+    await expect(slider).toHaveValue('150')
+
     const denied = await page.request.get(
       '/api/integrations/google/callback?state=unknown&code=fixture',
       { maxRedirects: 0 },

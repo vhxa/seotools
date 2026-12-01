@@ -4710,7 +4710,7 @@
       "busy": "Hay una sincronización en cola o en curso.",
       "throttled": "Espera una hora desde el último intento de sincronización.",
       "saved": "Se han guardado los ajustes de Search Console.",
-      "changed": "El enlace con Search Console cambió mientras tanto. Recarga la página para verlo.",
+      "changed": "No se ha guardado nada: los ajustes de Search Console cambiaron mientras tanto. El formulario muestra ahora los ajustes actuales.",
       "queued": "Sincronización en cola.",
       "running": "Sincronización en curso",
       "pending": "Sincronización en cola",

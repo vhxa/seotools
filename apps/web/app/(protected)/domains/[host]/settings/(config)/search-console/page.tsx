@@ -48,8 +48,8 @@ export default async function SearchConsoleSettingsPage({
             )}
           </p>
         )}
+        {/* Not keyed on the link: what the last save answered must survive the new values. */}
         <SearchConsoleSettingsForm
-          key={`${link?.property ?? ''}:${link?.budget ?? 200}`}
           host={host}
           property={link?.property ?? null}
           budget={link?.budget ?? 200}

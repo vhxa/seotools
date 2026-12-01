@@ -4710,7 +4710,7 @@
       "busy": "A sync is queued or running.",
       "throttled": "Wait an hour from the last sync attempt.",
       "saved": "Search Console settings saved.",
-      "changed": "The Search Console link changed meanwhile. Reload the page to see it.",
+      "changed": "Nothing was saved: the Search Console settings changed meanwhile. The form now shows the current settings.",
       "queued": "Sync queued.",
       "running": "Sync in progress",
       "pending": "Sync queued",
