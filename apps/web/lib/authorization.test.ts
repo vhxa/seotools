@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { isPublicPath, isSharedReportPath } from './public-paths'
 
 /**
  * That no way in misses its check. There is no end-to-end suite, and an action or a route that forgets
@@ -80,6 +81,11 @@ describe('server actions', () => {
 })
 
 describe('pages and routes', () => {
+  it('requires an administrator in the Google OAuth callback', () => {
+    const path = join(APP, 'api', 'integrations', 'google', 'callback', 'route.ts')
+    expect(readFileSync(path, 'utf8')).toContain("requireAdmin('no-access')")
+  })
+
   const all = filesUnder(PROTECTED).filter((path) => /(page\.tsx|route\.ts)$/.test(path))
 
   it('of a domain start from the domain', () => {
@@ -96,9 +102,81 @@ describe('pages and routes', () => {
         path.includes(join('(protected)', 'system')) || path.includes(join('domains', 'new')),
     )
     expect(instance.length).toBeGreaterThanOrEqual(5)
+    // The route that sends the whole database is among them: a route has no layout above it.
+    expect(instance.map(name)).toContain(
+      join('(protected)', 'system', 'backups', '[id]', 'download', 'route.ts'),
+    )
     for (const path of instance) {
       expect(readFileSync(path, 'utf8'), name(path)).toContain('requireAdmin()')
     }
+  })
+})
+
+describe('pages and routes outside the signed-in area', () => {
+  /**
+   * Reachable without a session on purpose, each authorised some other way. Anything else outside
+   * `(protected)` must check the session itself. A new public page is a decision: add it here with
+   * what authorises it, and to `isPublicPath` (`lib/public-paths.ts`).
+   */
+  const PUBLIC = new Map([
+    ['login/page.tsx', 'signing in'],
+    ['setup/page.tsx', 'only while no account exists (`createFirstAdmin`)'],
+    ['forgot-password/page.tsx', 'asks for an email; answers the same for any address'],
+    ['set-password/page.tsx', 'the single-use token of the link'],
+    // Shared report: the token of the link is the authorization (`openReportLink`: unknown,
+    // expired, revoked and archived all answer the same 404).
+    ['r/[token]/page.tsx', 'the token of a report link'],
+    ['api/health/route.ts', 'reports only status, version and reachability'],
+    ['api/auth/[...all]/route.ts', 'better-auth itself'],
+  ])
+  const outside = filesUnder(APP)
+    .filter((path) => /(page\.tsx|route\.ts)$/.test(path) && !path.startsWith(PROTECTED))
+    .map(name)
+
+  it('are public on purpose or check the session', () => {
+    expect(outside.length).toBeGreaterThanOrEqual(PUBLIC.size)
+    for (const file of outside) {
+      if (PUBLIC.has(file)) continue
+      expect(readFileSync(join(APP, file), 'utf8'), file).toMatch(
+        /require(Session|Viewer|Admin|Domain|DomainEditor)\(/,
+      )
+    }
+  })
+
+  it('lists only public pages that exist', () => {
+    for (const file of PUBLIC.keys()) expect(outside, file).toContain(file)
+  })
+
+  it('are the paths the proxy lets through without a session, and nothing more', () => {
+    for (const path of [
+      '/login',
+      '/setup',
+      '/forgot-password',
+      '/set-password',
+      '/set-password/abc',
+      '/r/AbC_-0123456789abcdefghijklmnopqrstuvwxyzABCD',
+      '/r/x',
+    ])
+      expect(isPublicPath(path), path).toBe(true)
+    for (const path of [
+      '/',
+      '/r',
+      '/r/',
+      '/r//',
+      '/r/a/b',
+      '/r/a/',
+      '/rx',
+      '/report',
+      '/domains/example.com/report',
+      '/system',
+      '/loginx',
+    ])
+      expect(isPublicPath(path), path).toBe(false)
+    expect(isSharedReportPath('/r/token')).toBe(true)
+    expect(isSharedReportPath('/r/token/more')).toBe(false)
+    // The proxy decides with these functions, not a copy of them.
+    const proxy = readFileSync(join(APP, '..', 'proxy.ts'), 'utf8')
+    expect(proxy).toContain('!isPublicPath(pathname) && !getSessionCookie(request)')
   })
 })
 
@@ -108,7 +186,7 @@ describe('what a viewer is offered', () => {
   )
   /** Imports a value (not only a type) from the actions of a domain. */
   const usesDomainActions = (source: string) =>
-    /import\s+(?!type\b)[^';]*?from\s+'@\/app\/\(protected\)\/domains\/\[host\]\/(actions|audit-actions|verify-actions|link-actions|bot-actions)'/s.test(
+    /import\s+(?!type\b)[^';]*?from\s+'@\/app\/\(protected\)\/domains\/\[host\]\/(actions|audit-actions|verify-actions|link-actions|bot-actions|report-actions|search-console-actions)'/s.test(
       source,
     )
   /** Reads nothing but values: it does not change the domain, so a viewer may use it. */

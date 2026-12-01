@@ -51,8 +51,11 @@ export async function requireViewer(): Promise<Viewer> {
  * updates. It is the one place that checks the role, and every such page and action calls it
  * itself. To anyone else these pages do not exist.
  */
-export async function requireAdmin() {
+export async function requireAdmin(onDenied: 'not-found' | 'no-access' = 'not-found') {
   const viewer = await requireViewer()
-  if (viewer.role !== 'admin') notFound()
+  if (viewer.role !== 'admin') {
+    if (onDenied === 'no-access') redirect('/no-access')
+    notFound()
+  }
   return viewer.session
 }

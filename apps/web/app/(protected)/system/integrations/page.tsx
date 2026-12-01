@@ -11,7 +11,13 @@ import { IntegrationsForm } from '@/components/integrations-form'
 import { requireAdmin } from '@/lib/session'
 import { getSettings } from '@/lib/settings'
 
-export default async function IntegrationsPage() {
+import { SearchConsoleCard } from './search-console-card'
+
+export default async function IntegrationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ google?: string }>
+}) {
   await requireAdmin()
   const t = await getTranslations('Vitals')
   const key = await (await getSettings()).readJson(GOOGLE_VITALS_KEY, googleVitalsKeySchema)
@@ -25,6 +31,7 @@ export default async function IntegrationsPage() {
     <main className="grid gap-6">
       <h1 className="text-xl font-semibold">{t('integrations')}</h1>
       <RenderBrowserCard status={browser} />
+      <SearchConsoleCard result={(await searchParams).google} />
       <IntegrationsForm
         configured={key.state === 'ready'}
         unreadable={key.state === 'undecryptable'}

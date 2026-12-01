@@ -184,3 +184,87 @@ summary {
     opacity: 0;
   }
 }
+
+/* A printed report (`data-report`): A4, the report alone (no sidebar, header or buttons), in light
+   colours even in dark mode, cards and table rows kept whole, links as plain text. */
+@page {
+  size: A4;
+  margin: 14mm;
+}
+@media print {
+  :root.dark {
+    color-scheme: light;
+    --background: oklch(1 0 0);
+    --foreground: #222222;
+    --card: oklch(1 0 0);
+    --card-foreground: #222222;
+    --popover: oklch(1 0 0);
+    --popover-foreground: #222222;
+    --primary: #222222;
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: #222222;
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.5 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: #222222;
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    /* Categorical chart colors, in this order (validated for color-blind readers and contrast). */
+    --chart-1: #2a78d6;
+    --chart-2: #eb6834;
+    --chart-3: #1baf7a;
+    --chart-4: #eda100;
+    --chart-5: #e87ba4;
+    --radius: 0.625rem;
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: #222222;
+    --sidebar-primary: #222222;
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: #222222;
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: oklch(0.708 0 0);
+  }
+  body:has([data-report]) {
+    background: white;
+  }
+  /* An open dialog (the share dialog shows the live link) never reaches the paper. */
+  body:has([data-report]) [data-slot='dialog-portal'],
+  body:has([data-report]) [data-slot='dialog-overlay'],
+  body:has([data-report]) [data-slot='dialog-content'],
+  body:has([data-report]) [data-slot='alert-dialog-portal'],
+  body:has([data-report]) [data-slot='alert-dialog-overlay'],
+  body:has([data-report]) [data-slot='alert-dialog-content'],
+  body:has([data-report]) [data-slot='sidebar'],
+  body:has([data-report]) [data-slot='sidebar-inset'] > header,
+  body:has([data-report]) #secondary-sidebar-slot {
+    display: none !important;
+  }
+  body:has([data-report]) [data-slot='sidebar-wrapper'],
+  body:has([data-report]) [data-slot='sidebar-inset'],
+  body:has([data-report]) #main-content {
+    display: block;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  [data-report] [data-slot='card'],
+  [data-report] tr,
+  [data-report] li {
+    break-inside: avoid;
+  }
+  [data-report] h2 {
+    break-after: avoid;
+  }
+  [data-report] a {
+    color: inherit;
+    text-decoration: none;
+  }
+}

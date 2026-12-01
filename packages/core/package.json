@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./capacity": "./src/capacity.ts",
+    "./backups": "./src/backups.ts",
     "./access": "./src/access.ts",
     "./alerts": "./src/alerts.ts",
     "./crawl/acceptance": "./src/crawl/acceptance.ts",

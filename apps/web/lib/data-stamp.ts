@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { SEARCH_CONSOLE_CONFIG, searchConsoleSyncJobId } from '@seotools/core'
 import { CAPACITY_HARDWARE_KEY, CAPACITY_KEY } from '@seotools/core/capacity'
 import type { Database } from '@seotools/db'
 
@@ -10,7 +12,18 @@ import type { Database } from '@seotools/db'
  * `revalidatePath`. Not the progress of a running crawl: the pages that show it refresh themselves.
  */
 export async function dataStamp(db: Database, domainId: string): Promise<string> {
-  const [crawls, rechecks, config, explanations, capacity, hardware] = await Promise.all([
+  const [
+    crawls,
+    rechecks,
+    config,
+    explanations,
+    capacity,
+    hardware,
+    searchConsole,
+    searchSnapshot,
+    google,
+    searchJob,
+  ] = await Promise.all([
     db.crawls.list(domainId, { limit: 3 }),
     db.verifications.list(domainId, { limit: 1 }),
     db.audit.config(domainId),
@@ -18,6 +31,10 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
     db.crawls.explanationStamp(domainId),
     db.settings.get(CAPACITY_KEY),
     db.settings.get(CAPACITY_HARDWARE_KEY),
+    db.searchConsole.link(domainId),
+    db.searchConsole.latestSnapshot(domainId),
+    db.settings.get(SEARCH_CONSOLE_CONFIG),
+    db.jobs.get(searchConsoleSyncJobId(domainId)),
   ])
   return JSON.stringify([
     crawls.map((crawl) => [
@@ -25,6 +42,7 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
       crawl.status,
       crawl.finishedAt?.getTime() ?? null,
       crawl.auditVersion,
+      crawl.analysisToken ?? null,
       crawl.issueCatalog,
       crawl.runBuilds,
       crawl.analysisBuild,
@@ -35,5 +53,16 @@ export async function dataStamp(db: Database, domainId: string): Promise<string>
     explanations,
     capacity?.value,
     hardware?.value,
+    // What a sync changes on the pages, as each step ends: never `updatedAt`, which every saved
+    // inspection moves, so open pages would be drawn again every poll while a sync runs.
+    searchConsole && [
+      searchConsole.property,
+      searchConsole.budget,
+      searchConsole.outcome,
+      searchConsole.lastSuccess?.getTime() ?? null,
+    ],
+    searchSnapshot?.id ?? null,
+    searchJob?.status,
+    google ? createHash('sha256').update(google.value).digest('hex') : null,
   ])
 }

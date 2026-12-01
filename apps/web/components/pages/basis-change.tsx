@@ -3,35 +3,14 @@
 import { useFormatter, useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { describeBasisChange } from '@/lib/basis-change-text'
 import type { BasisChange } from '@/lib/dashboard'
 
 /** The words for what changed between two crawls, the same in the trend chart and the tiles. */
 export function useDescribeBasisChange(): (change: BasisChange) => string {
   const t = useTranslations('Dashboard')
   const format = useFormatter()
-  return (change) => {
-    switch (change.kind) {
-      case 'rendering':
-        return t(`basis.rendering.${change.to}`)
-      case 'ignoredAdded':
-      case 'ignoredRemoved':
-        return t(`basis.${change.kind}`, {
-          count: change.parameters.length,
-          parameters: format.list(change.parameters.slice(0, 4)),
-          more: Math.max(0, change.parameters.length - 4),
-        })
-      case 'settings':
-        return t('basis.settings', {
-          settings: format.list(change.settings.map((setting) => t(`basis.setting.${setting}`))),
-        })
-      case 'extractionVersion':
-        return t('basis.extractionVersion')
-      case 'catalog':
-        return t('basis.catalog')
-      case 'rules':
-        return t('basis.rules')
-    }
-  }
+  return (change) => describeBasisChange(change, t, (items) => format.list(items))
 }
 
 /**

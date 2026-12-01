@@ -5,10 +5,12 @@ import {
   CircleAlertIcon,
   FileCode2Icon,
   FileTextIcon,
+  FileChartColumnIcon,
   FolderTreeIcon,
   LayoutGridIcon,
   LayoutListIcon,
   Settings2Icon,
+  SearchIcon,
   TargetIcon,
   ShieldIcon,
   type LucideIcon,
@@ -188,6 +190,12 @@ export function AppSidebar({
           icon: FileTextIcon,
         },
         { label: t('structure'), href: `/domains/${activeHost}/structure`, icon: FolderTreeIcon },
+        {
+          label: t('searchConsole'),
+          href: `/domains/${activeHost}/search-console`,
+          icon: SearchIcon,
+        },
+        { label: t('report'), href: `/domains/${activeHost}/report`, icon: FileChartColumnIcon },
         // One link: the list, the comparison and the rechecks are tabs of the area.
         { label: t('crawls'), href: `/domains/${activeHost}/crawls`, icon: TargetIcon },
         {

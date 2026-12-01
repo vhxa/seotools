@@ -29,6 +29,10 @@ import {
   ALERT_KINDS,
   DEFAULT_CRAWL_SETTINGS,
   JOB_TYPES,
+  BACKUP_JOB_ID,
+  MAX_BACKUP_ERROR_LENGTH,
+  backupCreatePayload,
+  type BackupTrigger,
   LINK_CONTEXT_LIMITS,
   LINK_REGIONS,
   MAX_DELIVERY_ERROR_LENGTH,
@@ -77,6 +81,13 @@ import {
   type CrawlUrlSource,
   type VerificationOutcome,
 } from '@seotools/core'
+import {
+  REPORT_LINK_LOCALES,
+  REPORT_LINK_ORDERS,
+  type ReportLink,
+  type ReportLinkLocale,
+  type ReportLinkOrder,
+} from './types'
 import type {
   ComparisonHeader,
   ComparisonHeaderState,
@@ -123,6 +134,8 @@ import type {
   Verification,
   VerificationAnswer,
   VerifiedUrl,
+  ActiveBackup,
+  NewBackup,
 } from './types'
 
 export interface JobRow {
@@ -565,6 +578,35 @@ export function alertJobValues(crawlId: string, now: Date) {
   }
 }
 
+// --- backups -------------------------------------------------------------
+/** The row of the one backup job: queued anew only when the one before has finished. */
+export const backupJobValues = (trigger: BackupTrigger, now = new Date()) => ({
+  id: BACKUP_JOB_ID,
+  type: JOB_TYPES.backupCreate,
+  payload: JSON.stringify({ trigger }),
+  status: 'pending' as const,
+  attempts: 0,
+  maxAttempts: 3,
+  runAt: now,
+  lockedAt: null,
+  lockedBy: null,
+  lastError: null,
+  result: null,
+  createdAt: now,
+  updatedAt: now,
+})
+
+export const toActiveBackup = (row: { status: string; payload: string }): ActiveBackup => ({
+  status: row.status as ActiveBackup['status'],
+  trigger: backupCreatePayload.parse(parseJson(row.payload)).trigger,
+})
+
+export const backupRow = (backup: NewBackup) => ({
+  ...backup,
+  id: randomUUID(),
+  error: backup.error === null ? null : cleanText(backup.error, MAX_BACKUP_ERROR_LENGTH),
+})
+
 // --- email and alerts ----------------------------------------------------
 export const toMailDelivery = (row: {
   id: string
@@ -964,7 +1006,8 @@ export function crawlUrlWhere(
   columns: CrawlUrlColumns,
   query: CrawlUrlQuery,
   subqueries: {
-    withIssue: (issue: string) => SQLWrapper
+    /** `pending`: leave out the URLs where the issue is secondary (`isSecondaryFinding`). */
+    withIssue: (issue: string, pending: boolean) => SQLWrapper
     /** The hashes of the URLs with an accepted finding: this issue, or any when it is `null`. */
     withAccepted: (issue: string | null) => SQLWrapper
     withAudit: (filter: AuditFilter) => SQLWrapper
@@ -984,7 +1027,9 @@ export function crawlUrlWhere(
     pattern
       ? sql`(lower(${columns.url}) like ${pattern} escape '!' or lower(${columns.title}) like ${pattern} escape '!')`
       : undefined,
-    query.issue ? inArray(columns.urlHash, subqueries.withIssue(query.issue)) : undefined,
+    query.issue
+      ? inArray(columns.urlHash, subqueries.withIssue(query.issue, query.pendingIssue === true))
+      : undefined,
     query.accepted
       ? inArray(
           columns.urlHash,
@@ -2221,3 +2266,36 @@ export const toOneSidedUrl = (row: {
       ? { urlHash: row.viaHash, url: row.viaUrl, rendered: row.viaRendered === 1 }
       : null,
 })
+
+/** A `report_links` row joined with the name of who made it, as the repositories return it. */
+export function toReportLink(row: {
+  id: string
+  domainId: string
+  locale: string
+  issueOrder: string
+  createdBy: string | null
+  creatorName: string | null
+  createdAt: Date
+  expiresAt: Date
+  revokedAt: Date | null
+  lastViewedAt: Date | null
+  views: number
+}): ReportLink {
+  return {
+    id: row.id,
+    domainId: row.domainId,
+    locale: (REPORT_LINK_LOCALES as readonly string[]).includes(row.locale)
+      ? (row.locale as ReportLinkLocale)
+      : 'en',
+    issueOrder: (REPORT_LINK_ORDERS as readonly string[]).includes(row.issueOrder)
+      ? (row.issueOrder as ReportLinkOrder)
+      : 'importance',
+    createdBy:
+      row.createdBy === null ? null : { id: row.createdBy, name: row.creatorName ?? row.createdBy },
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    revokedAt: row.revokedAt,
+    lastViewedAt: row.lastViewedAt,
+    views: Number(row.views),
+  }
+}

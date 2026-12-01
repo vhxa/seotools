@@ -1,3 +1,4 @@
+import { describeSearchConsole } from './search-console'
 import { CAPACITY_KEY, CAPACITY_UPGRADE_KEY } from '@seotools/core/capacity'
 import { readCapacitySettings } from '../capacity'
 import {
@@ -5,9 +6,12 @@ import {
   type RenderFilter,
   type RenderObservation,
 } from '@seotools/core/crawl/render-state'
+import { describeBackups } from './backups'
 import { describeBotAccess } from './bot-access'
 import { describeAuditModel } from './audit-model'
 import { describeIncidents } from './incidents'
+import { describeIssueTraffic } from './issue-traffic'
+import { describeReportLinks } from './report-links'
 import { describeVitals } from './vitals'
 import { describeComparisonReasons, type RawSessions } from './comparison-reasons'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
@@ -107,6 +111,7 @@ export function describeDatabaseContract(
       (id) => legacy.acceptNofollow(id, true),
     )
     describeIncidents(() => db)
+    describeBackups(() => db)
 
     describe('capacity initialization', () => {
       const recommended = { renders: 4, crawls: 2 }
@@ -995,6 +1000,7 @@ export function describeDatabaseContract(
       })
     })
 
+    describeSearchConsole(() => db)
     describeVitals(() => db)
     describeComparisonReasons(
       () => db,
@@ -1006,6 +1012,12 @@ export function describeDatabaseContract(
       (table) => countRows(table),
     )
     describeUsers(() => db)
+    describeIssueTraffic(() => db)
+    describeReportLinks(
+      () => db,
+      (id) => deleteUser(id),
+      (table) => countRows(table),
+    )
     describeMailAndAlerts(() => db)
 
     describe('companies and domains', () => {

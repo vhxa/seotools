@@ -1,3 +1,4 @@
+import type { SearchConsoleOutcome } from '../search-console'
 import {
   real,
   index,
@@ -940,6 +941,33 @@ export const mailDeliveries = sqliteTable(
 )
 
 /**
+ * What is known about each backup of a SQLite database (Administration → Backups). Only metadata:
+ * the copies are files in the `backups` directory next to the database. A row is written when a
+ * backup has ended, so a copy never records itself.
+ */
+export const backups = sqliteTable(
+  'backups',
+  {
+    id: text('id').primaryKey(),
+    /** `null` when it failed: no file was left. */
+    fileName: text('file_name'),
+    size: integer('size'),
+    createdAt: ts('created_at').notNull(),
+    finishedAt: ts('finished_at').notNull(),
+    status: text('status', { enum: ['ok', 'failed'] }).notNull(),
+    error: text('error'),
+    trigger: text('trigger', { enum: ['scheduled', 'manual'] }).notNull(),
+    appVersion: text('app_version').notNull(),
+    /** How many migrations the copy has applied, as read from the copy. */
+    migrations: integer('migrations'),
+  },
+  (t) => [
+    uniqueIndex('backups_file_name_idx').on(t.fileName),
+    index('backups_created_idx').on(t.status, t.createdAt),
+  ],
+)
+
+/**
  * The alerts a person asked for about a domain. No row, no alerts: nothing is sent to anyone who did
  * not choose it. Access is checked again when sending, never trusted from here.
  */
@@ -1129,3 +1157,157 @@ export const crawlUrlRenders = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.crawlId, t.urlHash] })],
 )
+
+/**
+ * Links that show a domain's report to someone without an account (`/r/<token>`). Only the hash
+ * of the token is kept, like `user_tokens`: reading the database gives nobody a working link. A link
+ * stops working when it expires or is revoked; the row stays so the domain's editors see what was
+ * shared, and goes with its domain.
+ */
+export const reportLinks = sqliteTable(
+  'report_links',
+  {
+    id: text('id').primaryKey(),
+    domainId: text('domain_id')
+      .notNull()
+      .references(() => domains.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    /** The language the report is shown in: `en` or `es`. */
+    locale: text('locale').notNull(),
+    /** The order of its "Fix first" list (`ISSUE_ORDERS`), chosen when it was made. */
+    issueOrder: text('issue_order').notNull().default('importance'),
+    /** Who made it; `null` once that account is deleted. */
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: ts('created_at').notNull().$defaultFn(now),
+    expiresAt: ts('expires_at').notNull(),
+    revokedAt: ts('revoked_at'),
+    lastViewedAt: ts('last_viewed_at'),
+    views: integer('views').notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex('report_links_token_idx').on(t.tokenHash),
+    index('report_links_domain_idx').on(t.domainId),
+  ],
+)
+
+export const searchConsoleLinks = sqliteTable('search_console_links', {
+  domainId: text('domain_id')
+    .primaryKey()
+    .references(() => domains.id, { onDelete: 'cascade' }),
+  property: text('property').notNull(),
+  budget: integer('budget').notNull().default(200),
+  lastAttempt: ts('last_attempt'),
+  lastSuccess: ts('last_success'),
+  updatedAt: ts('updated_at').notNull(),
+  outcome: text('outcome').$type<SearchConsoleOutcome>(),
+  runKey: text('run_key'),
+  progress: text('progress'),
+  inspectionDay: text('inspection_day'),
+  inspectionAttempts: integer('inspection_attempts').notNull().default(0),
+  quotaDay: text('quota_day'),
+  /** Google's date on which it refused `REFUSALS_IN_A_ROW` inspections in a row: none more that day. */
+  refusedDay: text('refused_day'),
+  /** Inspections Google refused in a row so far, across syncs; reset by an inspection or a stop. */
+  refusalStreak: integer('refusal_streak').notNull().default(0),
+  lastInspected: integer('last_inspected').notNull().default(0),
+})
+
+export const searchConsoleDaily = sqliteTable(
+  'search_console_daily',
+  {
+    domainId: text('domain_id')
+      .notNull()
+      .references(() => searchConsoleLinks.domainId, { onDelete: 'cascade' }),
+    day: text('day').notNull(),
+    clicks: real('clicks').notNull(),
+    impressions: real('impressions').notNull(),
+    ctr: real('ctr').notNull(),
+    position: real('position').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.domainId, t.day] })],
+)
+
+export const searchConsoleSnapshots = sqliteTable(
+  'search_console_snapshots',
+  {
+    id: text('id').primaryKey(),
+    domainId: text('domain_id')
+      .notNull()
+      .references(() => searchConsoleLinks.domainId, { onDelete: 'cascade' }),
+    property: text('property').notNull(),
+    finalDay: text('final_day').notNull(),
+    currentStart: text('current_start').notNull(),
+    previousStart: text('previous_start').notNull(),
+    previousEnd: text('previous_end').notNull(),
+    startedAt: ts('started_at').notNull(),
+    fetchedAt: ts('fetched_at'),
+    currentRows: integer('current_rows').notNull().default(0),
+    outside: integer('outside').notNull().default(0),
+    truncated: integer('truncated', { mode: 'boolean' }).notNull().default(false),
+  },
+  (t) => [index('search_console_snapshots_domain_idx').on(t.domainId, t.fetchedAt)],
+)
+
+export const searchConsolePages = sqliteTable(
+  'search_console_pages',
+  {
+    snapshotId: text('snapshot_id')
+      .notNull()
+      .references(() => searchConsoleSnapshots.id, { onDelete: 'cascade' }),
+    urlHash: text('url_hash').notNull(),
+    baseHash: text('base_hash').notNull(),
+    url: text('url').notNull(),
+    clicks: real('clicks').notNull(),
+    impressions: real('impressions').notNull(),
+    ctr: real('ctr').notNull(),
+    position: real('position').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.snapshotId, t.urlHash] }),
+    index('search_console_pages_base_idx').on(t.snapshotId, t.baseHash),
+    index('search_console_pages_traffic_idx').on(t.snapshotId, t.clicks, t.impressions, t.urlHash),
+  ],
+)
+
+export const searchConsoleInspections = sqliteTable(
+  'search_console_inspections',
+  {
+    domainId: text('domain_id')
+      .notNull()
+      .references(() => searchConsoleLinks.domainId, { onDelete: 'cascade' }),
+    urlHash: text('url_hash').notNull(),
+    baseHash: text('base_hash').notNull(),
+    url: text('url').notNull(),
+    inspectedAt: ts('inspected_at').notNull(),
+    result: text('result').notNull(),
+    /** Google's HTTP status when it refused to inspect this URL (the result is then empty). */
+    refusedStatus: integer('refused_status'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.domainId, t.urlHash] }),
+    index('search_console_inspections_base_idx').on(t.domainId, t.baseHash),
+  ],
+)
+
+/**
+ * Search Console traffic of each issue of a crawl (`issueTraffic`, `@seotools/db`): the clicks
+ * and impressions of the newest complete snapshot, added up over the distinct URLs that have the
+ * issue pending, matched to the crawl with Search Console's URL identity. Worked out once (the
+ * worker, after an analysis or a sync) and read by pages while its key still matches: a shared
+ * report never works it out.
+ */
+export const searchConsoleIssueTraffic = sqliteTable('search_console_issue_traffic', {
+  crawlId: text('crawl_id')
+    .primaryKey()
+    .references(() => crawls.id, { onDelete: 'cascade' }),
+  /**
+   * The snapshot it was worked out from: it goes with it (a newer snapshot, another property or
+   * none), so a row never outlives the data it adds up.
+   */
+  snapshotId: text('snapshot_id')
+    .notNull()
+    .references(() => searchConsoleSnapshots.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  summary: text('summary').notNull(),
+  computedAt: ts('computed_at').notNull(),
+})

@@ -40,8 +40,9 @@ function guard<R extends object>(db: Database, repository: R, names: readonly (k
 
 /**
  * Makes the repositories refuse what changes the settings of an archived domain with
- * `DomainArchivedError`: crawl settings, schedules, priority URLs, audit rules and languages, and a
- * request to refresh crawl files. It is the one place that lists them, so no caller can bypass it.
+ * `DomainArchivedError`: crawl settings, schedules, priority URLs, audit rules and languages, a
+ * request to refresh crawl files and a new report link. It is the one place that lists them, so
+ * no caller can bypass it.
  *
  * Starting a crawl or a recheck is refused where it is created, inside the transaction that
  * creates it (`crawls.start`, `verifications.start`), because there a refusal has to be atomic with
@@ -51,11 +52,13 @@ function guard<R extends object>(db: Database, repository: R, names: readonly (k
 export function withArchiveGuard(db: Database): Database {
   return {
     ...db,
+    searchConsole: guard(db, db.searchConsole, ['configure', 'setBudget', 'queue']),
     crawls: guard(db, db.crawls, ['saveSettings', 'saveIgnoredParameters', 'saveRequestSecrets']),
     botTests: guard(db, db.botTests, ['start']),
     crawlSchedules: guard(db, db.crawlSchedules, ['save']),
     priorityUrls: guard(db, db.priorityUrls, ['add', 'remove']),
     crawlFiles: guard(db, db.crawlFiles, ['requestCheck']),
+    reportLinks: guard(db, db.reportLinks, ['create']),
     audit: guard(db, db.audit, [
       'saveRule',
       'setRuleEnabled',

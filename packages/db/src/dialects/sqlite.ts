@@ -1,3 +1,13 @@
+import { inspectionSchema, searchConsoleSyncJobId } from '@seotools/core'
+import {
+  isExpectedLink,
+  readSearchConsoleProgress,
+  SEARCH_CONSOLE_CONNECTION_OUTCOMES,
+  searchConsoleJob,
+  type SearchConsoleLease,
+  type SearchConsoleRepository,
+} from '../search-console'
+import { isPageIssueId, isSecondaryFinding } from '@seotools/core/crawl/issues'
 import { sameExtraction } from '@seotools/core/crawl/extraction'
 import { CAPACITY_KEY, CAPACITY_UPGRADE_KEY } from '@seotools/core/capacity'
 import { recordRenderSlots, summarizeCapacity, type CapacityUpgrade } from '../capacity'
@@ -9,7 +19,7 @@ import {
   type RenderState,
 } from '@seotools/core/crawl/render-state'
 import { detectIncidents, INCIDENT_STAGES } from '@seotools/core/incidents'
-import { incidentAlertJobId, vitalsAlertJobId } from '../mapping'
+import { incidentAlertJobId, toReportLink, vitalsAlertJobId } from '../mapping'
 import type { SiteIncident, NewCrawlFile } from '../types'
 import { referenceGroup } from '@seotools/core/crawl/links'
 import {
@@ -27,6 +37,8 @@ import {
   AUDIT_SEMANTICS,
   DEFAULT_CRAWL_SETTINGS,
   JOB_TYPES,
+  BACKUP_JOB_ID,
+  JOB_LOCK_EXPIRED_ERROR,
   nextScheduledRun,
   type CrawlLinkKind,
 } from '@seotools/core'
@@ -57,6 +69,7 @@ import {
   notInArray,
   or,
   sql,
+  type SQL,
 } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
@@ -193,6 +206,9 @@ import {
 } from '../mapping'
 import {
   alertColumns,
+  backupJobValues,
+  backupRow,
+  toActiveBackup,
   alertJobId,
   vitalsJobId,
   vitalsJobValues,
@@ -234,6 +250,7 @@ import type {
 
 const {
   jobs,
+  backups,
   mailDeliveries,
   alertSubscriptions,
   alertNotices,
@@ -383,11 +400,33 @@ export function createSqliteDatabase(options: {
 
   /** The hashes of the URLs of a crawl that have an issue, and of those a filter on the audit keeps. */
   const subqueries = (crawlId: string) => ({
-    withIssue: (issue: string) =>
+    withIssue: (issue: string, pending: boolean) =>
       db
         .select({ urlHash: crawlUrlIssues.urlHash })
         .from(crawlUrlIssues)
-        .where(and(eq(crawlUrlIssues.crawlId, crawlId), eq(crawlUrlIssues.issue, issue))),
+        .where(
+          and(
+            eq(crawlUrlIssues.crawlId, crawlId),
+            eq(crawlUrlIssues.issue, issue),
+            // Secondary (`isSecondaryFinding`): on a URL the crawl saw as not indexable. A
+            // correlated `not exists` on the audit's primary key, never `not in (subquery)`, which
+            // PostgreSQL cannot plan as an anti join and rescans per row on large crawls.
+            pending && isPageIssueId(issue) && isSecondaryFinding(issue, 'not-indexable')
+              ? notExists(
+                  db
+                    .select({ urlHash: crawlUrlAudit.urlHash })
+                    .from(crawlUrlAudit)
+                    .where(
+                      and(
+                        eq(crawlUrlAudit.crawlId, crawlUrlIssues.crawlId),
+                        eq(crawlUrlAudit.urlHash, crawlUrlIssues.urlHash),
+                        eq(crawlUrlAudit.indexability, 'not-indexable'),
+                      ),
+                    ),
+                )
+              : undefined,
+          ),
+        ),
     withAccepted: (issue: string | null) =>
       db
         .select({ urlHash: crawlUrlAcceptedIssues.urlHash })
@@ -986,11 +1025,543 @@ export function createSqliteDatabase(options: {
     if (row?.archivedAt) throw new DomainArchivedError(domainId)
   }
 
-  /**
-   * Removes the jobs that work on these domains: their crawls' and rechecks'. The domain's rows
-   * go by cascade, and a job that finds its crawl gone has nothing left to do; deleting the job
-   * too means a running one is not retried, and a queued one never starts.
-   */
+  const {
+    searchConsoleLinks,
+    searchConsoleDaily,
+    searchConsoleSnapshots,
+    searchConsolePages,
+    searchConsoleInspections,
+  } = schema
+
+  const activeSearchConsoleDomain = (tx: Pick<typeof db, 'select'>, domainId: string) =>
+    tx
+      .select({ archivedAt: domains.archivedAt })
+      .from(domains)
+      .where(eq(domains.id, domainId))
+      .get()
+
+  const createSearchConsoleJob = (tx: Pick<typeof db, 'insert'>, domainId: string, now: Date) => {
+    const job = searchConsoleJob(domainId, now)
+    tx.insert(jobs).values(job).onConflictDoUpdate({ target: jobs.id, set: job }).run()
+  }
+
+  const searchConsoleJobRow = (tx: Pick<typeof db, 'select'>, domainId: string) =>
+    tx
+      .select()
+      .from(jobs)
+      .where(eq(jobs.id, searchConsoleSyncJobId(domainId)))
+      .get()
+
+  const searchConsoleOwned = (lease: SearchConsoleLease) =>
+    and(
+      eq(searchConsoleLinks.domainId, lease.domainId),
+      eq(searchConsoleLinks.property, lease.property),
+      isNull(domains.archivedAt),
+      eq(jobs.id, searchConsoleSyncJobId(lease.domainId)),
+      eq(jobs.lockedBy, lease.workerId),
+      eq(jobs.createdAt, new Date(lease.runKey)),
+      eq(jobs.status, 'running'),
+    )
+
+  const mapSearchConsoleLink = (row: typeof searchConsoleLinks.$inferSelect) => ({
+    ...row,
+    progress: readSearchConsoleProgress(row.progress),
+  })
+
+  const mapInspection = (row: typeof searchConsoleInspections.$inferSelect) => ({
+    ...row,
+    result: inspectionSchema.parse(parseJson(row.result)),
+  })
+
+  const searchConsole: SearchConsoleRepository = {
+    async link(domainId) {
+      const row = db
+        .select()
+        .from(searchConsoleLinks)
+        .where(eq(searchConsoleLinks.domainId, domainId))
+        .get()
+      return row ? mapSearchConsoleLink(row) : null
+    },
+    async configure(domainId, property, budget, now = new Date(), expected) {
+      return db.transaction(
+        (tx) => {
+          const domain = activeSearchConsoleDomain(tx, domainId)
+          if (!domain) return 'missing'
+          if (domain.archivedAt) throw new DomainArchivedError(domainId)
+          const link = tx
+            .select()
+            .from(searchConsoleLinks)
+            .where(eq(searchConsoleLinks.domainId, domainId))
+            .get()
+          if (expected !== undefined && !isExpectedLink(link, expected)) return 'changed'
+          if (link?.property === property) {
+            tx.update(searchConsoleLinks)
+              .set({ budget, updatedAt: now })
+              .where(eq(searchConsoleLinks.domainId, domainId))
+              .run()
+            return 'saved'
+          }
+          const job = searchConsoleJobRow(tx, domainId)
+          tx.delete(searchConsoleLinks).where(eq(searchConsoleLinks.domainId, domainId)).run()
+          if (property) {
+            tx.insert(searchConsoleLinks)
+              .values({ domainId, property, budget, updatedAt: now })
+              .run()
+            createSearchConsoleJob(tx, domainId, now)
+          } else if (job) {
+            tx.delete(jobs).where(eq(jobs.id, job.id)).run()
+          }
+          return 'saved'
+        },
+        { behavior: 'immediate' },
+      )
+    },
+    async setBudget(domainId, property, budget, now = new Date(), expectedBudget) {
+      return db.transaction(
+        (tx) => {
+          const domain = activeSearchConsoleDomain(tx, domainId)
+          if (!domain) return 'missing'
+          if (domain.archivedAt) throw new DomainArchivedError(domainId)
+          const { changes } = tx
+            .update(searchConsoleLinks)
+            .set({ budget, updatedAt: now })
+            .where(
+              and(
+                eq(searchConsoleLinks.domainId, domainId),
+                eq(searchConsoleLinks.property, property),
+                expectedBudget === undefined
+                  ? undefined
+                  : eq(searchConsoleLinks.budget, expectedBudget),
+              ),
+            )
+            .run()
+          return changes > 0 ? 'saved' : 'changed'
+        },
+        { behavior: 'immediate' },
+      )
+    },
+    async due(before, limit, after, connectionBefore) {
+      const due = db
+        .select({ domainId: searchConsoleLinks.domainId })
+        .from(searchConsoleLinks)
+        .innerJoin(domains, eq(domains.id, searchConsoleLinks.domainId))
+        .where(
+          and(
+            isNull(domains.archivedAt),
+            after ? gt(searchConsoleLinks.domainId, after) : undefined,
+            or(
+              isNull(searchConsoleLinks.lastAttempt),
+              lt(searchConsoleLinks.lastAttempt, before),
+              connectionBefore
+                ? and(
+                    inArray(searchConsoleLinks.outcome, [...SEARCH_CONSOLE_CONNECTION_OUTCOMES]),
+                    lt(searchConsoleLinks.lastAttempt, connectionBefore),
+                  )
+                : undefined,
+            ),
+          ),
+        )
+        .orderBy(asc(searchConsoleLinks.domainId))
+        .limit(limit)
+        .all()
+      return due.map((row) => row.domainId)
+    },
+    async queue(domainId, minimumAgeMs, now = new Date()) {
+      return db.transaction(
+        (tx) => {
+          const domain = activeSearchConsoleDomain(tx, domainId)
+          if (!domain) return 'missing'
+          if (domain.archivedAt) throw new DomainArchivedError(domainId)
+          const link = tx
+            .select()
+            .from(searchConsoleLinks)
+            .where(eq(searchConsoleLinks.domainId, domainId))
+            .get()
+          if (!link) return 'missing'
+          const job = searchConsoleJobRow(tx, domainId)
+          if (job?.status === 'pending' || job?.status === 'running') return 'busy'
+          const lastAttempt = link.lastAttempt?.getTime()
+          if (lastAttempt !== undefined && now.getTime() - lastAttempt < minimumAgeMs)
+            return 'throttled'
+          createSearchConsoleJob(tx, domainId, now)
+          return 'queued'
+        },
+        { behavior: 'immediate' },
+      )
+    },
+    async active(lease) {
+      return Boolean(
+        db
+          .select({ domainId: searchConsoleLinks.domainId })
+          .from(searchConsoleLinks)
+          .innerJoin(domains, eq(domains.id, searchConsoleLinks.domainId))
+          .innerJoin(jobs, eq(jobs.id, searchConsoleSyncJobId(lease.domainId)))
+          .where(searchConsoleOwned(lease))
+          .get(),
+      )
+    },
+    async write(lease, change, now = new Date()) {
+      return db.transaction(
+        (tx) => {
+          const { domainId, property, workerId, runKey } = lease
+          const domain = activeSearchConsoleDomain(tx, domainId)
+          if (!domain || domain.archivedAt) return false
+          const job = searchConsoleJobRow(tx, domainId)
+          if (
+            job?.status !== 'running' ||
+            job.lockedBy !== workerId ||
+            job.createdAt.toISOString() !== runKey
+          )
+            return false
+          const link = tx
+            .select()
+            .from(searchConsoleLinks)
+            .where(eq(searchConsoleLinks.domainId, domainId))
+            .get()
+          if (!link || link.property !== property) return false
+          const ownedSnapshots = eq(searchConsoleSnapshots.domainId, domainId)
+          const unfinished = and(ownedSnapshots, isNull(searchConsoleSnapshots.fetchedAt))
+          const next = change.link
+          const { progress, ...patch } = next ?? {}
+          const budgetPatch: { inspectionDay?: string; inspectionAttempts?: number } = {}
+          if (change.reserveInspection) {
+            const { day } = change.reserveInspection
+            const count = day === link.inspectionDay ? link.inspectionAttempts : 0
+            if (link.quotaDay === day || link.refusedDay === day || count >= link.budget)
+              return false
+            budgetPatch.inspectionDay = day
+            budgetPatch.inspectionAttempts = count + 1
+          }
+          if (change.abandonIncomplete) {
+            tx.delete(searchConsoleSnapshots).where(unfinished).run()
+          }
+          if (change.snapshot) {
+            tx.insert(searchConsoleSnapshots)
+              .values({ ...change.snapshot, domainId, property })
+              .onConflictDoNothing()
+              .run()
+          }
+          if (change.daily) {
+            for (const batch of chunk(change.daily)) {
+              tx.insert(searchConsoleDaily)
+                .values(batch.map((row) => ({ ...row, domainId })))
+                .onConflictDoNothing()
+                .run()
+            }
+          }
+          if (change.page) {
+            const { id, rows, outside, truncated } = change.page
+            const draft = and(eq(searchConsoleSnapshots.id, id), unfinished)
+            const header = tx.select().from(searchConsoleSnapshots).where(draft).get()
+            if (!header) return false
+            let inserted = 0
+            for (const batch of chunk(rows)) {
+              inserted += tx
+                .insert(searchConsolePages)
+                .values(batch.map((row) => ({ ...row, snapshotId: id })))
+                .onConflictDoNothing()
+                .run().changes
+            }
+            tx.update(searchConsoleSnapshots)
+              .set({
+                currentRows: header.currentRows + inserted,
+                outside: header.outside + outside,
+                truncated: header.truncated || truncated || inserted !== rows.length,
+              })
+              .where(draft)
+              .run()
+          }
+          if (change.publish) {
+            tx.update(searchConsoleSnapshots)
+              .set({ fetchedAt: now })
+              .where(and(unfinished, eq(searchConsoleSnapshots.id, change.publish)))
+              .run()
+            const keep = tx
+              .select({ id: searchConsoleSnapshots.id })
+              .from(searchConsoleSnapshots)
+              .where(and(ownedSnapshots, isNotNull(searchConsoleSnapshots.fetchedAt)))
+              .orderBy(
+                desc(searchConsoleSnapshots.fetchedAt),
+                desc(searchConsoleSnapshots.startedAt),
+                desc(searchConsoleSnapshots.id),
+              )
+              .limit(2)
+            tx.delete(searchConsoleSnapshots)
+              .where(
+                and(
+                  ownedSnapshots,
+                  isNotNull(searchConsoleSnapshots.fetchedAt),
+                  notInArray(searchConsoleSnapshots.id, keep),
+                ),
+              )
+              .run()
+          }
+          if (change.inspection) {
+            const { result, ...row } = change.inspection
+            // A later inspection replaces a refusal, and the other way round.
+            const values = {
+              ...row,
+              domainId,
+              result: JSON.stringify(result),
+              refusedStatus: row.refusedStatus ?? null,
+            }
+            tx.insert(searchConsoleInspections)
+              .values(values)
+              .onConflictDoUpdate({
+                target: [searchConsoleInspections.domainId, searchConsoleInspections.urlHash],
+                set: values,
+              })
+              .run()
+          }
+          tx.update(searchConsoleLinks)
+            .set({
+              ...patch,
+              ...budgetPatch,
+              updatedAt: now,
+              ...(progress !== undefined ? { progress: progress && JSON.stringify(progress) } : {}),
+            })
+            .where(eq(searchConsoleLinks.domainId, domainId))
+            .run()
+          return true
+        },
+        { behavior: 'immediate' },
+      )
+    },
+    async latestDaily(domainId) {
+      const row = db
+        .select({ day: searchConsoleDaily.day })
+        .from(searchConsoleDaily)
+        .where(eq(searchConsoleDaily.domainId, domainId))
+        .orderBy(desc(searchConsoleDaily.day))
+        .limit(1)
+        .get()
+      return row?.day ?? null
+    },
+    async daily(domainId, start, end) {
+      return db
+        .select()
+        .from(searchConsoleDaily)
+        .where(
+          and(
+            eq(searchConsoleDaily.domainId, domainId),
+            gte(searchConsoleDaily.day, start),
+            lte(searchConsoleDaily.day, end),
+          ),
+        )
+        .orderBy(asc(searchConsoleDaily.day))
+        .all()
+    },
+    async latestSnapshot(domainId) {
+      return (
+        db
+          .select()
+          .from(searchConsoleSnapshots)
+          .where(
+            and(
+              eq(searchConsoleSnapshots.domainId, domainId),
+              isNotNull(searchConsoleSnapshots.fetchedAt),
+            ),
+          )
+          .orderBy(
+            desc(searchConsoleSnapshots.fetchedAt),
+            desc(searchConsoleSnapshots.startedAt),
+            desc(searchConsoleSnapshots.id),
+          )
+          .limit(1)
+          .get() ?? null
+      )
+    },
+    async snapshot(domainId, id) {
+      return (
+        db
+          .select()
+          .from(searchConsoleSnapshots)
+          .where(
+            and(eq(searchConsoleSnapshots.domainId, domainId), eq(searchConsoleSnapshots.id, id)),
+          )
+          .get() ?? null
+      )
+    },
+    async pages(id, limit, after) {
+      return db
+        .select()
+        .from(searchConsolePages)
+        .where(
+          and(
+            eq(searchConsolePages.snapshotId, id),
+            after ? gt(searchConsolePages.urlHash, after) : undefined,
+          ),
+        )
+        .orderBy(asc(searchConsolePages.urlHash))
+        .limit(limit)
+        .all()
+    },
+    async pagesByTraffic(id, limit, offset) {
+      return db
+        .select()
+        .from(searchConsolePages)
+        .where(eq(searchConsolePages.snapshotId, id))
+        .orderBy(
+          desc(searchConsolePages.clicks),
+          desc(searchConsolePages.impressions),
+          desc(searchConsolePages.urlHash),
+        )
+        .limit(limit)
+        .offset(offset)
+        .all()
+    },
+    async inspections(domainId, limit, after) {
+      const rows = db
+        .select()
+        .from(searchConsoleInspections)
+        .where(
+          and(
+            eq(searchConsoleInspections.domainId, domainId),
+            after ? gt(searchConsoleInspections.urlHash, after) : undefined,
+          ),
+        )
+        .orderBy(asc(searchConsoleInspections.urlHash))
+        .limit(limit)
+        .all()
+      return rows.map(mapInspection)
+    },
+    async inspectedHashes(domainId, hashes) {
+      if (hashes.length === 0) return []
+      const rows = db
+        .select({ hash: searchConsoleInspections.urlHash })
+        .from(searchConsoleInspections)
+        .where(
+          and(
+            eq(searchConsoleInspections.domainId, domainId),
+            inArray(searchConsoleInspections.urlHash, hashes),
+            isNull(searchConsoleInspections.refusedStatus),
+          ),
+        )
+        .all()
+      return rows.map((row) => row.hash)
+    },
+    async inspection(domainId, hash) {
+      const row = db
+        .select()
+        .from(searchConsoleInspections)
+        .where(
+          and(
+            eq(searchConsoleInspections.domainId, domainId),
+            eq(searchConsoleInspections.urlHash, hash),
+          ),
+        )
+        .get()
+      return row ? mapInspection(row) : null
+    },
+    async currentDaily(domainId, snapshotId, property) {
+      // One read transaction: the link, the newest snapshot and the days are one state.
+      return db.transaction((tx) => {
+        const [link] = tx
+          .select({ property: searchConsoleLinks.property })
+          .from(searchConsoleLinks)
+          .where(eq(searchConsoleLinks.domainId, domainId))
+          .all()
+        const [newest] = tx
+          .select()
+          .from(searchConsoleSnapshots)
+          .where(
+            and(
+              eq(searchConsoleSnapshots.domainId, domainId),
+              isNotNull(searchConsoleSnapshots.fetchedAt),
+            ),
+          )
+          .orderBy(
+            desc(searchConsoleSnapshots.fetchedAt),
+            desc(searchConsoleSnapshots.startedAt),
+            desc(searchConsoleSnapshots.id),
+          )
+          .limit(1)
+          .all()
+        if (link?.property !== property || newest?.id !== snapshotId) return null
+        if (newest.property !== property) return null
+        return tx
+          .select()
+          .from(searchConsoleDaily)
+          .where(
+            and(
+              eq(searchConsoleDaily.domainId, domainId),
+              gte(searchConsoleDaily.day, newest.currentStart),
+              lte(searchConsoleDaily.day, newest.finalDay),
+            ),
+          )
+          .orderBy(asc(searchConsoleDaily.day))
+          .all()
+      })
+    },
+    async pagesAtPath(id, baseHash, limit, offset) {
+      return db
+        .select()
+        .from(searchConsolePages)
+        .where(
+          and(eq(searchConsolePages.snapshotId, id), eq(searchConsolePages.baseHash, baseHash)),
+        )
+        .orderBy(asc(searchConsolePages.urlHash))
+        .limit(limit)
+        .offset(offset)
+        .all()
+    },
+    async inspectionsAtPath(domainId, baseHash, limit, offset) {
+      const rows = db
+        .select()
+        .from(searchConsoleInspections)
+        .where(
+          and(
+            eq(searchConsoleInspections.domainId, domainId),
+            eq(searchConsoleInspections.baseHash, baseHash),
+          ),
+        )
+        .orderBy(asc(searchConsoleInspections.urlHash))
+        .limit(limit)
+        .offset(offset)
+        .all()
+      return rows.map(mapInspection)
+    },
+    async sitemapCandidates(crawlId, after, limit) {
+      const rows = db
+        .select({ seq: crawlUrls.seq, url: crawlUrls.url, urlHash: crawlUrls.urlHash })
+        .from(crawlUrls)
+        .innerJoin(
+          crawlUrlAudit,
+          and(
+            eq(crawlUrlAudit.crawlId, crawlUrls.crawlId),
+            eq(crawlUrlAudit.urlHash, crawlUrls.urlHash),
+          ),
+        )
+        .innerJoin(crawls, eq(crawlUrls.crawlId, crawls.id))
+        .where(
+          and(
+            eq(crawlUrls.crawlId, crawlId),
+            eq(crawls.pruned, false),
+            eq(crawlUrls.scope, 'internal'),
+            eq(crawlUrls.statusCode, 200),
+            gt(crawlUrls.seq, after),
+            eq(crawlUrlAudit.indexability, 'indexable'),
+            exists(
+              db
+                .select({ target: crawlUrlLinks.target })
+                .from(crawlUrlLinks)
+                .where(
+                  and(
+                    eq(crawlUrlLinks.crawlRef, crawls.ref),
+                    eq(crawlUrlLinks.target, crawlUrls.seq),
+                    eq(crawlUrlLinks.kind, 'sitemap'),
+                  ),
+                ),
+            ),
+          ),
+        )
+        .orderBy(asc(crawlUrls.seq))
+        .limit(limit)
+        .all()
+      return rows.flatMap((row) => (row.seq === null ? [] : [{ ...row, seq: row.seq }]))
+    },
+  }
+
   const recordFiles = (
     tx: Pick<typeof db, 'select' | 'insert' | 'update'>,
     domainId: string,
@@ -1100,9 +1671,15 @@ export function createSqliteDatabase(options: {
     }
   }
 
+  /**
+   * Removes the jobs that work on these domains: their crawls' and rechecks'. The domain's rows
+   * go by cascade, and a job that finds its crawl gone has nothing left to do; deleting the job
+   * too means a running one is not retried, and a queued one never starts.
+   */
   const removeJobsOf = (tx: Pick<typeof db, 'select' | 'delete'>, domainIds: string[]) => {
     if (domainIds.length === 0) return
     const ids = [
+      ...domainIds.map(searchConsoleSyncJobId),
       ...tx
         .select({ id: crawls.jobId, crawlId: crawls.id })
         .from(crawls)
@@ -1150,6 +1727,20 @@ export function createSqliteDatabase(options: {
     )
     for (const batch of chunk(ids)) tx.delete(jobs).where(inArray(jobs.id, batch)).run()
   }
+
+  /** Report links with the name of who made each, newest first. */
+  const reportLinkRows = (where: SQL | undefined) =>
+    db
+      .select({
+        ...getTableColumns(schema.reportLinks),
+        creatorName: schema.user.name,
+      })
+      .from(schema.reportLinks)
+      .leftJoin(schema.user, eq(schema.user.id, schema.reportLinks.createdBy))
+      .where(where)
+      .orderBy(desc(schema.reportLinks.createdAt), desc(schema.reportLinks.id))
+      .all()
+      .map(toReportLink)
 
   return {
     dialect: 'sqlite',
@@ -1319,7 +1910,7 @@ export function createSqliteDatabase(options: {
         const reset = {
           lockedAt: null,
           lockedBy: null,
-          lastError: 'Worker lock expired',
+          lastError: JOB_LOCK_EXPIRED_ERROR,
           updatedAt: now,
         }
         return db.transaction((tx) => {
@@ -1367,6 +1958,81 @@ export function createSqliteDatabase(options: {
       },
     },
 
+    backups: {
+      async request(trigger) {
+        const values = backupJobValues(trigger)
+        // One statement: of two requests at once, only one finds no job that has not finished.
+        const queued = db
+          .insert(jobs)
+          .values(values)
+          .onConflictDoUpdate({
+            target: jobs.id,
+            set: values,
+            setWhere: inArray(jobs.status, ['completed', 'failed']),
+          })
+          .returning({ id: jobs.id })
+          .all()
+        return queued.length > 0
+      },
+      async active() {
+        const row = db
+          .select({ status: jobs.status, payload: jobs.payload })
+          .from(jobs)
+          .where(and(eq(jobs.id, BACKUP_JOB_ID), inArray(jobs.status, ['pending', 'running'])))
+          .get()
+        return row ? toActiveBackup(row) : null
+      },
+      async add(backup) {
+        const [row] = db.insert(backups).values(backupRow(backup)).returning().all()
+        return row!
+      },
+      async get(id) {
+        return db.select().from(backups).where(eq(backups.id, id)).get() ?? null
+      },
+      async successful() {
+        return db
+          .select()
+          .from(backups)
+          .where(eq(backups.status, 'ok'))
+          .orderBy(desc(backups.createdAt), desc(backups.id))
+          .all()
+      },
+      async failed(limit) {
+        return db
+          .select()
+          .from(backups)
+          .where(eq(backups.status, 'failed'))
+          .orderBy(desc(backups.createdAt), desc(backups.id))
+          .limit(limit)
+          .all()
+      },
+      async latest({ status, trigger, notAfter }) {
+        const row = db
+          .select()
+          .from(backups)
+          .where(
+            and(
+              eq(backups.status, status),
+              trigger ? eq(backups.trigger, trigger) : undefined,
+              notAfter ? lte(backups.createdAt, notAfter) : undefined,
+            ),
+          )
+          .orderBy(desc(backups.createdAt), desc(backups.id))
+          .limit(1)
+          .get()
+        return row ?? null
+      },
+      async remove(id) {
+        return db.delete(backups).where(eq(backups.id, id)).run().changes > 0
+      },
+      async pruneFailed(before) {
+        return db
+          .delete(backups)
+          .where(and(eq(backups.status, 'failed'), lt(backups.createdAt, before)))
+          .run().changes
+      },
+    },
+
     heartbeats: {
       async beat({ workerId, startedAt, build, outdated, now = new Date() }) {
         const values = {
@@ -1402,6 +2068,7 @@ export function createSqliteDatabase(options: {
       },
     },
 
+    searchConsole,
     vitals: {
       async queueAlerts(crawlId) {
         db.insert(jobs)
@@ -1570,6 +2237,32 @@ export function createSqliteDatabase(options: {
     },
 
     settings: {
+      async compareAndSet(key, previous, next) {
+        const updatedAt = new Date()
+        if (!previous) {
+          if (!next) return false
+          return (
+            db
+              .insert(settings)
+              .values({ key, ...next, updatedAt })
+              .onConflictDoNothing()
+              .run().changes > 0
+          )
+        }
+        const match = and(
+          eq(settings.key, key),
+          eq(settings.value, previous.value),
+          eq(settings.encrypted, previous.encrypted),
+        )
+        const result = next
+          ? db
+              .update(settings)
+              .set({ ...next, updatedAt })
+              .where(match)
+              .run()
+          : db.delete(settings).where(match).run()
+        return result.changes > 0
+      },
       async get(key) {
         const row = db.select().from(settings).where(eq(settings.key, key)).get()
         return row ? { value: row.value, encrypted: row.encrypted } : null
@@ -3760,6 +4453,20 @@ export function createSqliteDatabase(options: {
         return found
       },
 
+      async urlsByHash(crawlId, after, limit) {
+        return db
+          .select({ urlHash: crawlUrls.urlHash, url: crawlUrls.url })
+          .from(crawlUrls)
+          .where(
+            and(
+              eq(crawlUrls.crawlId, crawlId),
+              after === null ? undefined : gt(crawlUrls.urlHash, after),
+            ),
+          )
+          .orderBy(asc(crawlUrls.urlHash))
+          .limit(limit)
+          .all()
+      },
       async issuesOf(crawlId, urlHashes) {
         const found: CrawlUrlIssue[] = []
         for (const batch of chunk(urlHashes)) {
@@ -5488,6 +6195,136 @@ export function createSqliteDatabase(options: {
           .set({ lastOutcome: outcome })
           .where(eq(crawlSchedules.id, id))
           .run()
+      },
+    },
+
+    issueTraffic: {
+      async get(crawlId) {
+        const [row] = db
+          .select({
+            key: schema.searchConsoleIssueTraffic.key,
+            summary: schema.searchConsoleIssueTraffic.summary,
+          })
+          .from(schema.searchConsoleIssueTraffic)
+          .where(eq(schema.searchConsoleIssueTraffic.crawlId, crawlId))
+          .all()
+        return row ?? null
+      },
+      async save({
+        crawlId,
+        domainId,
+        analysisToken,
+        property,
+        snapshotId,
+        key,
+        summary,
+        now = new Date(),
+      }) {
+        // Immediate: the write lock is taken before the checks, so nothing they read can change
+        // before the row is written.
+        return db.transaction(
+          (tx) => {
+            const [crawl] = tx
+              .select({ pruned: crawls.pruned, analysisToken: crawls.analysisToken })
+              .from(crawls)
+              .where(eq(crawls.id, crawlId))
+              .all()
+            if (!crawl || crawl.pruned || (crawl.analysisToken ?? null) !== analysisToken) {
+              return false
+            }
+            const [link] = tx
+              .select({ property: searchConsoleLinks.property })
+              .from(searchConsoleLinks)
+              .where(eq(searchConsoleLinks.domainId, domainId))
+              .all()
+            const [newest] = tx
+              .select({ id: searchConsoleSnapshots.id, property: searchConsoleSnapshots.property })
+              .from(searchConsoleSnapshots)
+              .where(
+                and(
+                  eq(searchConsoleSnapshots.domainId, domainId),
+                  isNotNull(searchConsoleSnapshots.fetchedAt),
+                ),
+              )
+              .orderBy(
+                desc(searchConsoleSnapshots.fetchedAt),
+                desc(searchConsoleSnapshots.startedAt),
+                desc(searchConsoleSnapshots.id),
+              )
+              .limit(1)
+              .all()
+            // Another property, no link, or a newer snapshot: worked out from what is no longer
+            // current, so not stored.
+            if (link?.property !== property || newest?.id !== snapshotId) return false
+            if (newest.property !== property) return false
+            const values = { crawlId, snapshotId, key, summary, computedAt: now }
+            tx.insert(schema.searchConsoleIssueTraffic)
+              .values(values)
+              .onConflictDoUpdate({ target: schema.searchConsoleIssueTraffic.crawlId, set: values })
+              .run()
+            return true
+          },
+          { behavior: 'immediate' },
+        )
+      },
+    },
+
+    reportLinks: {
+      async create(input) {
+        db.insert(schema.reportLinks)
+          .values({
+            id: input.id,
+            domainId: input.domainId,
+            tokenHash: input.tokenHash,
+            locale: input.locale,
+            issueOrder: input.issueOrder ?? 'importance',
+            createdBy: input.createdBy,
+            createdAt: input.now ?? new Date(),
+            expiresAt: input.expiresAt,
+          })
+          .run()
+        const [link] = reportLinkRows(eq(schema.reportLinks.id, input.id))
+        return link!
+      },
+      async list(domainId) {
+        return reportLinkRows(eq(schema.reportLinks.domainId, domainId))
+      },
+      async revoke({ domainId, id, now }) {
+        const result = db
+          .update(schema.reportLinks)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(schema.reportLinks.id, id),
+              eq(schema.reportLinks.domainId, domainId),
+              isNull(schema.reportLinks.revokedAt),
+            ),
+          )
+          .run()
+        return result.changes > 0
+      },
+      async open({ tokenHash, now }) {
+        const [opened] = db
+          .update(schema.reportLinks)
+          .set({ views: sql`${schema.reportLinks.views} + 1`, lastViewedAt: now })
+          .where(
+            and(
+              eq(schema.reportLinks.tokenHash, tokenHash),
+              isNull(schema.reportLinks.revokedAt),
+              gt(schema.reportLinks.expiresAt, now),
+              inArray(
+                schema.reportLinks.domainId,
+                db
+                  .select({ id: schema.domains.id })
+                  .from(schema.domains)
+                  .where(isNull(schema.domains.archivedAt)),
+              ),
+            ),
+          )
+          .returning({ id: schema.reportLinks.id })
+          .all()
+        if (!opened) return null
+        return reportLinkRows(eq(schema.reportLinks.id, opened.id))[0] ?? null
       },
     },
 

@@ -125,7 +125,9 @@
     "structure": "Estructura",
     "crawlProgress": "{done, number}/{total, number}",
     "processing": "Procesando",
-    "starting": "Iniciando"
+    "starting": "Iniciando",
+    "report": "Informe",
+    "searchConsole": "Search Console"
   },
   "ProtectedShell": {
     "skipToContent": "Saltar al contenido principal"
@@ -176,7 +178,7 @@
     },
     "paused": {
       "title": "La automatización está en pausa",
-      "description": "SEOTOOLS_PAUSE_AUTOMATION está activada: los rastreos programados, las actualizaciones periódicas, la búsqueda de versiones y todo el correo están desactivados. Lo que inicias tú sigue funcionando."
+      "description": "SEOTOOLS_PAUSE_AUTOMATION está activada: los rastreos y las copias programadas, las actualizaciones periódicas, la búsqueda de versiones y todo el correo están desactivados. Lo que inicias tú sigue funcionando."
     },
     "columns": {
       "job": "Trabajo",
@@ -1803,7 +1805,8 @@
       "schedules": "Programaciones",
       "priority": "Páginas prioritarias",
       "audit": "Auditoría",
-      "alerts": "Alertas"
+      "alerts": "Alertas",
+      "search-console": "Search Console"
     }
   },
   "CrawlSettings": {
@@ -3877,7 +3880,8 @@
       "search": "Nombre del hallazgo",
       "apply": "Aplicar",
       "allTypes": "Todos los tipos",
-      "allGroups": "Todos los grupos"
+      "allGroups": "Todos los grupos",
+      "order": "Orden"
     },
     "site": {
       "title": "Sitio",
@@ -3898,7 +3902,23 @@
       "cut": "Han cambiado demasiadas URL para contarlas aquí: abre la comparación para verlas."
     },
     "summary": "Resumen",
-    "summaryHint": "{count, plural, one {# URL afectada} other {# URLs afectadas}}"
+    "summaryHint": "{count, plural, one {# URL afectada} other {# URLs afectadas}}",
+    "order": {
+      "importance": "Importancia",
+      "pages": "Páginas afectadas",
+      "pagesTitle": "Por páginas afectadas",
+      "empty": "Nada coincide con estos filtros.",
+      "clicks": "Clics (Search Console)",
+      "clicksTitle": "Por clics de Search Console"
+    },
+    "traffic": {
+      "source": "Clics e impresiones de Google Search Console, del {start} al {end} (datos finales): la suma de las páginas de {host} que cubre Search Console, entre las URL donde cada problema está pendiente.",
+      "truncated": "Google limita las filas de páginas que devuelve: estas cifras son como mínimo las que se muestran.",
+      "row": "{clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}",
+      "rowAtLeast": "Al menos {clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}",
+      "notMeasured": "Sin medir en Search Console",
+      "rowPartial": "Al menos {clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}} ({covered, number} de {urls, number} URL cubiertas)"
+    }
   },
   "Capacity": {
     "title": "Capacidad",
@@ -3964,7 +3984,8 @@
     "users": "Usuarios",
     "email": "Correo",
     "updates": "Actualizaciones",
-    "integrations": "Integraciones"
+    "integrations": "Integraciones",
+    "backups": "Copias de seguridad"
   },
   "Parameters": {
     "metaTitle": "Parámetros de consulta · {host} · seotools",
@@ -4560,5 +4581,395 @@
     "loadingExamples": "Cargando ejemplos",
     "examplesUnavailable": "No se han podido cargar los ejemplos.",
     "examplesTitle": "Ejemplos"
+  },
+  "Report": {
+    "metaTitle": "Informe · {host}",
+    "publicMetaTitle": "Informe SEO · {host}",
+    "title": "Informe",
+    "description": "El último rastreo completo, listo para imprimir o para compartir con un cliente.",
+    "heading": "Informe SEO: {host}",
+    "crawlLine": "Rastreo completo terminado el {date} ({mode})",
+    "generated": "Informe generado el {date}",
+    "noCrawl": "Este dominio aún no tiene un rastreo completo con resultados. El informe aparecerá cuando termine uno.",
+    "incomplete": "El rastreo se detuvo en su límite tras {urls, number} URL: estas cifras no cubren todo el sitio.",
+    "pruned": "Ya no se conservan los resultados detallados de este rastreo. Solo quedan sus cifras.",
+    "notChecked": "Este rastreo no se revisó en busca de problemas. Hace falta un nuevo rastreo completo para el resto del informe.",
+    "stale": "Los hallazgos se están actualizando con las reglas de auditoría actuales. La lista de lo que hay que corregir primero aparecerá cuando termine.",
+    "summary": "Resumen",
+    "print": "Imprimir o guardar como PDF",
+    "changes": {
+      "title": "Cambios desde el rastreo completo anterior",
+      "since": "Comparado con el rastreo completo del {date}.",
+      "notComparable": "Los dos rastreos no midieron lo mismo, así que no se muestra ninguna diferencia:",
+      "findingsUnknown": "Los hallazgos no se pueden comparar con ese rastreo:",
+      "noChanges": "Ningún hallazgo es nuevo, ha vuelto ni se ha resuelto entre los problemas que se pueden comparar.",
+      "counted": "Contado en URL. Solo se cuentan los cambios que ambos rastreos pudieron observar.",
+      "unknown": "{count, plural, one {# tipo de problema no se puede comparar con ese rastreo y no se cuenta} other {# tipos de problema no se pueden comparar con ese rastreo y no se cuentan}} arriba:",
+      "cut": "cambiaron demasiadas URL para contarlas todas",
+      "columns": {
+        "issue": "Problema",
+        "new": "Nuevos",
+        "reappeared": "Han vuelto",
+        "resolved": "Resueltos"
+      },
+      "first": "Es el primer rastreo completo con resultados: todavía no hay con qué compararlo.",
+      "noBase": "No hay un rastreo completo anterior que terminara y conserve sus resultados con el que compararlo.",
+      "ignoredParameters": "Cambiaron los parámetros de consulta ignorados",
+      "pending": "La comparación con ese rastreo todavía no está disponible."
+    },
+    "fixFirst": {
+      "title": "Corregir primero",
+      "empty": "Este rastreo no registró hallazgos que corregir.",
+      "pages": "{count, plural, one {# URL afectada} other {# URL afectadas}}",
+      "examples": "Ejemplos",
+      "accepted": "{count, plural, one {# hallazgo es lo esperado según las reglas de auditoría de este sitio y no aparece} other {# hallazgos son lo esperado según las reglas de auditoría de este sitio y no aparecen}} aquí.",
+      "byOrder": {
+        "importance": "Hasta {count} tipos de problema, los más importantes primero, con las URL a las que afecta cada uno y algunos ejemplos.",
+        "pages": "Hasta {count} tipos de problema, primero los que afectan a más URL, con algunos ejemplos.",
+        "clicks": "Hasta {count} tipos de problema, primero aquellos cuyas URL reciben más clics desde la Búsqueda de Google, con algunos ejemplos."
+      },
+      "orderFallback": "Ordenado por importancia: las cifras de Search Console de este rastreo todavía no están disponibles."
+    },
+    "vitals": {
+      "description": "Datos de campo de Google (Chrome UX Report) de todo el origen, en el percentil 75, recogidos con este rastreo.",
+      "metric": "Métrica"
+    },
+    "share": {
+      "title": "Enlaces compartidos",
+      "description": "Un enlace muestra este informe a quien lo tenga, sin cuenta, hasta que caduque o lo revoques. Siempre muestra el último rastreo completo.",
+      "create": "Crear enlace",
+      "createTitle": "Compartir este informe",
+      "createDescription": "Cualquiera que tenga el enlace podrá leer el informe hasta que caduque o se revoque.",
+      "reveals": "El enlace muestra lo mismo que esta página: el dominio, las cifras, los cambios, lo que hay que corregir primero con URL de ejemplo, las Core Web Vitals y los clics e impresiones de las páginas del propio dominio en Search Console. Nunca muestra quién lo creó, la empresa, las reglas de auditoría, la propiedad de Search Console, otros subdominios ni otros dominios.",
+      "expiry": "Caduca en",
+      "days": "{count, plural, one {# día} other {# días}}",
+      "language": "Idioma",
+      "locales": {
+        "en": "Inglés",
+        "es": "Español"
+      },
+      "submit": "Crear enlace",
+      "cancel": "Cancelar",
+      "createdTitle": "Enlace creado",
+      "createdDescription": "Cópialo ahora: solo se muestra una vez. Solo se guarda una huella del enlace, así que no se puede volver a mostrar.",
+      "url": "Enlace del informe",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "done": "Hecho",
+      "empty": "No se ha creado ningún enlace para este dominio.",
+      "never": "Nunca",
+      "by": "por {name}",
+      "byDeleted": "por una cuenta eliminada",
+      "lastViewed": "última: {date}",
+      "columns": {
+        "link": "Enlace",
+        "created": "Creado",
+        "expires": "Caduca",
+        "views": "Visitas",
+        "status": "Estado",
+        "actions": "Acciones"
+      },
+      "status": {
+        "active": "Activo",
+        "expired": "Caducado",
+        "revoked": "Revocado"
+      },
+      "revoke": "Revocar",
+      "revokeTitle": "¿Revocar el enlace {label}?",
+      "revokeDescription": "Deja de funcionar al momento para todos los que lo tengan. No se puede deshacer: para volver a compartir el informe, crea un enlace nuevo.",
+      "revokeConfirm": "Revocar",
+      "invalid": "Elige una caducidad y un idioma de la lista.",
+      "notRevoked": "Este enlace ya estaba revocado o ya no existe.",
+      "archived": "Este dominio está archivado: no se pueden crear enlaces nuevos y los existentes no muestran nada hasta que se restaure. Aún puedes revocarlos.",
+      "order": "Orden de «Corregir primero»",
+      "orders": {
+        "importance": "Por importancia",
+        "pages": "Por páginas afectadas",
+        "clicks": "Por clics de Search Console"
+      },
+      "linkDetails": "{language} · {order}"
+    },
+    "unavailable": {
+      "metaTitle": "Informe no disponible",
+      "title": "Este enlace al informe ya no está disponible",
+      "description": "Puede que haya caducado o que se haya revocado. Pide un enlace nuevo a quien te lo compartió."
+    },
+    "mode": {
+      "rendered": "páginas renderizadas con JavaScript",
+      "html": "HTML servido"
+    },
+    "searchConsole": {
+      "title": "Google Search Console",
+      "window": "Datos finales del {start} al {end}, en la zona horaria de Google.",
+      "pages": "Páginas de {host}",
+      "atLeast": "Como mínimo: Google limita las filas de páginas que devuelve.",
+      "pending": "Las cifras de Search Console de este rastreo todavía no están disponibles.",
+      "coverage": "Los clics de cada problema suman las páginas de {host} que cubre la propiedad de Search Console vinculada. Un problema cuyas URL no cubre no se mide; uno que cubre solo en parte muestra como mínimo lo indicado."
+    },
+    "order": {
+      "label": "Orden",
+      "apply": "Aplicar"
+    }
+  },
+  "Backups": {
+    "metaTitle": "Copias de seguridad",
+    "title": "Copias de seguridad",
+    "description": "Copias verificadas de la base de datos SQLite, hechas sin detener la aplicación.",
+    "unavailable": "El archivo de esta copia no está disponible.",
+    "unknown": "Desconocido",
+    "empty": "Todavía no hay copias.",
+    "backUpNow": "Hacer una copia ahora",
+    "directory": "Carpeta en el servidor:",
+    "figures": "Cifras de las copias",
+    "paused": {
+      "title": "La automatización está en pausa",
+      "description": "No se hacen copias programadas mientras SEOTOOLS_PAUSE_AUTOMATION esté activada. «Hacer una copia ahora» sigue funcionando."
+    },
+    "unreadableSchedule": "No se puede leer la programación guardada. Se hace una copia cada día y no se borra ninguna anterior hasta que vuelvas a guardar la programación.",
+    "stats": {
+      "database": "Tamaño de la base de datos",
+      "latest": "Última copia en disco",
+      "none": "Ninguna",
+      "kept": "Copias en disco",
+      "keptSize": "{size} en total",
+      "free": "Espacio libre en disco",
+      "needed": "Una copia nueva necesita {size} libres",
+      "tooLittle": "No basta: una copia nueva necesita {size} libres"
+    },
+    "schedule": {
+      "title": "Programación",
+      "frequency": "Copias programadas",
+      "frequencies": {
+        "off": "Desactivadas",
+        "daily": "Cada día",
+        "weekly": "Cada semana"
+      },
+      "keep": "Copias que se conservan",
+      "keepHint": "Cuentan las programadas y las manuales. Las más antiguas se borran después de la siguiente copia correcta.",
+      "offHint": "No se hace ninguna copia automáticamente. Las copias manuales siguen contando para el número que se conserva.",
+      "space": "{count, plural, one {# copia ocupa unos {size}} other {# copias ocupan unos {size}}} con el tamaño actual de la base de datos. Para hacer una nueva hace falta sitio para otra más.",
+      "save": "Guardar programación",
+      "saving": "Guardando…",
+      "saved": "Programación guardada.",
+      "invalid": "Elige una programación y conserva entre 1 y 30 copias."
+    },
+    "list": {
+      "title": "Copias",
+      "description": "Están en el mismo disco que la base de datos: descarga una de vez en cuando y guárdala en un lugar seguro. Cada una contiene hashes de contraseñas y secretos cifrados.",
+      "guide": "Cómo restaurar una"
+    },
+    "progress": {
+      "pending": "Esperando a que el worker empiece la copia…",
+      "running": "Haciendo la copia…",
+      "workerDown": "El worker no está en marcha; la copia queda a la espera."
+    },
+    "columns": {
+      "date": "Fecha",
+      "size": "Tamaño",
+      "trigger": "Origen",
+      "status": "Estado",
+      "version": "Versión",
+      "actions": "Acciones"
+    },
+    "triggers": {
+      "scheduled": "Programada",
+      "manual": "Manual"
+    },
+    "states": {
+      "ok": "Verificada",
+      "failed": "Fallida",
+      "missing": "Falta el archivo",
+      "changed": "Archivo modificado"
+    },
+    "download": "Descargar la copia del {when}",
+    "delete": {
+      "label": "Borrar la copia del {when}",
+      "title": "¿Borrar esta copia?",
+      "description": "Se borrará del servidor el archivo de la copia del {when}. No se puede deshacer.",
+      "recordOnly": "Se quitará de la lista la entrada del {when}. No tiene ningún archivo que borrar.",
+      "changed": "Solo se quitará de la lista la entrada del {when}. El archivo {name} ha cambiado desde que se hizo la copia, así que se queda en el servidor: bórralo tú si no lo quieres.",
+      "replaced": "Es la última copia programada, así que pronto se hará otra.",
+      "submit": "Borrar copia",
+      "pending": "Borrando…",
+      "failed": "No se ha podido borrar la copia. Revisa los registros del servidor."
+    },
+    "failures": {
+      "noSpace": "No hay suficiente espacio libre en disco",
+      "integrity": "La copia no ha superado la comprobación de integridad",
+      "noHistory": "La copia no tiene historial de migraciones",
+      "interrupted": "El worker se detuvo antes de terminar la copia",
+      "timeout": "La copia ha tardado demasiado"
+    },
+    "warnings": {
+      "lastFailed": "La última copia programada ha fallado ({when})",
+      "overdue": "Ninguna copia programada se ha completado en los últimos {days} días",
+      "lastSuccess": "La última correcta es del {when}. Comprueba que el worker está en marcha.",
+      "never": "No consta ninguna copia programada correcta. Comprueba que el worker está en marcha.",
+      "open": "Ir a Copias de seguridad"
+    },
+    "postgres": {
+      "description": "Esta instalación usa PostgreSQL, así que seotools no hace ni programa copias: la base de datos está fuera de la aplicación y sus copias se hacen donde se ejecuta.",
+      "dumpTitle": "Con pg_dump",
+      "dumpDescription": "Ejecútalo donde estén las herramientas cliente de PostgreSQL, con la misma versión principal que el servidor o una posterior. DATABASE_URL es tu dirección de conexión.",
+      "restore": "Para restaurar, carga el archivo en una base de datos nueva y vacía:",
+      "platformTitle": "Con tu plataforma de alojamiento",
+      "platformDescription": "Plataformas como Dokploy pueden programar copias de las bases de datos que ejecutan, en el almacenamiento que configures.",
+      "keyTitle": "Guarda también la clave de cifrado",
+      "keyDescription": "Los secretos guardados solo se pueden leer con la misma SETTINGS_ENCRYPTION_KEY, o con BETTER_AUTH_SECRET si no la has definido. Un volcado contiene hashes de contraseñas: guárdalo en un lugar seguro.",
+      "guide": "Guía de copias y restauración"
+    }
+  },
+  "SearchConsole": {
+    "title": "Google Search Console",
+    "adminDescription": "Conecta una cuenta de Google para consultar los datos de Search Console de los dominios vinculados.",
+    "guide": "Guía de configuración",
+    "connectedAs": "Cuenta conectada: {email}",
+    "unreadable": "No se han podido leer las credenciales guardadas. Introdúcelas de nuevo.",
+    "notConfigured": "Cliente OAuth sin configurar",
+    "redirectUri": "URI de redirección autorizada",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "clientId": "ID de cliente OAuth",
+    "clientSecret": "Secreto de cliente OAuth",
+    "secretSaved": "Guardado. Introduce un valor para sustituirlo.",
+    "saveClient": "Guardar cliente OAuth",
+    "connect": "Conectar cuenta de Google",
+    "disconnect": "Desconectar",
+    "states": {
+      "not-connected": "No hay ninguna cuenta de Google conectada",
+      "reconnect": "Vuelve a conectar la cuenta de Google en Administración → Integraciones.",
+      "client-rejected": "Google rechazó el cliente OAuth: un administrador debe revisar el ID y el secreto del cliente en Administración → Integraciones.",
+      "unauthorized": "Google rechazó el token de acceso. Vuelve a conectar la cuenta de Google en Administración → Integraciones.",
+      "forbidden": "Google no ha concedido acceso a esta propiedad.",
+      "not-found": "Google no ha encontrado el recurso solicitado.",
+      "quota": "Se ha alcanzado la cuota de la API de Google.",
+      "network": "No se ha podido conectar con Google.",
+      "timeout": "La solicitud a Google ha agotado el tiempo de espera.",
+      "http": "Google ha devuelto un error.",
+      "invalid-response": "Google ha devuelto una respuesta que no se ha podido leer.",
+      "archived": "Restaura el dominio para hacer cambios.",
+      "paused": "La automatización está en pausa.",
+      "invalid": "Revisa la propiedad y el límite diario de inspecciones.",
+      "busy": "Hay una sincronización en cola o en curso.",
+      "throttled": "Espera una hora desde el último intento de sincronización.",
+      "saved": "Se han guardado los ajustes de Search Console.",
+      "changed": "No se ha guardado nada: los ajustes de Search Console cambiaron mientras tanto. El formulario muestra ahora los ajustes actuales.",
+      "queued": "Sincronización en cola.",
+      "running": "Sincronización en curso",
+      "pending": "Sincronización en cola",
+      "waiting": "A la espera de la primera sincronización",
+      "success": "Sincronización completada",
+      "no-data": "Google aún no tiene datos definitivos.",
+      "inspection-quota": "Se ha alcanzado la cuota diaria de inspecciones de Google.",
+      "inspections-refused": "Google rechazó inspeccionar 10 URL seguidas; las inspecciones se reanudan al día siguiente en la zona horaria de Google.",
+      "connected": "Cuenta de Google conectada"
+    },
+    "inspectionsRefusedOn": "Google rechazó inspeccionar 10 URL seguidas el {date} (zona horaria de Google); las inspecciones se reanudan al día siguiente.",
+    "oauth": {
+      "connected": "Cuenta de Google conectada.",
+      "invalid-state": "Esta solicitud de conexión ha caducado o ya no es válida. Inicia el proceso de nuevo.",
+      "access-denied": "Se ha denegado el acceso a Google.",
+      "exchange-failed": "Google no ha podido completar la conexión. Inténtalo de nuevo.",
+      "missing-refresh-token": "Google no ha concedido acceso sin conexión. Vuelve a conectarte y concede el acceso.",
+      "missing-scope": "Al conectarte, permite el acceso de lectura a Search Console.",
+      "invalid-response": "Google ha devuelto una respuesta que no se ha podido leer.",
+      "client-rejected": "Google rechazó el cliente OAuth: revisa el ID y el secreto del cliente y vuelve a guardarlos.",
+      "invalid": "Introduce el ID y el secreto de cliente.",
+      "saved": "Cliente OAuth guardado.",
+      "saved-revoke-failed": "Cliente OAuth guardado. Google no pudo revocar el acceso del cliente anterior: puedes retirarlo desde esa cuenta de Google.",
+      "conflict": "La configuración ha cambiado. Recarga la página e inténtalo de nuevo.",
+      "disconnected": "Cuenta de Google desconectada.",
+      "revoke-failed": "Se ha eliminado la conexión en esta aplicación. Google no ha podido revocar el acceso. Puedes retirarlo desde tu cuenta de Google."
+    },
+    "domainDescription": "Vincula este dominio con una propiedad y elige cuántas URL quieres inspeccionar al día.",
+    "property": "Propiedad de Search Console",
+    "noProperty": "No hay ninguna propiedad vinculada",
+    "prefixOption": "Solo las URL bajo {prefix}",
+    "inspectionBudget": "Inspecciones de URL al día",
+    "inspectionBudgetHelp": "Google permite 2000 inspecciones diarias por propiedad. La cuota se comparte entre todas las herramientas que la consultan.",
+    "off": "Desactivadas",
+    "saveProperty": "Guardar ajustes de Search Console",
+    "loadProperties": "Cargar propiedades disponibles",
+    "loadingProperties": "Cargando propiedades…",
+    "noProperties": "La cuenta conectada no tiene propiedades disponibles para este dominio.",
+    "adminConnect": "Un administrador debe conectar una cuenta de Google en Administración → Integraciones.",
+    "integrations": "Abrir Integraciones",
+    "lastSync": "Última sincronización correcta: {date}",
+    "lastAttempt": "Último intento: {date}",
+    "lastInspected": "URL inspeccionadas en el último intento: {count, number}",
+    "never": "Nunca",
+    "syncNow": "Sincronizar ahora",
+    "linkPrompt": "Vincula una propiedad de Search Console en los ajustes del dominio para ver los datos de búsqueda de Google y las inspecciones de URL.",
+    "openSettings": "Abrir los ajustes de Search Console",
+    "headerWindow": "28 días hasta el {day} · Datos definitivos · Fechas en la zona horaria de Google",
+    "noSnapshot": "Aún no hay datos de rendimiento sincronizados",
+    "noSnapshotHelp": "Los datos de rendimiento aparecen cuando una sincronización ha obtenido las filas de páginas de los últimos 28 días.",
+    "propertyTotals": "Totales de la propiedad · Google ha informado de {count, number} de los 28 días",
+    "windowSource": "Datos definitivos de la búsqueda web del {start} al {end}",
+    "inspectionSource": "Inspecciones del {start} al {end}",
+    "noInspections": "No hay inspecciones de URL registradas",
+    "inspectionCoverage": "Se han inspeccionado {count, number} de las {total, number} URL con impresiones en este periodo",
+    "inspectionTotal": "{count, plural, one {# URL inspeccionada} other {# URL inspeccionadas}}",
+    "vsPrevious": "{change} respecto a los 28 días anteriores",
+    "percentagePoints": "{value} pp",
+    "wholeProperty": "Toda la propiedad {property}",
+    "wholeDomainProperty": "Toda la propiedad {property} · incluye otros subdominios",
+    "dailyTrend": "Rendimiento diario en la búsqueda",
+    "outside": "Las comparaciones de URL de abajo excluyen las filas de páginas de otros hosts ({count, number}). Los totales y el gráfico diario sí incluyen su tráfico.",
+    "limited": "Google limita las filas que devuelve. Es posible que falten algunas URL en estas comparaciones.",
+    "comparison": "Google y el último rastreo",
+    "noCrawl": "Ejecuta un rastreo completo para compararlo con los datos de Search Console.",
+    "comparedCrawl": "Rastreo del {date}",
+    "url": "URL",
+    "withClicks": "{count, plural, one {# clic} other {# clics}}",
+    "withImpressions": "{count, plural, one {# impresión} other {# impresiones}}",
+    "httpStatus": "HTTP {status}",
+    "googleCanonical": "Google ha elegido {url}",
+    "userCanonical": "Canónica declarada: {url}",
+    "unknown": "Desconocido",
+    "emptyPage": "No hay filas en esta página.",
+    "noObservedMatches": "No hay coincidencias en los datos disponibles.",
+    "unknownMetrics": "Se desconoce el rendimiento de esta URL en la búsqueda.",
+    "noReportedImpressions": "Google no ha informado de impresiones para esta URL en el periodo.",
+    "inspectedAt": "Inspección del {date}",
+    "notInspected": "Aún no se ha inspeccionado",
+    "inspectionRefused": "Google rechazó inspeccionar esta URL el {date} (HTTP {status}). Se volverá a intentar pasados 7 días.",
+    "outsideProperty": "Fuera de la propiedad vinculada",
+    "metrics": {
+      "clicks": "Clics",
+      "impressions": "Impresiones",
+      "ctr": "CTR",
+      "position": "Posición media"
+    },
+    "checks": {
+      "risk": "Tráfico en riesgo",
+      "canonical": "Google ha elegido otra URL canónica",
+      "not-indexed": "Indexables que Google no ha indexado",
+      "missing": "URL de Google sin coincidencia en el rastreo",
+      "orphan": "URL huérfanas con tráfico"
+    },
+    "evidence": {
+      "risk": "Qué observó el rastreo",
+      "canonical": "URL canónicas según la inspección",
+      "not-indexed": "Estado de cobertura según Google",
+      "missing": "Impresiones y cobertura del rastreo",
+      "orphan": "Tráfico en el periodo actual"
+    },
+    "coverage": {
+      "not-found": "No se encontró en este rastreo",
+      "unknown": "No se ha podido verificar la cobertura del rastreo",
+      "incomplete": "El rastreo quedó incompleto",
+      "scope": "Fuera del ámbito de rutas del rastreo",
+      "depth": "El límite de profundidad del rastreo puede haber impedido el descubrimiento",
+      "excluded": "Excluida por las reglas de auditoría del rastreo"
+    },
+    "blockers": {
+      "no-response": "Sin respuesta",
+      "redirect": "Redirección",
+      "noindex": "Noindex",
+      "canonical": "La canónica apunta a otra URL",
+      "robots": "Bloqueada por robots.txt"
+    },
+    "comparisonChanged": "El rastreo o los datos sincronizados han cambiado mientras se cargaba la página. Actualízala para ver la comparación actual."
   }
 }

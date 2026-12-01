@@ -13,8 +13,9 @@ const int = (def: number, min = 1) => z.coerce.number().int().min(min).default(d
 
 export const commonEnvSchema = z.object({
   /**
-   * For staging copies of a production database: the worker fires no schedules, runs no periodic
-   * refreshers or update checks and sends no email. Manual actions from the UI still run.
+   * For staging copies of a production database: the worker fires no schedules (crawls or
+   * backups), runs no periodic refreshers or update checks and sends no email. Manual actions from
+   * the UI still run.
    */
   SEOTOOLS_PAUSE_AUTOMATION: bool.default(false),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -74,6 +75,15 @@ export const workerEnvSchema = commonEnvSchema.extend({
   BETTER_AUTH_URL: z.string().url().optional(),
 })
 
+/**
+ * What `restore.mjs` reads: only which database to restore. It must run in a container that has
+ * nothing but the installation's volume, so it asks for no secret.
+ */
+export const restoreEnvSchema = commonEnvSchema.pick({
+  DATABASE_URL: true,
+  DATABASE_DIALECT: true,
+})
+
 export const bootstrapEnvSchema = commonEnvSchema.extend({
   RUN_MIGRATIONS: bool.default(true),
 })
@@ -124,6 +134,7 @@ export function parseWorkerEnv(source: Source = process.env) {
   )
   return { ...parse(workerEnvSchema, source), legacyCapacityVariables }
 }
+export const parseRestoreEnv = (source: Source = process.env) => parse(restoreEnvSchema, source)
 export const parseBootstrapEnv = (source: Source = process.env) => parse(bootstrapEnvSchema, source)
 
 /** The version comes from the code (`package.json`); the channel and the commit from the image. */

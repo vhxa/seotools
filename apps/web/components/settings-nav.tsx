@@ -4,6 +4,7 @@ import {
   BellIcon,
   CalendarClockIcon,
   RadarIcon,
+  SearchIcon,
   ShieldCheckIcon,
   StarIcon,
   type LucideIcon,
@@ -15,13 +16,14 @@ import { cn } from '@/lib/utils'
 
 /** The sections of a domain's settings. Each one is a route under `/domains/[host]/settings`. */
 const SECTIONS: readonly {
-  id: 'crawl' | 'schedules' | 'audit' | 'priority' | 'alerts'
+  id: 'crawl' | 'schedules' | 'audit' | 'priority' | 'alerts' | 'search-console'
   icon: LucideIcon
 }[] = [
   { id: 'crawl', icon: RadarIcon },
   { id: 'schedules', icon: CalendarClockIcon },
   { id: 'audit', icon: ShieldCheckIcon },
   { id: 'priority', icon: StarIcon },
+  { id: 'search-console', icon: SearchIcon },
   { id: 'alerts', icon: BellIcon },
 ]
 

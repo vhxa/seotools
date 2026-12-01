@@ -1,3 +1,4 @@
+import type { SearchConsoleRepository } from './search-console'
 import type { CrawlCapacityMetrics } from '@seotools/core/capacity'
 import type { CapacityRepository } from './capacity'
 import type { CrawlDiscoverySettings } from '@seotools/core/crawl/discovery'
@@ -15,6 +16,8 @@ import type {
   BuildInfo,
   AlertKind,
   AlertLocale,
+  BackupStatus,
+  BackupTrigger,
   MailKind,
   MailStatus,
   UserRole,
@@ -58,7 +61,7 @@ import type {
   Job,
   JobStatus,
   LinkDirection,
-  SettingsStore,
+  AtomicSettingsStore,
   StatusFilter,
   PagesByWorstIssue,
   PagesWithType,
@@ -618,6 +621,12 @@ export interface CrawlUrlQuery {
    */
   issue?: string
   /**
+   * With `issue`: only the URLs where it is pending, the ones `issueCounts().pages` counts. A
+   * search-result finding on a URL the analysis saw as not indexable is secondary
+   * (`isSecondaryFinding`) and left out; a URL whose indexability is unknown or not recorded stays.
+   */
+  pendingIssue?: boolean
+  /**
    * Only URLs with a finding a rule accepts: this issue, or any (`ANY_ACCEPTED`). Like `issue`, the
    * `view` is ignored.
    */
@@ -1077,6 +1086,15 @@ export interface CrawlRepository {
   issueCategoryCounts(crawlId: string): Promise<{ category: string; pages: number }[]>
   /** The issues of these URLs of a crawl. URLs without issues have no entry. */
   issuesOf(crawlId: string, urlHashes: string[]): Promise<CrawlUrlIssue[]>
+  /**
+   * The URLs of a crawl by URL hash after `after`: keyset paging on the primary key (an index
+   * range scan, never a sort), a bounded batch at a time.
+   */
+  urlsByHash(
+    crawlId: string,
+    after: string | null,
+    limit: number,
+  ): Promise<{ urlHash: string; url: string }[]>
   /** For each issue a rule accepts in a crawl, how many URLs it accepts it on. */
   acceptedCounts(crawlId: string): Promise<{ issue: string; pages: number }[]>
   /** The findings rules accept on these URLs of a crawl. */
@@ -1898,15 +1916,138 @@ export interface IncidentRepository {
   release(incidentId: string, userId: string, stage: IncidentStage): Promise<void>
   prune(before: Date): Promise<void>
 }
+/** The languages a shared report can be shown in. */
+export const REPORT_LINK_LOCALES = ['en', 'es'] as const
+export type ReportLinkLocale = (typeof REPORT_LINK_LOCALES)[number]
+/** The orders a shared report's "Fix first" list can keep (the web's `ISSUE_ORDERS`). */
+export const REPORT_LINK_ORDERS = ['importance', 'pages', 'clicks'] as const
+export type ReportLinkOrder = (typeof REPORT_LINK_ORDERS)[number]
+
+/** A link that shows a domain's report without an account. Its token is never stored. */
+export interface ReportLink {
+  id: string
+  domainId: string
+  locale: ReportLinkLocale
+  /** The order of its "Fix first" list. */
+  issueOrder: ReportLinkOrder
+  /** Who made it; `null` once that account was deleted. */
+  createdBy: { id: string; name: string } | null
+  createdAt: Date
+  expiresAt: Date
+  revokedAt: Date | null
+  lastViewedAt: Date | null
+  views: number
+}
+
+export interface ReportLinkRepository {
+  /** Stores a new link. Rejects if the hash is taken (never, with 32 random bytes). */
+  create(input: {
+    id: string
+    domainId: string
+    tokenHash: string
+    locale: ReportLinkLocale
+    issueOrder?: ReportLinkOrder
+    createdBy: string
+    expiresAt: Date
+    now?: Date
+  }): Promise<ReportLink>
+  /** The domain's links, newest first, whatever their state. */
+  list(domainId: string): Promise<ReportLink[]>
+  /**
+   * Stops a link of this domain from working. `false`: the domain has no such link, or it was
+   * already revoked (and nothing changed).
+   */
+  revoke(input: { domainId: string; id: string; now: Date }): Promise<boolean>
+  /**
+   * The link a token hash opens, while it works: not revoked, not expired and its domain not
+   * archived; anything else is `null`, all alike. Counts the view in the same statement.
+   */
+  open(input: { tokenHash: string; now: Date }): Promise<ReportLink | null>
+}
+
+/** One attempt to back up a SQLite database that has ended. The copy itself is a file. */
+export interface Backup {
+  id: string
+  /** `null` when it failed: no file was left. */
+  fileName: string | null
+  /** Bytes of the verified copy, `null` when it failed. */
+  size: number | null
+  createdAt: Date
+  finishedAt: Date
+  status: BackupStatus
+  /** Bounded, one line; `null` when it succeeded. */
+  error: string | null
+  trigger: BackupTrigger
+  /** The version of seotools that made it. */
+  appVersion: string
+  /** Migrations applied in the copy, `null` when it failed. */
+  migrations: number | null
+}
+
+export type NewBackup = Omit<Backup, 'id'>
+
+/** A backup that is waiting for the worker or being made. */
+export interface ActiveBackup {
+  status: 'pending' | 'running'
+  trigger: BackupTrigger
+}
+
+export interface BackupRepository {
+  /** Queues a backup. `false`, and nothing changes, when one is already queued or running. */
+  request(trigger: BackupTrigger): Promise<boolean>
+  active(): Promise<ActiveBackup | null>
+  add(backup: NewBackup): Promise<Backup>
+  get(id: string): Promise<Backup | null>
+  /** Every backup recorded as successful, newest first. */
+  successful(): Promise<Backup[]>
+  /** The newest failed attempts, newest first. */
+  failed(limit: number): Promise<Backup[]>
+  /** The newest with this status (and trigger), leaving out any dated after `notAfter`. */
+  latest(filter: {
+    status: BackupStatus
+    trigger?: BackupTrigger
+    notAfter?: Date
+  }): Promise<Backup | null>
+  /** Forgets a backup. Its file, if any, is the caller's to delete. `false` when unknown. */
+  remove(id: string): Promise<boolean>
+  /** Forgets the failed attempts made before `before`. Returns how many. */
+  pruneFailed(before: Date): Promise<number>
+}
+
+/** What `issueTraffic` stores for a crawl: a key and the summary it was worked out for. */
+export interface IssueTrafficRepository {
+  get(crawlId: string): Promise<{ key: string; summary: string } | null>
+  /**
+   * Stores it only while every input it was worked out from is still current, checked in the
+   * transaction that writes: the crawl not pruned and still at `analysisToken`, the domain still
+   * linked to `property`, and `snapshotId` still its newest published snapshot. `false` otherwise,
+   * and nothing is written: a delayed writer never replaces newer figures.
+   */
+  save(input: {
+    crawlId: string
+    domainId: string
+    analysisToken: string | null
+    property: string
+    snapshotId: string
+    key: string
+    summary: string
+    now?: Date
+  }): Promise<boolean>
+}
+
 export interface Database {
+  readonly issueTraffic: IssueTrafficRepository
+  readonly reportLinks: ReportLinkRepository
+  readonly backups: BackupRepository
   readonly incidents: IncidentRepository
   readonly userPreferences: UserPreferencesRepository
+  readonly searchConsole: SearchConsoleRepository
   readonly vitals: VitalsRepository
   readonly dialect: Dialect
   readonly jobs: JobRepository
   readonly heartbeats: HeartbeatRepository
   readonly capacity: CapacityRepository
-  readonly settings: SettingsStore
+  readonly settings: AtomicSettingsStore
   readonly admin: AdminRepository
   readonly users: UserRepository
   readonly mail: MailRepository

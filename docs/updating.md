@@ -98,7 +98,10 @@ updating. A bind mount used only to read a backup at `/backup` is separate from 
    [`CHANGELOG.md`](../CHANGELOG.md). Look for **Breaking** and **Upgrade notes**. Say no to an
    update you have not read.
 2. **Take a backup** and check you can read it ([Backups and restore](#backups-and-restore)). It
-   is the only way back once the new version has migrated your database.
+   is the only way back once the new version has migrated your database. With SQLite, from 0.11 on,
+   **Administration → Backups → Back up now** makes it: **download it**, because later scheduled
+   backups are of the migrated database and soon take its place. Updating from 0.10 or earlier, use
+   the command below.
 3. **Keep your secrets**: `BETTER_AUTH_SECRET` and, if you set it, `SETTINGS_ENCRYPTION_KEY` must be
    the same after the update.
 4. Note what runs now (`curl http://localhost:3000/api/health`).
@@ -107,6 +110,13 @@ updating. A bind mount used only to read a backup at `/backup` is separate from 
    resumes from its stored queue.
 
 ## What an update does
+
+When updating from 0.10 to 0.11 on SQLite, the worker starts making a backup of the database every
+day, in `/data/backups`, keeping 3: the first as soon as it starts. Check that the volume has room
+(about 4 times the size of the database besides the database itself), or turn them off in
+**Administration → Backups**. They are copies of the migrated database: going back to 0.10 requires
+the backup you made before updating. See [backups.md](backups.md). With PostgreSQL nothing is
+scheduled.
 
 When updating from 0.9 to 0.10, the migration removes saved finding decisions and their notes.
 The worker analyses retained crawls again from stored observations. Previously dismissed findings
@@ -308,8 +318,9 @@ only when no incompatible database change committed (for example a connection fa
 migration), and the target supports the stored data. A successful startup of an old image is
 not evidence of compatibility.
 
-Stop every app/worker instance, restore the pre-update database and original keys, select the
-previous image, then start and verify login, settings and a known crawl. Writes since the backup
+Stop every app/worker instance, restore the pre-update database
+([Backups and restore](#backups-and-restore)) and original keys, select the previous image, then
+start and verify login, settings and a known crawl. Writes since the backup
 are lost. Dokploy's image rollback does not restore the database.
 
 ## If nobody can sign in
@@ -331,6 +342,11 @@ does not open registration. The link is printed to your terminal and not to the 
 treat it as a password. Setting the password signs that account out everywhere.
 
 ## Backups and restore
+
+From 0.11, a SQLite installation backs its database up by itself and lists the copies in
+**Administration → Backups**; [backups.md](backups.md) explains them, how to copy them elsewhere
+and how to restore one. The commands below are for versions before 0.11, for a backup taken from the
+command line, and for PostgreSQL.
 
 Back up **the database and your secrets** (`BETTER_AUTH_SECRET`, `SETTINGS_ENCRYPTION_KEY`, and the
 `.env` or the environment of the Dokploy application). Keep a protected copy outside the container and outside the database backup.
@@ -373,8 +389,15 @@ then `docker cp <container>:/data/pre-update.db ./pre-update.db`. Its Volume Bac
 copy the stopped application's entire volume; verify the stop occurred and rehearse a restore.
 Also back up the application's Environment values securely.
 
-Restore into a fresh volume, with all writers stopped. Replace the volume name below with your
-Compose project's or Dokploy application's actual volume. Never overlay an old WAL:
+**Restoring:** if you have an image of 0.11 or later, use its `restore.mjs`
+([backups.md](backups.md#restore-a-backup-sqlite)). It also takes the file made by the command
+above. That includes **going back to an earlier version**: restore the backup you took before
+updating with the newer image's command, **without its last line, which would start the newer image
+and migrate the restored database again**; then select the earlier image and start it.
+
+Without such an image (going back from 0.10 to 0.9, say), restore into a fresh volume, with all
+writers stopped. Replace the volume name below with your Compose project's or Dokploy application's
+actual volume. Never overlay an old WAL:
 
 ```bash
 docker compose stop seotools

@@ -17,6 +17,15 @@ export interface SettingsStore {
   delete(key: string): Promise<void>
 }
 
+/** An atomic edit of a setting read earlier, including inserting an absent setting. */
+export interface AtomicSettingsStore extends SettingsStore {
+  compareAndSet(
+    key: string,
+    previous: StoredSetting | null,
+    next: StoredSetting | null,
+  ): Promise<boolean>
+}
+
 /** Typed JSON settings on top of a store, with optional at-rest encryption. */
 export function createSettings(store: SettingsStore, secret: string) {
   async function getJson<S extends z.ZodType>(key: string, schema: S): Promise<z.infer<S> | null> {

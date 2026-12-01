@@ -1,3 +1,4 @@
+import { searchConsoleFixture } from './search-console'
 import {
   emptyVitals,
   DEFAULT_CRAWL_SETTINGS,
@@ -93,6 +94,40 @@ export function describeLifecycle(
       })
       const url = `https://${host}/`
       const other = `https://${host}/about`
+      const fixture = await searchConsoleFixture(db, domainId, url)
+      await db.jobs.claim({
+        workerId: fixture.workerId,
+        now: fixture.now,
+        limit: 1,
+        types: ['search-console.sync'],
+      })
+      const snapshot = {
+        id: fixture.jobId,
+        domainId,
+        property: fixture.property,
+        finalDay: '2026-03-01',
+        currentStart: '2026-02-02',
+        previousStart: '2026-01-05',
+        previousEnd: '2026-02-01',
+        startedAt: fixture.now,
+        fetchedAt: null,
+        currentRows: 0,
+        outside: 0,
+        truncated: false,
+      }
+      await db.searchConsole.write(fixture.lease, {
+        snapshot,
+        daily: [{ day: snapshot.finalDay, ...fixture.metrics }],
+        page: {
+          id: snapshot.id,
+          rows: [fixture.page],
+          outside: 0,
+          truncated: false,
+        },
+        inspection: { ...fixture.page, inspectedAt: fixture.now, result: { verdict: 'PASS' } },
+        publish: snapshot.id,
+      })
+      await db.jobs.complete({ id: fixture.jobId, workerId: fixture.workerId })
       await db.crawls.saveSettings(domainId, { ...DEFAULT_CRAWL_SETTINGS, concurrency: 3 })
       await db.crawls.saveRequestSecrets(domainId, 'v1:ciphertext')
       const member = await db.users.create({
@@ -101,6 +136,14 @@ export function describeLifecycle(
         role: 'member',
       })
       await db.users.setGrants(member.id, [{ role: 'viewer', companyId: null, domainId }])
+      await db.reportLinks.create({
+        id: `report-${host}`,
+        domainId,
+        tokenHash: `hash-${host}`,
+        locale: 'en',
+        createdBy: member.id,
+        expiresAt: new Date(Date.now() + DAY),
+      })
       await db.crawlSchedules.save({
         ...recurrence,
         domainId,
@@ -319,6 +362,18 @@ export function describeLifecycle(
       })
       // What changed since the crawl before, as the worker stores it.
       await db.crawls.saveChangeSummary({ targetId: crawl.id, key: 'key', summary: '{}' })
+      // The Search Console traffic of its issues, as the worker stores it.
+      expect(
+        await db.issueTraffic.save({
+          crawlId: crawl.id,
+          domainId,
+          analysisToken: (await db.crawls.get(crawl.id))!.analysisToken ?? null,
+          property: (await db.searchConsole.latestSnapshot(domainId))!.property,
+          snapshotId: (await db.searchConsole.latestSnapshot(domainId))!.id,
+          key: 'key',
+          summary: '{}',
+        }),
+      ).toBe(true)
       await db.alerts.save({
         userId: member.id,
         locale: 'en',
