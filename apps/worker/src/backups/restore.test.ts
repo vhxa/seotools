@@ -836,13 +836,42 @@ describe('where there is no database', () => {
     await expectUntouched(restore({ newInstallation: true }), /not a new installation/)
   })
 
-  it('keeps the log a deleted database left, and never applies it to the backup', async () => {
-    const log = readFileSync(`${databaseFile}-wal`)
+  const orphan = Buffer.from('the last writes of a database that is gone')
+
+  it.each(SIDECARS)(
+    'is refused beside an orphan %s, before the backup is read, and it is left alone',
+    async (suffix) => {
+      empty()
+      writeFileSync(`${databaseFile}${suffix}`, orphan)
+      const stream = Readable.from([readFileSync(backupFile)])
+
+      await expect(restore({ newInstallation: true, source: { stream } })).rejects.toThrow(
+        new RegExp(
+          `leftover files of an earlier database.*\\(seotools\\.db${suffix}\\).*move them away first`,
+          's',
+        ),
+      )
+
+      expect(stream.readableDidRead).toBe(false)
+      expect(readdirSync(data)).toEqual([`seotools.db${suffix}`])
+      expect(readFileSync(`${databaseFile}${suffix}`).equals(orphan)).toBe(true)
+    },
+  )
+
+  it('is refused beside a link where a log would be, even one that points nowhere', async () => {
+    empty()
+    symlinkSync(join(root, 'nowhere'), `${databaseFile}-wal`)
+    await expect(restore({ newInstallation: true })).rejects.toThrow(/move them away first/)
+    expect(lstatSync(`${databaseFile}-wal`).isSymbolicLink()).toBe(true)
+  })
+
+  it('is restored once the leftover files are moved away', async () => {
     rmSync(databaseFile)
-    const result = await restore({ newInstallation: true })
-    expect(result.rollback?.kind).toBe('as-it-was')
-    expect(readFileSync(join(result.rollback!.directory, 'seotools.db-wal')).equals(log)).toBe(true)
-    for (const suffix of SIDECARS) expect(existsSync(`${databaseFile}${suffix}`)).toBe(false)
+    await expect(restore({ newInstallation: true })).rejects.toThrow(/-wal, seotools\.db-shm/)
+    for (const suffix of ['-wal', '-shm']) {
+      renameSync(`${databaseFile}${suffix}`, join(root, `moved${suffix}`))
+    }
+    expect((await restore({ newInstallation: true })).rollback).toBeNull()
     expect(contents(databaseFile)).toEqual(contents(backupFile))
   })
 })
@@ -911,6 +940,37 @@ describe('something else on the volume while restoring', () => {
     expect(files()).toEqual(intruder)
     expect(rollbackFolders()).toEqual([])
     expect(strays()).toEqual([])
+  })
+
+  it('cannot be overwritten even if only its file arrives, after the last look', async () => {
+    emptyVolume()
+    const intruder = readFileSync(join(template, 'seotools.db'))
+    await expect(
+      restore({
+        newInstallation: true,
+        steps: { beforeReplacing: () => writeFileSync(databaseFile, intruder) },
+      }),
+    ).rejects.toThrow(/A database appeared.*left as it is/)
+    expect(readFileSync(databaseFile).equals(intruder)).toBe(true)
+    expect(readdirSync(data)).toEqual(['seotools.db'])
+  })
+
+  it('a log that arrives while the backup streams in is not published beside it', async () => {
+    emptyVolume()
+    const bytes = readFileSync(backupFile)
+    const log = readFileSync(join(template, 'seotools.db-wal'))
+    const stream = Readable.from(
+      (async function* () {
+        yield bytes.subarray(0, 8192)
+        writeFileSync(`${databaseFile}-wal`, log)
+        yield bytes.subarray(8192)
+      })(),
+    )
+    await expect(restore({ source: { stream }, newInstallation: true })).rejects.toThrow(
+      /seotools\.db-wal appeared or changed/,
+    )
+    expect(readdirSync(data)).toEqual(['seotools.db-wal'])
+    expect(readFileSync(`${databaseFile}-wal`).equals(log)).toBe(true)
   })
 
   it('a database that disappears while the backup streams in stops the restore', async () => {

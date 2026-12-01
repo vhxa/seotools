@@ -42,7 +42,8 @@ import BetterSqlite3 from 'better-sqlite3'
  * never one a killed run left half made.
  *
  * Two restores never run at once (`.seotools-restore.lock` beside the database). Where there is no
- * database, the backup takes its name with an operation that fails if anything has it by then.
+ * database, there must be no log of one either, and the backup takes its name with an operation that
+ * fails if anything has it by then: on that path, nothing at the database's names is ever removed.
  */
 
 export const RESTORE_USAGE = `Usage: restore.mjs [--new-installation] [--replace-damaged] <backup file | ->
@@ -578,6 +579,20 @@ async function restoreUnderLock(
         'without --new-installation, and it will be kept in a before-restore folder.',
     )
   }
+  // A log with no database may hold its last writes, and SQLite would apply it to the backup.
+  if (!current) {
+    const beside = await lookBeside(databaseFile)
+    const orphans = SIDECARS.filter((_, i) => beside[i]).map(
+      (suffix) => `${basename(databaseFile)}${suffix}`,
+    )
+    if (orphans.length > 0) {
+      throw new RestoreRefusedError(
+        `There is no database at ${databaseFile}, but there are leftover files of an earlier ` +
+          `database beside it (${orphans.join(', ')}): move them away first, to another folder, ` +
+          'then run this again. Keep them: they may hold the last writes of that database.',
+      )
+    }
+  }
   const owner = current ?? (await stat(parent))
   /** Run as root, what is made belongs to whoever the database belonged to, or the app is locked out. */
   const handOver = async (path: string) => {
@@ -622,8 +637,9 @@ async function restoreUnderLock(
         damage = describe(error)
       }
     }
-    // What is beside the database now that SQLite has opened it: it is what gets saved.
-    const held = await lookBeside(databaseFile)
+    // What is beside the database now that SQLite has opened it: it is what gets saved. Where
+    // there is no database there was nothing, and nothing may have arrived.
+    const held = current ? await lookBeside(databaseFile) : SIDECARS.map(() => null)
     if (live) {
       const folder = await createRollbackFolder(parent, now())
       try {
@@ -647,8 +663,8 @@ async function restoreUnderLock(
           'files are then kept as they are in a before-restore folder.',
       )
     }
-    // A damaged database, or the log a deleted one left behind: kept as found.
-    if (damage !== null || (!current && held.some(Boolean))) {
+    // A damaged database: kept as found.
+    if (damage !== null) {
       const folder = await createRollbackFolder(parent, now())
       try {
         await copyFilesAsTheyAre(databaseFile, folder.partial)
@@ -703,13 +719,10 @@ async function restoreUnderLock(
     }
     try {
       // An old log must be gone before the new database takes the name, or SQLite would apply it.
-      // Where there was no database, only the logs found then, and kept, are removed: any other
-      // belongs to a database that has appeared since.
-      const obsolete = current ? SIDECARS : SIDECARS.filter((_, i) => held[i])
-      if (!current && obsolete.length > 0 && (await find(databaseFile))) {
-        throw appeared(databaseFile)
+      // Where there was no database, nothing is removed: whatever is there is someone else's.
+      if (current) {
+        for (const suffix of SIDECARS) await rm(`${databaseFile}${suffix}`, { force: true })
       }
-      for (const suffix of obsolete) await rm(`${databaseFile}${suffix}`, { force: true })
       if (steps.replace) await steps.replace(staged, databaseFile)
       else if (current) await rename(staged, databaseFile)
       else await publishNew(staged, databaseFile)

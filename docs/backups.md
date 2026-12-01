@@ -155,7 +155,9 @@ docker compose up -d seotools
 
 A new server, where seotools has never started. The command refuses to restore where there is no
 database unless you say this is such a case, so that a wrong volume or `DATABASE_URL` cannot pass
-for a successful restore:
+for a successful restore. It also refuses if a `-wal`, `-shm` or `-journal` file of an earlier
+database is there without it: move those files to another folder first, and keep them, since they may
+hold that database's last writes.
 
 ```bash
 docker compose run --rm --no-deps -T --entrypoint node seotools \
