@@ -41,8 +41,9 @@ which moves the entries of `[Unreleased]` into the new version.
   and in the app the whole property, labelled as such). It prints, or saves as PDF, from the
   browser, without the app around it.
 - **Shared report links**: editors can give a client a link (`/r/<token>`) that shows the report
-  without an account, in English or Spanish and in the order chosen, for 7, 30 or 90 days, see how
-  often it was opened and revoke it. It shows the Search Console figures of the domain's own pages,
+  without an account, in English or Spanish and in the order chosen (one ordered by clicks shows
+  the importance order, and says so, while the Search Console figures are not available), for 7,
+  30 or 90 days, see how often it was opened and revoke it. It shows the Search Console figures of the domain's own pages,
   never the property or other subdomains. Only a hash of the token is stored; see [docs/reports.md](docs/reports.md).
 - Connect Google Search Console to see final search performance and URL inspections and compare
   Google's data with the latest full crawl. See the [setup guide](docs/search-console.md).
