@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import {
+  appendFileSync,
   chmodSync,
   closeSync,
   copyFileSync,
@@ -965,6 +966,117 @@ describe('something else on the volume while restoring', () => {
     writeFileSync(backupFile, 'nonsense')
     await expect(restore()).rejects.toThrow(/not a SQLite database/)
     expect(strays()).toEqual([])
+  })
+})
+
+describe('files that change beside the database during the swap', () => {
+  /** A write-ahead log that SQLite would apply to the backup: rows written after it was made. */
+  const laterLog = () => readFileSync(join(template, 'seotools.db-wal'))
+  const changed = (name: string) =>
+    new RegExp(`seotools\\.db${name} appeared or changed beside .* while restoring.*something else`)
+  const wal = () => `${databaseFile}-wal`
+
+  it('a log that appears where there was no database is never published beside the backup', async () => {
+    rmSync(data, { recursive: true })
+    mkdirSync(data)
+
+    await expect(
+      restore({
+        newInstallation: true,
+        steps: { beforeReplacing: () => writeFileSync(wal(), laterLog()) },
+      }),
+    ).rejects.toThrow(changed('-wal'))
+
+    expect(existsSync(databaseFile)).toBe(false)
+    expect(readFileSync(wal()).equals(laterLog())).toBe(true)
+    expect(readdirSync(data)).toEqual(['seotools.db-wal'])
+  })
+
+  /** The current database as one file with no log, as a copy made by hand can be left. */
+  const asOneFile = () => {
+    sql(databaseFile, (database) => database.pragma('journal_mode = DELETE'))
+    for (const suffix of SIDECARS) expect(existsSync(`${databaseFile}${suffix}`)).toBe(false)
+  }
+
+  it.each(['-wal', '-journal', '-shm'])(
+    'a %s that appears beside the database stops the restore, and is not deleted',
+    async (suffix) => {
+      asOneFile()
+      const bytes = readFileSync(databaseFile)
+      const arrived = Buffer.from('written by someone else')
+
+      await expect(
+        restore({
+          steps: { beforeReplacing: () => writeFileSync(`${databaseFile}${suffix}`, arrived) },
+        }),
+      ).rejects.toThrow(changed(suffix))
+
+      expect(readFileSync(databaseFile).equals(bytes)).toBe(true)
+      expect(readFileSync(`${databaseFile}${suffix}`).equals(arrived)).toBe(true)
+    },
+  )
+
+  it.each<[string, () => void]>([
+    ['is written to', () => appendFileSync(wal(), Buffer.alloc(32, 1))],
+    [
+      'is another file',
+      () => {
+        writeFileSync(`${wal()}.new`, laterLog())
+        renameSync(`${wal()}.new`, wal())
+      },
+    ],
+    ['is gone', () => rmSync(wal())],
+  ])('stops when the log SQLite has open %s, and replaces nothing', async (_, change) => {
+    const before = contents(databaseFile)
+    const inode = statSync(databaseFile).ino
+
+    const attempt = restore({ steps: { beforeReplacing: change } })
+
+    await expect(attempt).rejects.toThrow(changed('-wal'))
+    await expect(attempt).rejects.toThrow(/copy of the database made just before is kept in /)
+    expect(statSync(databaseFile).ino).toBe(inode)
+    expect(contents(join(data, rollbackFolders()[0]!, 'seotools.db'))).toEqual(before)
+    expect(contents(databaseFile)).not.toEqual(contents(backupFile))
+  })
+
+  it.each(['-wal', '-journal'])(
+    'looks again once SQLite has closed: a %s that arrives then stops it too',
+    async (suffix) => {
+      const arrived = Buffer.from('written by someone else')
+      const before = contents(databaseFile)
+
+      await expect(
+        restore({
+          steps: { afterClosing: () => writeFileSync(`${databaseFile}${suffix}`, arrived) },
+        }),
+      ).rejects.toThrow(suffix === '-wal' ? /write-ahead log|appeared or changed/ : changed(suffix))
+
+      expect(readFileSync(`${databaseFile}${suffix}`).equals(arrived)).toBe(true)
+      rmSync(`${databaseFile}${suffix}`)
+      expect(contents(databaseFile)).toEqual(before)
+    },
+  )
+
+  it('an empty log that arrives once SQLite has closed is not taken for its own', async () => {
+    await expect(
+      restore({ steps: { afterClosing: () => writeFileSync(wal(), '') } }),
+    ).rejects.toThrow(changed('-wal'))
+    expect(hasLaterWrite(databaseFile)).toBe(true)
+  })
+
+  it('a log that appears beside a damaged database is not deleted unsaved', async () => {
+    for (const suffix of ['-wal', '-shm']) rmSync(`${databaseFile}${suffix}`)
+    writeFileSync(databaseFile, Buffer.alloc(8192, 0xcd))
+
+    await expect(
+      restore({
+        replaceDamaged: true,
+        steps: { beforeReplacing: () => writeFileSync(wal(), laterLog()) },
+      }),
+    ).rejects.toThrow(changed('-wal'))
+
+    expect(readFileSync(databaseFile).equals(Buffer.alloc(8192, 0xcd))).toBe(true)
+    expect(readFileSync(wal()).equals(laterLog())).toBe(true)
   })
 })
 

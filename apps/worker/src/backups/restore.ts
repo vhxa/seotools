@@ -118,6 +118,7 @@ export interface RestoreOptions extends Omit<RestoreArgs, 'source'> {
   steps?: {
     copyCurrent?: (database: BetterSqlite3.Database, destination: string) => Promise<void>
     beforeReplacing?: () => void | Promise<void>
+    afterClosing?: () => void | Promise<void>
     replace?: (staged: string, databaseFile: string) => Promise<void>
   }
 }
@@ -156,6 +157,25 @@ async function find(path: string) {
     throw error
   }
 }
+
+/** A file as it stands: which one it is, and what its size and last write say it holds. */
+interface Seen {
+  file: string
+  holds: string
+}
+
+async function look(path: string): Promise<Seen | null> {
+  try {
+    const found = await lstat(path, { bigint: true })
+    return { file: `${found.dev}:${found.ino}`, holds: `${found.size}:${found.mtimeNs}` }
+  } catch (error) {
+    if (codeOf(error) === 'ENOENT') return null
+    throw error
+  }
+}
+
+const lookBeside = (databaseFile: string) =>
+  Promise.all(SIDECARS.map((suffix) => look(`${databaseFile}${suffix}`)))
 
 async function sync(path: string) {
   const handle = await open(path, 'r')
@@ -389,6 +409,32 @@ async function refuseLinkedDatabase(databaseFile: string) {
   )
 }
 
+/**
+ * What is beside the database must be what was there once it was locked: a log that arrives later
+ * would be applied to the backup, or deleted with nothing having kept it. Once SQLite has closed, it
+ * may have removed some of them; it adds none and changes none.
+ */
+async function refuseChangedSidecars(
+  databaseFile: string,
+  held: (Seen | null)[],
+  { closed, kept }: { closed: boolean; kept: string | undefined },
+) {
+  const now = await lookBeside(databaseFile)
+  const changed = SIDECARS.filter((_, i) => {
+    const before = held[i]
+    const after = now[i]
+    if (!after) return !closed && Boolean(before)
+    return after.file !== before?.file || after.holds !== before.holds
+  })
+  if (changed.length === 0) return
+  const names = changed.map((suffix) => `${basename(databaseFile)}${suffix}`).join(', ')
+  throw new RestoreRefusedError(
+    `${names} appeared or changed beside ${databaseFile} while restoring: something else is ` +
+      'using this folder. Nothing else may touch it while a restore runs. Stop it and run this ' +
+      `again.${kept ? ` The copy of the database made just before is kept in ${kept}.` : ''}`,
+  )
+}
+
 const STAGE_BYTES = 6
 
 /** The name a restore of `database` gives the copy it stages beside it. */
@@ -576,7 +622,8 @@ async function restoreUnderLock(
         damage = describe(error)
       }
     }
-    const leftovers = await Promise.all(SIDECARS.map((suffix) => find(`${databaseFile}${suffix}`)))
+    // What is beside the database now that SQLite has opened it: it is what gets saved.
+    const held = await lookBeside(databaseFile)
     if (live) {
       const folder = await createRollbackFolder(parent, now())
       try {
@@ -601,7 +648,7 @@ async function restoreUnderLock(
       )
     }
     // A damaged database, or the log a deleted one left behind: kept as found.
-    if (damage !== null || (!current && leftovers.some(Boolean))) {
+    if (damage !== null || (!current && held.some(Boolean))) {
       const folder = await createRollbackFolder(parent, now())
       try {
         await copyFilesAsTheyAre(databaseFile, folder.partial)
@@ -631,24 +678,34 @@ async function restoreUnderLock(
     await steps.beforeReplacing?.()
     // Read now: nothing that can fail may follow the swap outside the `try` that says it did.
     const { size } = await stat(staged)
+    const kept = rollback?.directory
+    /** Nothing has been replaced yet, and nothing is if this throws. */
+    const refuseIntrusion = async (closed: boolean) => {
+      await refuseLinkedDatabase(databaseFile)
+      await refuseChangedSidecars(databaseFile, held, { closed, kept })
+    }
 
+    // While SQLite still has the database open, then again once it has closed it.
+    await refuseIntrusion(false)
     if (live) {
       // As the only connection, closing folds the write-ahead log into the file and removes it.
       live.close()
       live = null
+      await steps.afterClosing?.()
       if (damage === null && ((await find(`${databaseFile}-wal`))?.size ?? 0) > 0) {
         throw new RestoreRefusedError(
           'SQLite did not fold the write-ahead log into the database: something else has it ' +
             'open, or the disk is full. Stop seotools and run this again.',
         )
       }
+      // Immediately before publishing.
+      await refuseIntrusion(true)
     }
-    await refuseLinkedDatabase(databaseFile)
     try {
       // An old log must be gone before the new database takes the name, or SQLite would apply it.
       // Where there was no database, only the logs found then, and kept, are removed: any other
       // belongs to a database that has appeared since.
-      const obsolete = current ? SIDECARS : SIDECARS.filter((_, i) => leftovers[i])
+      const obsolete = current ? SIDECARS : SIDECARS.filter((_, i) => held[i])
       if (!current && obsolete.length > 0 && (await find(databaseFile))) {
         throw appeared(databaseFile)
       }
