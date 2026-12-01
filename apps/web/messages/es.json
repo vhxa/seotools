@@ -125,7 +125,8 @@
     "structure": "Estructura",
     "crawlProgress": "{done, number}/{total, number}",
     "processing": "Procesando",
-    "starting": "Iniciando"
+    "starting": "Iniciando",
+    "report": "Informe"
   },
   "ProtectedShell": {
     "skipToContent": "Saltar al contenido principal"
@@ -3877,7 +3878,8 @@
       "search": "Nombre del hallazgo",
       "apply": "Aplicar",
       "allTypes": "Todos los tipos",
-      "allGroups": "Todos los grupos"
+      "allGroups": "Todos los grupos",
+      "order": "Orden"
     },
     "site": {
       "title": "Sitio",
@@ -3898,7 +3900,13 @@
       "cut": "Han cambiado demasiadas URL para contarlas aquí: abre la comparación para verlas."
     },
     "summary": "Resumen",
-    "summaryHint": "{count, plural, one {# URL afectada} other {# URLs afectadas}}"
+    "summaryHint": "{count, plural, one {# URL afectada} other {# URLs afectadas}}",
+    "order": {
+      "importance": "Importancia",
+      "pages": "Páginas afectadas",
+      "pagesTitle": "Por páginas afectadas",
+      "empty": "Nada coincide con estos filtros."
+    }
   },
   "Capacity": {
     "title": "Capacidad",
@@ -4560,5 +4568,110 @@
     "loadingExamples": "Cargando ejemplos",
     "examplesUnavailable": "No se han podido cargar los ejemplos.",
     "examplesTitle": "Ejemplos"
+  },
+  "Report": {
+    "metaTitle": "Informe · {host}",
+    "publicMetaTitle": "Informe SEO · {host}",
+    "title": "Informe",
+    "description": "El último rastreo completo, listo para imprimir o para compartir con un cliente.",
+    "heading": "Informe SEO: {host}",
+    "crawlLine": "Rastreo completo terminado el {date} ({mode})",
+    "generated": "Informe generado el {date}",
+    "noCrawl": "Este dominio aún no tiene un rastreo completo con resultados. El informe aparecerá cuando termine uno.",
+    "incomplete": "El rastreo se detuvo en su límite tras {urls, number} URL: estas cifras no cubren todo el sitio.",
+    "pruned": "Ya no se conservan los resultados detallados de este rastreo. Solo quedan sus cifras.",
+    "notChecked": "Este rastreo no se revisó en busca de problemas. Hace falta un nuevo rastreo completo para el resto del informe.",
+    "stale": "Los hallazgos se están actualizando con las reglas de auditoría actuales. La lista de lo que hay que corregir primero aparecerá cuando termine.",
+    "summary": "Resumen",
+    "print": "Imprimir o guardar como PDF",
+    "changes": {
+      "title": "Cambios desde el rastreo completo anterior",
+      "since": "Comparado con el rastreo completo del {date}.",
+      "notComparable": "Los dos rastreos no midieron lo mismo, así que no se muestra ninguna diferencia:",
+      "findingsUnknown": "Los hallazgos no se pueden comparar con ese rastreo:",
+      "noChanges": "Ningún hallazgo es nuevo, ha vuelto ni se ha resuelto entre los problemas que se pueden comparar.",
+      "counted": "Contado en URL. Solo se cuentan los cambios que ambos rastreos pudieron observar.",
+      "unknown": "{count, plural, one {# tipo de problema no se puede comparar con ese rastreo y no se cuenta} other {# tipos de problema no se pueden comparar con ese rastreo y no se cuentan}} arriba:",
+      "cut": "cambiaron demasiadas URL para contarlas todas",
+      "columns": {
+        "issue": "Problema",
+        "new": "Nuevos",
+        "reappeared": "Han vuelto",
+        "resolved": "Resueltos"
+      },
+      "first": "Es el primer rastreo completo con resultados: todavía no hay con qué compararlo.",
+      "noBase": "No hay un rastreo completo anterior que terminara y conserve sus resultados con el que compararlo.",
+      "ignoredParameters": "Cambiaron los parámetros de consulta ignorados",
+      "pending": "La comparación con ese rastreo todavía no está disponible."
+    },
+    "fixFirst": {
+      "title": "Corregir primero",
+      "description": "Hasta {count} tipos de problema, los más importantes primero, con las URL a las que afecta cada uno y algunos ejemplos.",
+      "empty": "Este rastreo no registró hallazgos que corregir.",
+      "pages": "{count, plural, one {# URL afectada} other {# URL afectadas}}",
+      "examples": "Ejemplos",
+      "accepted": "{count, plural, one {# hallazgo es lo esperado según las reglas de auditoría de este sitio y no aparece} other {# hallazgos son lo esperado según las reglas de auditoría de este sitio y no aparecen}} aquí."
+    },
+    "vitals": {
+      "description": "Datos de campo de Google (Chrome UX Report) de todo el origen, en el percentil 75, recogidos con este rastreo.",
+      "metric": "Métrica"
+    },
+    "share": {
+      "title": "Enlaces compartidos",
+      "description": "Un enlace muestra este informe a quien lo tenga, sin cuenta, hasta que caduque o lo revoques. Siempre muestra el último rastreo completo.",
+      "create": "Crear enlace",
+      "createTitle": "Compartir este informe",
+      "createDescription": "Cualquiera que tenga el enlace podrá leer el informe hasta que caduque o se revoque.",
+      "reveals": "El enlace muestra lo mismo que esta página: el dominio, las cifras, los cambios, lo que hay que corregir primero con URL de ejemplo y las Core Web Vitals. Nunca muestra quién lo creó, la empresa, las reglas de auditoría ni otros dominios.",
+      "expiry": "Caduca en",
+      "days": "{count, plural, one {# día} other {# días}}",
+      "language": "Idioma",
+      "locales": {
+        "en": "Inglés",
+        "es": "Español"
+      },
+      "submit": "Crear enlace",
+      "cancel": "Cancelar",
+      "createdTitle": "Enlace creado",
+      "createdDescription": "Cópialo ahora: solo se muestra una vez. Solo se guarda una huella del enlace, así que no se puede volver a mostrar.",
+      "url": "Enlace del informe",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "done": "Hecho",
+      "empty": "No se ha creado ningún enlace para este dominio.",
+      "never": "Nunca",
+      "by": "por {name}",
+      "byDeleted": "por una cuenta eliminada",
+      "lastViewed": "última: {date}",
+      "columns": {
+        "link": "Enlace",
+        "created": "Creado",
+        "expires": "Caduca",
+        "views": "Visitas",
+        "status": "Estado",
+        "actions": "Acciones"
+      },
+      "status": {
+        "active": "Activo",
+        "expired": "Caducado",
+        "revoked": "Revocado"
+      },
+      "revoke": "Revocar",
+      "revokeTitle": "¿Revocar el enlace {label}?",
+      "revokeDescription": "Deja de funcionar al momento para todos los que lo tengan. No se puede deshacer: para volver a compartir el informe, crea un enlace nuevo.",
+      "revokeConfirm": "Revocar",
+      "invalid": "Elige una caducidad y un idioma de la lista.",
+      "notRevoked": "Este enlace ya estaba revocado o ya no existe.",
+      "archived": "Este dominio está archivado: no se pueden crear enlaces nuevos y los existentes no muestran nada hasta que se restaure. Aún puedes revocarlos."
+    },
+    "unavailable": {
+      "metaTitle": "Informe no disponible",
+      "title": "Este enlace al informe ya no está disponible",
+      "description": "Puede que haya caducado o que se haya revocado. Pide un enlace nuevo a quien te lo compartió."
+    },
+    "mode": {
+      "rendered": "páginas renderizadas con JavaScript",
+      "html": "HTML servido"
+    }
   }
 }

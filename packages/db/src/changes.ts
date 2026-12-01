@@ -419,13 +419,14 @@ export async function storeChangeSummary(input: {
 }
 
 /**
- * `compareWithPrevious`, read from what the worker stored when its key matches the one worked out
- * now, and worked out live otherwise (exactly as `compareWithPrevious`). A capped comparison
- * (`exact` unset) is read from it only when no list of changed URLs reached the cap.
+ * What the worker stored for `target` (`storeChangeSummary`), only when its key matches the one
+ * worked out now; `null` otherwise, and nothing is worked out. For a page that must never compute a
+ * comparison itself (a shared report opened by anyone). A capped read (`exact` unset) also refuses a
+ * summary where a list of changed URLs reached the cap.
  */
-export async function compareWithPreviousStored(
-  input: ComparisonInput & { build: BuildInfo },
-): Promise<CrawlComparison> {
+export async function readStoredComparison(
+  input: Pick<ComparisonInput, 'db' | 'target' | 'exact' | 'findings'> & { build: BuildInfo },
+): Promise<CrawlComparison | null> {
   const { db, target, build } = input
   const keyed = await summaryKey(db, target, build)
   const row = keyed ? await db.crawls.changeSummary(target.id) : null
@@ -436,7 +437,7 @@ export async function compareWithPreviousStored(
     (stored.base !== null && !base) ||
     (!input.exact && input.findings !== false && stored.longest > MAX_CLASSIFIED_URLS)
   ) {
-    return compareWithPrevious(input)
+    return null
   }
   const result: CrawlComparison = {
     base: base ?? null,
@@ -453,6 +454,18 @@ export async function compareWithPreviousStored(
   return input.findings === false
     ? { ...result, findings: null, important: [], byIssue: new Map() }
     : result
+}
+
+/**
+ * `compareWithPrevious`, read from what the worker stored when its key matches the one worked out
+ * now (`readStoredComparison`), and worked out live otherwise (exactly as `compareWithPrevious`).
+ * A capped comparison (`exact` unset) is read from it only when no list of changed URLs reached the
+ * cap.
+ */
+export async function compareWithPreviousStored(
+  input: ComparisonInput & { build: BuildInfo },
+): Promise<CrawlComparison> {
+  return (await readStoredComparison(input)) ?? compareWithPrevious(input)
 }
 
 function parseSummary(text: string): StoredSummary | null {

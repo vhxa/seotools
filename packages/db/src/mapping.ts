@@ -77,6 +77,7 @@ import {
   type CrawlUrlSource,
   type VerificationOutcome,
 } from '@seotools/core'
+import { REPORT_LINK_LOCALES, type ReportLink, type ReportLinkLocale } from './types'
 import type {
   ComparisonHeader,
   ComparisonHeaderState,
@@ -964,7 +965,8 @@ export function crawlUrlWhere(
   columns: CrawlUrlColumns,
   query: CrawlUrlQuery,
   subqueries: {
-    withIssue: (issue: string) => SQLWrapper
+    /** `pending`: leave out the URLs where the issue is secondary (`isSecondaryFinding`). */
+    withIssue: (issue: string, pending: boolean) => SQLWrapper
     /** The hashes of the URLs with an accepted finding: this issue, or any when it is `null`. */
     withAccepted: (issue: string | null) => SQLWrapper
     withAudit: (filter: AuditFilter) => SQLWrapper
@@ -984,7 +986,9 @@ export function crawlUrlWhere(
     pattern
       ? sql`(lower(${columns.url}) like ${pattern} escape '!' or lower(${columns.title}) like ${pattern} escape '!')`
       : undefined,
-    query.issue ? inArray(columns.urlHash, subqueries.withIssue(query.issue)) : undefined,
+    query.issue
+      ? inArray(columns.urlHash, subqueries.withIssue(query.issue, query.pendingIssue === true))
+      : undefined,
     query.accepted
       ? inArray(
           columns.urlHash,
@@ -2221,3 +2225,32 @@ export const toOneSidedUrl = (row: {
       ? { urlHash: row.viaHash, url: row.viaUrl, rendered: row.viaRendered === 1 }
       : null,
 })
+
+/** A `report_links` row joined with the name of who made it, as the repositories return it. */
+export function toReportLink(row: {
+  id: string
+  domainId: string
+  locale: string
+  createdBy: string | null
+  creatorName: string | null
+  createdAt: Date
+  expiresAt: Date
+  revokedAt: Date | null
+  lastViewedAt: Date | null
+  views: number
+}): ReportLink {
+  return {
+    id: row.id,
+    domainId: row.domainId,
+    locale: (REPORT_LINK_LOCALES as readonly string[]).includes(row.locale)
+      ? (row.locale as ReportLinkLocale)
+      : 'en',
+    createdBy:
+      row.createdBy === null ? null : { id: row.createdBy, name: row.creatorName ?? row.createdBy },
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    revokedAt: row.revokedAt,
+    lastViewedAt: row.lastViewedAt,
+    views: Number(row.views),
+  }
+}

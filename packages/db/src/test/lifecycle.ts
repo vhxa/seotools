@@ -101,6 +101,14 @@ export function describeLifecycle(
         role: 'member',
       })
       await db.users.setGrants(member.id, [{ role: 'viewer', companyId: null, domainId }])
+      await db.reportLinks.create({
+        id: `report-${host}`,
+        domainId,
+        tokenHash: `hash-${host}`,
+        locale: 'en',
+        createdBy: member.id,
+        expiresAt: new Date(Date.now() + DAY),
+      })
       await db.crawlSchedules.save({
         ...recurrence,
         domainId,

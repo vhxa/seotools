@@ -1,3 +1,4 @@
+import { isPageIssueId, isSecondaryFinding } from '@seotools/core/crawl/issues'
 import { sameExtraction } from '@seotools/core/crawl/extraction'
 import { CAPACITY_KEY, CAPACITY_UPGRADE_KEY } from '@seotools/core/capacity'
 import { recordRenderSlots, summarizeCapacity, type CapacityUpgrade } from '../capacity'
@@ -9,7 +10,7 @@ import {
   type RenderState,
 } from '@seotools/core/crawl/render-state'
 import { detectIncidents, INCIDENT_STAGES } from '@seotools/core/incidents'
-import { incidentAlertJobId, vitalsAlertJobId } from '../mapping'
+import { incidentAlertJobId, toReportLink, vitalsAlertJobId } from '../mapping'
 import type { SiteIncident, NewCrawlFile } from '../types'
 import { referenceGroup } from '@seotools/core/crawl/links'
 import {
@@ -56,6 +57,7 @@ import {
   notInArray,
   or,
   sql,
+  type SQL,
 } from 'drizzle-orm'
 import { alias, type PgColumn, type PgTable } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -387,11 +389,33 @@ export function createPgDatabase(options: {
 
   /** The hashes of the URLs of a crawl that have an issue, and of those a filter on the audit keeps. */
   const subqueries = (crawlId: string) => ({
-    withIssue: (issue: string) =>
+    withIssue: (issue: string, pending: boolean) =>
       db
         .select({ urlHash: crawlUrlIssues.urlHash })
         .from(crawlUrlIssues)
-        .where(and(eq(crawlUrlIssues.crawlId, crawlId), eq(crawlUrlIssues.issue, issue))),
+        .where(
+          and(
+            eq(crawlUrlIssues.crawlId, crawlId),
+            eq(crawlUrlIssues.issue, issue),
+            // Secondary (`isSecondaryFinding`): on a URL the crawl saw as not indexable. A
+            // correlated `not exists` on the audit's primary key, never `not in (subquery)`, which
+            // PostgreSQL cannot plan as an anti join and rescans per row on large crawls.
+            pending && isPageIssueId(issue) && isSecondaryFinding(issue, 'not-indexable')
+              ? notExists(
+                  db
+                    .select({ urlHash: crawlUrlAudit.urlHash })
+                    .from(crawlUrlAudit)
+                    .where(
+                      and(
+                        eq(crawlUrlAudit.crawlId, crawlUrlIssues.crawlId),
+                        eq(crawlUrlAudit.urlHash, crawlUrlIssues.urlHash),
+                        eq(crawlUrlAudit.indexability, 'not-indexable'),
+                      ),
+                    ),
+                )
+              : undefined,
+          ),
+        ),
     withAccepted: (issue: string | null) =>
       db
         .select({ urlHash: crawlUrlAcceptedIssues.urlHash })
@@ -1139,6 +1163,20 @@ export function createPgDatabase(options: {
     )
     for (const batch of chunk(ids)) await tx.delete(jobs).where(inArray(jobs.id, batch))
   }
+
+  /** Report links with the name of who made each, newest first. */
+  const reportLinkRows = async (where: SQL | undefined) =>
+    (
+      await db
+        .select({
+          ...getTableColumns(schema.reportLinks),
+          creatorName: schema.user.name,
+        })
+        .from(schema.reportLinks)
+        .leftJoin(schema.user, eq(schema.user.id, schema.reportLinks.createdBy))
+        .where(where)
+        .orderBy(desc(schema.reportLinks.createdAt), desc(schema.reportLinks.id))
+    ).map(toReportLink)
 
   return {
     dialect: 'pg',
@@ -5333,6 +5371,61 @@ export function createPgDatabase(options: {
           .update(crawlSchedules)
           .set({ lastOutcome: outcome })
           .where(eq(crawlSchedules.id, id))
+      },
+    },
+
+    reportLinks: {
+      async create(input) {
+        await db.insert(schema.reportLinks).values({
+          id: input.id,
+          domainId: input.domainId,
+          tokenHash: input.tokenHash,
+          locale: input.locale,
+          createdBy: input.createdBy,
+          createdAt: input.now ?? new Date(),
+          expiresAt: input.expiresAt,
+        })
+        const [link] = await reportLinkRows(eq(schema.reportLinks.id, input.id))
+        return link!
+      },
+      async list(domainId) {
+        return reportLinkRows(eq(schema.reportLinks.domainId, domainId))
+      },
+      async revoke({ domainId, id, now }) {
+        const rows = await db
+          .update(schema.reportLinks)
+          .set({ revokedAt: now })
+          .where(
+            and(
+              eq(schema.reportLinks.id, id),
+              eq(schema.reportLinks.domainId, domainId),
+              isNull(schema.reportLinks.revokedAt),
+            ),
+          )
+          .returning({ id: schema.reportLinks.id })
+        return rows.length > 0
+      },
+      async open({ tokenHash, now }) {
+        const [opened] = await db
+          .update(schema.reportLinks)
+          .set({ views: sql`${schema.reportLinks.views} + 1`, lastViewedAt: now })
+          .where(
+            and(
+              eq(schema.reportLinks.tokenHash, tokenHash),
+              isNull(schema.reportLinks.revokedAt),
+              gt(schema.reportLinks.expiresAt, now),
+              inArray(
+                schema.reportLinks.domainId,
+                db
+                  .select({ id: schema.domains.id })
+                  .from(schema.domains)
+                  .where(isNull(schema.domains.archivedAt)),
+              ),
+            ),
+          )
+          .returning({ id: schema.reportLinks.id })
+        if (!opened) return null
+        return (await reportLinkRows(eq(schema.reportLinks.id, opened.id)))[0] ?? null
       },
     },
 

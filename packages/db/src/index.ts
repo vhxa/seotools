@@ -9,6 +9,7 @@ export * from './dialect'
 export { isUnknownMigrationError } from './migration-guard'
 export * from './explain'
 export * from './types'
+export * from './report-links'
 export * from './users'
 export * from './workspace'
 

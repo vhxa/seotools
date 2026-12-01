@@ -8,6 +8,7 @@ import {
 import { describeBotAccess } from './bot-access'
 import { describeAuditModel } from './audit-model'
 import { describeIncidents } from './incidents'
+import { describeReportLinks } from './report-links'
 import { describeVitals } from './vitals'
 import { describeComparisonReasons, type RawSessions } from './comparison-reasons'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
@@ -1006,6 +1007,11 @@ export function describeDatabaseContract(
       (table) => countRows(table),
     )
     describeUsers(() => db)
+    describeReportLinks(
+      () => db,
+      (id) => deleteUser(id),
+      (table) => countRows(table),
+    )
     describeMailAndAlerts(() => db)
 
     describe('companies and domains', () => {

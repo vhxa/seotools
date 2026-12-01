@@ -5,6 +5,7 @@ import { headers } from 'next/headers'
 import { NextIntlClientProvider } from 'next-intl'
 import { getLocale, getMessages } from 'next-intl/server'
 import { CLIENT_NAMESPACES, pickNamespaces } from '@/i18n/client-namespaces'
+import { SHARED_REPORT_REQUEST } from '@/lib/security-headers'
 import { cn } from '@/lib/utils'
 import './globals.css'
 
@@ -23,6 +24,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   ])
   // Made per request by `proxy.ts`: the Content-Security-Policy lets only this inline script run.
   const nonce = requestHeaders.get('x-nonce') ?? undefined
+  // A shared report has no client component that reads messages: it gets none of the app's copy.
+  const sharedReport = requestHeaders.get(SHARED_REPORT_REQUEST) === '1'
   return (
     <html suppressHydrationWarning lang={locale} className={cn('font-sans', geist.variable)}>
       <head>
@@ -36,7 +39,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         />
       </head>
       <body>
-        <NextIntlClientProvider messages={pickNamespaces(messages, CLIENT_NAMESPACES)}>
+        <NextIntlClientProvider
+          messages={sharedReport ? {} : pickNamespaces(messages, CLIENT_NAMESPACES)}
+        >
           {children}
         </NextIntlClientProvider>
       </body>

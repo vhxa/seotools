@@ -1131,3 +1131,33 @@ export const crawlUrlRenders = pgTable(
   },
   (t) => [primaryKey({ columns: [t.crawlId, t.urlHash] })],
 )
+
+/**
+ * Links that show a domain's report to someone without an account (`/r/<token>`). Only the hash
+ * of the token is kept, like `user_tokens`: reading the database gives nobody a working link. A link
+ * stops working when it expires or is revoked; the row stays so the domain's editors see what was
+ * shared, and goes with its domain.
+ */
+export const reportLinks = pgTable(
+  'report_links',
+  {
+    id: text('id').primaryKey(),
+    domainId: text('domain_id')
+      .notNull()
+      .references(() => domains.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull(),
+    /** The language the report is shown in: `en` or `es`. */
+    locale: text('locale').notNull(),
+    /** Who made it; `null` once that account is deleted. */
+    createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: ts('created_at').notNull().$defaultFn(now),
+    expiresAt: ts('expires_at').notNull(),
+    revokedAt: ts('revoked_at'),
+    lastViewedAt: ts('last_viewed_at'),
+    views: integer('views').notNull().default(0),
+  },
+  (t) => [
+    uniqueIndex('report_links_token_idx').on(t.tokenHash),
+    index('report_links_domain_idx').on(t.domainId),
+  ],
+)

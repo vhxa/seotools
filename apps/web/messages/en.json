@@ -125,7 +125,8 @@
     "structure": "Structure",
     "crawlProgress": "{done, number}/{total, number}",
     "processing": "Processing",
-    "starting": "Starting"
+    "starting": "Starting",
+    "report": "Report"
   },
   "ProtectedShell": {
     "skipToContent": "Skip to main content"
@@ -3877,7 +3878,8 @@
       "search": "Issue name",
       "apply": "Apply",
       "allTypes": "All types",
-      "allGroups": "All groups"
+      "allGroups": "All groups",
+      "order": "Order"
     },
     "site": {
       "title": "Site",
@@ -3898,7 +3900,13 @@
       "cut": "Too many URLs changed to count them here: open the comparison to see them."
     },
     "summary": "Summary",
-    "summaryHint": "{count, plural, one {# URL affected} other {# URLs affected}}"
+    "summaryHint": "{count, plural, one {# URL affected} other {# URLs affected}}",
+    "order": {
+      "importance": "Importance",
+      "pages": "Pages affected",
+      "pagesTitle": "By pages affected",
+      "empty": "Nothing matches these filters."
+    }
   },
   "Capacity": {
     "title": "Capacity",
@@ -4560,5 +4568,110 @@
     "loadingExamples": "Loading examples",
     "examplesUnavailable": "The examples could not be loaded.",
     "examplesTitle": "Examples"
+  },
+  "Report": {
+    "metaTitle": "Report · {host}",
+    "publicMetaTitle": "SEO report · {host}",
+    "title": "Report",
+    "description": "The latest full crawl, ready to print or to share with a client.",
+    "heading": "SEO report: {host}",
+    "crawlLine": "Full crawl finished on {date} ({mode})",
+    "generated": "Report generated on {date}",
+    "noCrawl": "There is no full crawl of this domain with results yet. The report appears once one finishes.",
+    "incomplete": "The crawl stopped at its URL limit after {urls, number} URLs: these figures do not cover the whole site.",
+    "pruned": "The detailed results of this crawl are no longer kept. Only its figures remain.",
+    "notChecked": "This crawl was not checked for issues. A new full crawl is needed for the rest of the report.",
+    "stale": "The findings are being updated to the current audit rules. The list of what to fix first appears when that finishes.",
+    "summary": "Summary",
+    "print": "Print or save as PDF",
+    "changes": {
+      "title": "Changes since the previous full crawl",
+      "since": "Compared with the full crawl of {date}.",
+      "notComparable": "The two crawls did not measure the same thing, so no difference is shown:",
+      "findingsUnknown": "The findings cannot be compared with that crawl:",
+      "noChanges": "No finding was new, back or resolved among the issues that can be compared.",
+      "counted": "Counted in URLs. Only changes that both crawls could observe are counted.",
+      "unknown": "{count, plural, one {# issue type cannot be compared with that crawl and is} other {# issue types cannot be compared with that crawl and are}} not counted above:",
+      "cut": "too many URLs changed to count them all",
+      "columns": {
+        "issue": "Issue",
+        "new": "New",
+        "reappeared": "Back again",
+        "resolved": "Resolved"
+      },
+      "first": "This is the first full crawl with results: there is nothing to compare it with yet.",
+      "noBase": "No earlier full crawl that completed and kept its results is available to compare this one with.",
+      "ignoredParameters": "The ignored query parameters changed",
+      "pending": "The comparison with that crawl is not available yet."
+    },
+    "fixFirst": {
+      "title": "Fix first",
+      "description": "Up to {count} issue types, the most important first, with the URLs each affects and some examples.",
+      "empty": "No findings to fix were recorded in this crawl.",
+      "pages": "{count, plural, one {# URL affected} other {# URLs affected}}",
+      "examples": "Examples",
+      "accepted": "{count, plural, one {# finding is expected by this site’s audit rules and is} other {# findings are expected by this site’s audit rules and are}} not listed here."
+    },
+    "vitals": {
+      "description": "Field data from Google (Chrome UX Report) for the whole origin, at the 75th percentile, collected with this crawl.",
+      "metric": "Metric"
+    },
+    "share": {
+      "title": "Shared links",
+      "description": "A link shows this report to anyone who has it, without an account, until it expires or you revoke it. It always shows the latest full crawl.",
+      "create": "Create link",
+      "createTitle": "Share this report",
+      "createDescription": "Anyone with the link can read the report until it expires or is revoked.",
+      "reveals": "The link shows what this page shows: the domain, the figures, the changes, what to fix first with example URLs, and Core Web Vitals. It never shows who made it, the company, the audit rules or other domains.",
+      "expiry": "Expires after",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "language": "Language",
+      "locales": {
+        "en": "English",
+        "es": "Spanish"
+      },
+      "submit": "Create link",
+      "cancel": "Cancel",
+      "createdTitle": "Link created",
+      "createdDescription": "Copy it now: it is shown only once. Only a fingerprint of it is kept, so it cannot be shown again.",
+      "url": "Report link",
+      "copy": "Copy",
+      "copied": "Copied",
+      "done": "Done",
+      "empty": "No links have been created for this domain.",
+      "never": "Never",
+      "by": "by {name}",
+      "byDeleted": "by a deleted account",
+      "lastViewed": "last: {date}",
+      "columns": {
+        "link": "Link",
+        "created": "Created",
+        "expires": "Expires",
+        "views": "Views",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "status": {
+        "active": "Active",
+        "expired": "Expired",
+        "revoked": "Revoked"
+      },
+      "revoke": "Revoke",
+      "revokeTitle": "Revoke link {label}?",
+      "revokeDescription": "It stops working at once for everyone who has it. This cannot be undone: to share the report again, create a new link.",
+      "revokeConfirm": "Revoke",
+      "invalid": "Choose an expiry and a language from the list.",
+      "notRevoked": "This link was already revoked or no longer exists.",
+      "archived": "This domain is archived: no new link can be created, and its links show nothing until it is restored. You can still revoke them."
+    },
+    "unavailable": {
+      "metaTitle": "Report not available",
+      "title": "This report link is no longer available",
+      "description": "It may have expired or been revoked. Ask whoever shared it for a new link."
+    },
+    "mode": {
+      "rendered": "pages rendered with JavaScript",
+      "html": "served HTML"
+    }
   }
 }

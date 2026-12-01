@@ -618,6 +618,12 @@ export interface CrawlUrlQuery {
    */
   issue?: string
   /**
+   * With `issue`: only the URLs where it is pending, the ones `issueCounts().pages` counts. A
+   * search-result finding on a URL the analysis saw as not indexable is secondary
+   * (`isSecondaryFinding`) and left out; a URL whose indexability is unknown or not recorded stays.
+   */
+  pendingIssue?: boolean
+  /**
    * Only URLs with a finding a rule accepts: this issue, or any (`ANY_ACCEPTED`). Like `issue`, the
    * `view` is ignored.
    */
@@ -1898,7 +1904,51 @@ export interface IncidentRepository {
   release(incidentId: string, userId: string, stage: IncidentStage): Promise<void>
   prune(before: Date): Promise<void>
 }
+/** The languages a shared report can be shown in. */
+export const REPORT_LINK_LOCALES = ['en', 'es'] as const
+export type ReportLinkLocale = (typeof REPORT_LINK_LOCALES)[number]
+
+/** A link that shows a domain's report without an account. Its token is never stored. */
+export interface ReportLink {
+  id: string
+  domainId: string
+  locale: ReportLinkLocale
+  /** Who made it; `null` once that account was deleted. */
+  createdBy: { id: string; name: string } | null
+  createdAt: Date
+  expiresAt: Date
+  revokedAt: Date | null
+  lastViewedAt: Date | null
+  views: number
+}
+
+export interface ReportLinkRepository {
+  /** Stores a new link. Rejects if the hash is taken (never, with 32 random bytes). */
+  create(input: {
+    id: string
+    domainId: string
+    tokenHash: string
+    locale: ReportLinkLocale
+    createdBy: string
+    expiresAt: Date
+    now?: Date
+  }): Promise<ReportLink>
+  /** The domain's links, newest first, whatever their state. */
+  list(domainId: string): Promise<ReportLink[]>
+  /**
+   * Stops a link of this domain from working. `false`: the domain has no such link, or it was
+   * already revoked (and nothing changed).
+   */
+  revoke(input: { domainId: string; id: string; now: Date }): Promise<boolean>
+  /**
+   * The link a token hash opens, while it works: not revoked, not expired and its domain not
+   * archived; anything else is `null`, all alike. Counts the view in the same statement.
+   */
+  open(input: { tokenHash: string; now: Date }): Promise<ReportLink | null>
+}
+
 export interface Database {
+  readonly reportLinks: ReportLinkRepository
   readonly incidents: IncidentRepository
   readonly userPreferences: UserPreferencesRepository
   readonly vitals: VitalsRepository

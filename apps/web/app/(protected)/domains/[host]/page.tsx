@@ -20,6 +20,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   basisChanges,
   dashboardDifference,
+  dashboardTiles,
   trendBasisOf,
   trendFigures,
   trendNow,
@@ -108,13 +109,7 @@ export default async function DomainDashboardPage({
   const number = (value: number | null | undefined) =>
     value === null || value === undefined ? '—' : format.number(value)
 
-  const tiles = [
-    { key: 'crawled', value: latest ? latest.pagesCount : null },
-    { key: 'indexable', value: figures?.indexable ?? null },
-    { key: 'issues', value: figures?.issues ?? null },
-    { key: 'warnings', value: figures?.warnings ?? null },
-    { key: 'opportunities', value: figures?.opportunities ?? null },
-  ] as const
+  const tiles = dashboardTiles(latest)
 
   return (
     <main className="grid gap-8">
@@ -167,7 +162,7 @@ export default async function DomainDashboardPage({
           {t('figures')}
         </h2>
         <div className="grid grid-cols-2 gap-4 @2xl:grid-cols-3 @4xl:grid-cols-5">
-          {tiles.map(({ key, value }) => {
+          {tiles.map(({ key, value, hint }) => {
             const change = changes.length > 0 ? null : delta(key, value)
             return (
               <Stat
@@ -200,13 +195,7 @@ export default async function DomainDashboardPage({
                     )
                   )
                 }
-                hint={
-                  latest && !figures && key !== 'crawled'
-                    ? t('notChecked')
-                    : value === null && key !== 'crawled'
-                      ? t('notAvailable')
-                      : null
-                }
+                hint={hint && t(hint)}
               />
             )
           })}

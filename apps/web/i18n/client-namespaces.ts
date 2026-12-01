@@ -47,6 +47,7 @@ export const CLIENT_NAMESPACES: readonly string[] = [
   'PrioritySettings',
   'RenderBrowser',
   'RenderState',
+  'Report',
   'ResultsTable',
   'Schedules',
   'SetPassword',
