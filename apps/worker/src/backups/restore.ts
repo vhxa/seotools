@@ -1,0 +1,489 @@
+import { randomBytes } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { chown, mkdir, open, readdir, rename, rm, stat, type FileHandle } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
+import type { Readable } from 'node:stream'
+import { parseArgs } from 'node:util'
+import { assertKnownMigrations, isUnknownMigrationError } from '@seotools/db'
+import BetterSqlite3 from 'better-sqlite3'
+
+/**
+ * Puts a backup in the place of a stopped installation's SQLite database (`restore.mjs`,
+ * docs/backups.md). The order is what makes it safe:
+ *
+ * 1. The backup is copied beside the database, privately, and that copy is verified: what is
+ *    checked is exactly what is installed.
+ * 2. The database is locked, which fails while anything else has it open.
+ * 3. The current database is copied, write-ahead log included, into a new folder, and verified.
+ * 4. Only then is the database replaced, with one rename.
+ *
+ * Until the rename, the database holds what it held: any failure leaves it so, and running the
+ * command again starts over. Nothing is ever deleted that the rollback copy does not have.
+ */
+
+export const RESTORE_USAGE = `Usage: restore.mjs [--new-installation] [--replace-damaged] <backup file | ->
+
+  <backup file>       a file the container can read, such as /data/backups/seotools-….db
+  -                   read the backup from standard input
+  --new-installation  restore where there is no database yet (a new server, an empty volume)
+  --replace-damaged   restore even though the current database cannot be copied intact: its files
+                      are then kept as they are
+
+Stop seotools first. The database that is replaced is kept in a before-restore-<time> folder.`
+
+export interface RestoreArgs {
+  /** A path, or `-` for standard input. */
+  source: string
+  newInstallation: boolean
+  replaceDamaged: boolean
+}
+
+/** `null` for `--help`. Throws on anything the command does not take. */
+export function parseRestoreArgs(argv: readonly string[]): RestoreArgs | null {
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    options: {
+      'new-installation': { type: 'boolean' },
+      'replace-damaged': { type: 'boolean' },
+      help: { type: 'boolean' },
+    },
+    allowPositionals: true,
+    strict: true,
+  })
+  if (values.help) return null
+  const [source, ...more] = positionals
+  if (!source || more.length > 0) throw new Error('Name one backup file, or - for standard input.')
+  return {
+    source,
+    newInstallation: values['new-installation'] ?? false,
+    replaceDamaged: values['replace-damaged'] ?? false,
+  }
+}
+
+/** Something the operator has to act on. The database is as it was. */
+export class RestoreRefusedError extends Error {
+  override name = 'RestoreRefusedError'
+}
+
+/** The database was being replaced when something failed. */
+export class RestoreUnfinishedError extends Error {
+  override name = 'RestoreUnfinishedError'
+  constructor(
+    readonly rollback: string | null,
+    cause: unknown,
+  ) {
+    super(describe(cause), { cause })
+  }
+}
+
+export interface RestoreOptions extends Omit<RestoreArgs, 'source'> {
+  /** The database to replace. */
+  databaseFile: string
+  /** The backup: a file, or a stream (standard input). */
+  source: { path: string } | { stream: Readable }
+  /** The SQLite migrations of this image: a backup may have no other. */
+  migrationsDir: string
+  now?: () => Date
+  /** How long to wait for a database that something else holds. */
+  busyTimeoutMs?: number
+  /** Where tests make a step fail. */
+  steps?: {
+    copyCurrent?: (database: BetterSqlite3.Database, destination: string) => Promise<void>
+    beforeReplacing?: () => void | Promise<void>
+    replace?: (staged: string, databaseFile: string) => Promise<void>
+  }
+}
+
+export interface RestoreResult {
+  databaseFile: string
+  /** Bytes and applied migrations of the database now in place. */
+  size: number
+  migrations: number
+  /**
+   * What was there before. `verified`: a complete, checked database. `as-it-was`: its files copied
+   * byte for byte, because they could not be read intact. `null`: there was nothing.
+   */
+  rollback: { directory: string; kind: 'verified' | 'as-it-was' } | null
+}
+
+const SIDECARS = ['-wal', '-shm', '-journal'] as const
+const PRIVATE_FILE = 0o600
+const PRIVATE_DIRECTORY = 0o700
+const BUSY_TIMEOUT_MS = 2000
+const HEADER = Buffer.from('SQLite format 3\0')
+
+const codeOf = (error: unknown) =>
+  typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : ''
+function describe(error: unknown) {
+  return error instanceof Error ? error.message : String(error)
+}
+const isDamage = (error: unknown) => /^SQLITE_(CORRUPT|NOTADB)/.test(codeOf(error))
+const isInUse = (error: unknown) => /^SQLITE_(BUSY|LOCKED|PROTOCOL)/.test(codeOf(error))
+
+async function find(path: string) {
+  try {
+    return await stat(path)
+  } catch (error) {
+    if (codeOf(error) === 'ENOENT') return null
+    throw error
+  }
+}
+
+async function sync(path: string) {
+  const handle = await open(path, 'r')
+  try {
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
+/** Creates a file only the app's user can read; refuses one that exists. */
+async function createPrivate(path: string): Promise<FileHandle> {
+  const handle = await open(path, 'wx', PRIVATE_FILE)
+  await handle.chmod(PRIVATE_FILE)
+  return handle
+}
+
+const removeDatabase = async (file: string) => {
+  for (const suffix of ['', ...SIDECARS]) await rm(`${file}${suffix}`, { force: true })
+}
+
+/** Runs `work` on a connection that is closed afterwards, whatever happens. */
+function using<T>(
+  file: string,
+  options: BetterSqlite3.Options,
+  work: (database: BetterSqlite3.Database) => T,
+): T {
+  const database = new BetterSqlite3(file, { fileMustExist: true, ...options })
+  try {
+    return work(database)
+  } finally {
+    database.close()
+  }
+}
+
+/** Why a database is not whole, or `null`. */
+function integrityProblem(database: BetterSqlite3.Database): string | null {
+  const rows = database.pragma('quick_check') as { quick_check: string }[]
+  return rows.length === 1 && rows[0]!.quick_check === 'ok' ? null : String(rows[0]?.quick_check)
+}
+
+/**
+ * Turns a copy of ours into one file with no `-wal` beside it, now or when read, then reads it
+ * only: it must pass the integrity check.
+ */
+function sealAndCheck<T>(file: string, read: (database: BetterSqlite3.Database) => T): T {
+  using(file, {}, (database) => database.pragma('journal_mode = DELETE'))
+  return using(file, { readonly: true }, (database) => {
+    const problem = integrityProblem(database)
+    if (problem !== null) {
+      throw Object.assign(new Error(`integrity check: ${problem}`), { code: 'SQLITE_CORRUPT' })
+    }
+    return read(database)
+  })
+}
+
+/** What the first 100 bytes say of the whole file: SQLite writes its size in pages there. */
+async function checkHeader(file: string, size: number) {
+  const header = Buffer.alloc(100)
+  const handle = await open(file, 'r')
+  try {
+    await handle.read(header, 0, header.length, 0)
+  } finally {
+    await handle.close()
+  }
+  if (size < header.length || !header.subarray(0, HEADER.length).equals(HEADER)) {
+    throw new RestoreRefusedError('This is not a SQLite database.')
+  }
+  const stored = header.readUInt16BE(16)
+  const pageSize = stored === 1 ? 65_536 : stored
+  const pages = header.readUInt32BE(28)
+  // The page count only counts when the last writer set it (it matches the change counter).
+  const counted = pages > 0 && header.readUInt32BE(24) === header.readUInt32BE(92)
+  if (pageSize < 512 || size % pageSize !== 0 || (counted && pages * pageSize !== size)) {
+    throw new RestoreRefusedError(
+      `The backup is cut short or damaged: it has ${size} bytes, which is not what its header says.`,
+    )
+  }
+}
+
+/** A seotools database, whole, and not newer than this image. Returns its migrations. */
+async function verifyBackup(file: string, migrationsDir: string): Promise<number> {
+  const { size } = await stat(file)
+  await checkHeader(file, size)
+  try {
+    return sealAndCheck(file, (database) => {
+      const journal = database
+        .prepare("select 1 from sqlite_master where type = 'table' and name = ?")
+        .get('__drizzle_migrations')
+      const applied = journal
+        ? (database.prepare('select hash, created_at from __drizzle_migrations').all() as {
+            hash: string
+            created_at: number
+          }[])
+        : []
+      if (applied.length === 0) {
+        throw new RestoreRefusedError(
+          'This SQLite database is not a seotools one: it has no migration history.',
+        )
+      }
+      assertKnownMigrations(migrationsDir, applied)
+      return applied.length
+    })
+  } catch (error) {
+    if (error instanceof RestoreRefusedError) throw error
+    if (isUnknownMigrationError(error)) {
+      throw new RestoreRefusedError(
+        'This backup has migrations this image does not know: it was made by a newer version of ' +
+          'seotools (or it is not a seotools database). Use an image of that version or a newer one.',
+      )
+    }
+    if (isDamage(error)) {
+      throw new RestoreRefusedError(`The backup is damaged: ${describe(error)}`)
+    }
+    throw error
+  }
+}
+
+/** Copies the backup into `staged`, a file of ours beside the database, and onto the disk. */
+async function stage(source: RestoreOptions['source'], staged: string, databaseFile: string) {
+  if ('path' in source) {
+    const path = resolve(source.path)
+    const found = await find(path)
+    if (!found?.isFile()) {
+      throw new RestoreRefusedError(
+        `There is no file at ${path}. A file on your machine goes in through standard input: ` +
+          'restore.mjs - < file.db',
+      )
+    }
+    const database = await find(databaseFile)
+    if (database && database.dev === found.dev && database.ino === found.ino) {
+      throw new RestoreRefusedError('That is the database itself, not a backup.')
+    }
+    // Its newest writes would be in the log, and only the file itself is read.
+    for (const suffix of ['-wal', '-journal']) {
+      if (((await find(`${path}${suffix}`))?.size ?? 0) > 0) {
+        throw new RestoreRefusedError(
+          `${path} has a ${suffix.slice(1)} file beside it, so it is not complete by itself.`,
+        )
+      }
+    }
+    await write(createReadStream(path), staged)
+    return
+  }
+  await write(source.stream, staged)
+  if ((await stat(staged)).size === 0) {
+    throw new RestoreRefusedError(
+      'Nothing arrived on standard input. With docker run add -i; with docker compose run add -T.',
+    )
+  }
+}
+
+/** Writes a new private file with all a stream gives, and makes sure it is on the disk. */
+async function write(from: Readable, destination: string) {
+  const handle = await createPrivate(destination)
+  try {
+    await handle.writeFile(from)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
+/**
+ * Takes the database for this process alone, and keeps it until the connection closes. In WAL mode
+ * an ordinary exclusive transaction only keeps writers out, and the app, idle, writes nothing;
+ * the exclusive locking mode cannot be had while any other connection is open.
+ */
+function lock(databaseFile: string, busyTimeoutMs: number) {
+  const database = new BetterSqlite3(databaseFile, { fileMustExist: true, timeout: busyTimeoutMs })
+  try {
+    database.pragma('locking_mode = EXCLUSIVE')
+    database.exec('BEGIN EXCLUSIVE')
+    database.exec('COMMIT')
+    return database
+  } catch (error) {
+    database.close()
+    if (isInUse(error)) {
+      throw new RestoreRefusedError(
+        'The database is in use. Stop seotools first (docker compose stop seotools, or stop the ' +
+          'container or application), then run this again.',
+      )
+    }
+    throw error
+  }
+}
+
+/** A folder of this run's own: `before-restore-<UTC time>`, and a number if that is taken. */
+async function createRollbackDirectory(parent: string, now: Date) {
+  const time = now.toISOString().slice(0, 19).replaceAll(/[-:]/g, '').replace('T', '-')
+  for (let n = 1; ; n++) {
+    const directory = join(parent, `before-restore-${time}${n === 1 ? '' : `-${n}`}`)
+    try {
+      await mkdir(directory, { mode: PRIVATE_DIRECTORY })
+      return directory
+    } catch (error) {
+      if (codeOf(error) !== 'EEXIST') throw error
+    }
+  }
+}
+
+/** The database as one verified file, with what is still only in its write-ahead log. */
+async function copyDatabaseWhole(
+  database: BetterSqlite3.Database,
+  destination: string,
+  copy: NonNullable<RestoreOptions['steps']>['copyCurrent'],
+) {
+  await (await createPrivate(destination)).close()
+  if (copy) await copy(database, destination)
+  else await database.backup(destination, { progress: () => 0x7fffffff })
+  sealAndCheck(destination, () => {})
+  await sync(destination)
+}
+
+/** The files as they are, byte for byte, for a database that cannot be read intact. */
+async function copyFilesAsTheyAre(databaseFile: string, directory: string) {
+  for (const suffix of ['', ...SIDECARS]) {
+    const from = `${databaseFile}${suffix}`
+    if (!(await find(from))) continue
+    await write(createReadStream(from), join(directory, `${basename(databaseFile)}${suffix}`))
+  }
+}
+
+export async function restoreDatabase(options: RestoreOptions): Promise<RestoreResult> {
+  const { newInstallation, replaceDamaged, migrationsDir, steps = {} } = options
+  const now = options.now ?? (() => new Date())
+  const databaseFile = resolve(options.databaseFile)
+  const parent = dirname(databaseFile)
+  if (!(await find(parent))?.isDirectory()) {
+    throw new RestoreRefusedError(
+      `There is no directory ${parent}. Check the volume and DATABASE_URL.`,
+    )
+  }
+  const current = await find(databaseFile)
+  // The commonest way to restore into the wrong place: an empty volume, or another DATABASE_URL.
+  if (!current && !newInstallation) {
+    throw new RestoreRefusedError(
+      `There is no database at ${databaseFile}. If this is a new installation, run again with ` +
+        '--new-installation. Otherwise this is not your installation’s volume or DATABASE_URL.',
+    )
+  }
+  if (current && newInstallation) {
+    throw new RestoreRefusedError(
+      `There is a database at ${databaseFile}, so this is not a new installation: run again ` +
+        'without --new-installation, and it will be kept in a before-restore folder.',
+    )
+  }
+  const owner = current ?? (await stat(parent))
+  /** Run as root, what is made belongs to whoever the database belonged to, or the app is locked out. */
+  const handOver = async (path: string) => {
+    if (process.getuid?.() === 0) await chown(path, owner.uid, owner.gid)
+  }
+
+  const stagePrefix = `.${basename(databaseFile)}.restore-`
+  const staged = join(parent, `${stagePrefix}${randomBytes(6).toString('hex')}`)
+  let live: BetterSqlite3.Database | null = null
+  let directory: string | null = null
+  let rollback: RestoreResult['rollback'] = null
+  try {
+    await stage(options.source, staged, databaseFile)
+    const migrations = await verifyBackup(staged, migrationsDir)
+    await sync(staged)
+    await handOver(staged)
+
+    /** Why the current database cannot be copied intact. */
+    let damage: string | null = null
+    if (current) {
+      try {
+        live = lock(databaseFile, options.busyTimeoutMs ?? BUSY_TIMEOUT_MS)
+      } catch (error) {
+        if (!isDamage(error)) throw error
+        damage = describe(error)
+      }
+    }
+    // What a killed run left behind, now that this one holds the database (or there is none).
+    for (const name of await readdir(parent)) {
+      if (name.startsWith(stagePrefix) && !name.startsWith(basename(staged))) {
+        await rm(join(parent, name), { force: true })
+      }
+    }
+
+    const leftovers = await Promise.all(SIDECARS.map((suffix) => find(`${databaseFile}${suffix}`)))
+    if (live) {
+      directory = await createRollbackDirectory(parent, now())
+      try {
+        await copyDatabaseWhole(live, join(directory, basename(databaseFile)), steps.copyCurrent)
+        rollback = { directory, kind: 'verified' }
+      } catch (error) {
+        await rm(directory, { recursive: true, force: true })
+        directory = null
+        if (!isDamage(error)) {
+          throw new RestoreRefusedError(
+            `The current database could not be copied first: ${describe(error)}`,
+          )
+        }
+        damage = describe(error)
+      }
+    }
+    if (damage !== null && !replaceDamaged) {
+      throw new RestoreRefusedError(
+        `The current database could not be copied intact (${damage}). If it is damaged and you ` +
+          'want to restore all the same, stop seotools and run again with --replace-damaged: its ' +
+          'files are then kept as they are in a before-restore folder.',
+      )
+    }
+    // A damaged database, or the log a deleted one left behind: kept as found.
+    if (damage !== null || (!current && leftovers.some(Boolean))) {
+      directory = await createRollbackDirectory(parent, now())
+      try {
+        await copyFilesAsTheyAre(databaseFile, directory)
+      } catch (error) {
+        await rm(directory, { recursive: true, force: true })
+        directory = null
+        throw new RestoreRefusedError(
+          `The current files could not be copied first: ${describe(error)}`,
+        )
+      }
+      rollback = { directory, kind: 'as-it-was' }
+    }
+    if (directory) {
+      for (const name of await readdir(directory)) {
+        await sync(join(directory, name))
+        await handOver(join(directory, name))
+      }
+      await sync(directory)
+      await handOver(directory)
+      await sync(parent)
+    }
+
+    await steps.beforeReplacing?.()
+
+    if (live) {
+      // As the only connection, closing folds the write-ahead log into the file and removes it.
+      live.close()
+      live = null
+      if (damage === null && ((await find(`${databaseFile}-wal`))?.size ?? 0) > 0) {
+        throw new RestoreRefusedError(
+          'SQLite did not fold the write-ahead log into the database: something else has it ' +
+            'open, or the disk is full. Stop seotools and run this again.',
+        )
+      }
+    }
+    try {
+      // The old log must be gone before the new database takes the name, or SQLite would apply it.
+      for (const suffix of SIDECARS) await rm(`${databaseFile}${suffix}`, { force: true })
+      if (steps.replace) await steps.replace(staged, databaseFile)
+      else await rename(staged, databaseFile)
+      await sync(parent)
+    } catch (error) {
+      throw new RestoreUnfinishedError(rollback?.directory ?? null, error)
+    }
+    const { size } = await stat(databaseFile)
+    return { databaseFile, size, migrations, rollback }
+  } finally {
+    live?.close()
+    // Gone already when it took the database's name.
+    await removeDatabase(staged)
+  }
+}

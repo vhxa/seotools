@@ -5,6 +5,7 @@ export default defineConfig({
     index: 'src/index.ts',
     bootstrap: 'src/bootstrap.ts',
     recover: 'src/recover.ts',
+    restore: 'src/restore.ts',
     'migrate-db': 'src/migrate-db.ts',
   },
   format: 'esm',

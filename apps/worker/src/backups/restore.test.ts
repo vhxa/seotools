@@ -1,0 +1,694 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import {
+  chmodSync,
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
+import { createLogger } from '@seotools/core'
+import {
+  backupLocation,
+  createCompany,
+  createDatabase,
+  migrationsDirFor,
+  tablesInCopyOrder,
+} from '@seotools/db'
+import BetterSqlite3 from 'better-sqlite3'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createBackup } from './create'
+import {
+  RestoreUnfinishedError,
+  parseRestoreArgs,
+  restoreDatabase,
+  type RestoreOptions,
+} from './restore'
+
+const driver = createRequire(import.meta.url).resolve('better-sqlite3')
+const migrationsDir = migrationsDirFor('sqlite')()
+const SIDECARS = ['-wal', '-shm', '-journal']
+
+/**
+ * One installation, made once: a database as it was when it was backed up (a real backup of the
+ * worker), and that database with a later write that is only in its write-ahead log, as a killed
+ * app leaves it.
+ */
+let template: string
+beforeAll(async () => {
+  template = mkdtempSync(join(tmpdir(), 'seotools-restore-template-'))
+  const url = `file:${join(template, 'seotools.db')}`
+  const db = await createDatabase({ url })
+  await db.migrate()
+  const created = await createCompany(db, { name: 'At the backup', domain: 'example.com' })
+  if (!created.ok) throw new Error('setup failed')
+  // Enough pages that a part of the file can be cut off or damaged.
+  sql(join(template, 'seotools.db'), (database) => {
+    const insert = database.prepare(
+      'insert into settings (key, value, encrypted, updated_at) values (?, ?, 0, 0)',
+    )
+    database.transaction(() => {
+      for (let i = 0; i < 400; i++) insert.run(`filler.${i}`, 'x'.repeat(900))
+    })()
+  })
+  const backup = await createBackup({
+    db,
+    location: backupLocation(url)!,
+    trigger: 'manual',
+    appVersion: '0.11.0',
+    log: createLogger('test', 'silent'),
+  })
+  copyFileSync(join(template, 'backups', backup.fileName!), join(template, 'backup.db'))
+  await db.close()
+
+  // Written after the backup, and the process killed: the write stays in the log.
+  const killed = spawnSync(process.execPath, [
+    '-e',
+    `const D = require(${JSON.stringify(driver)})
+     const db = new D(${JSON.stringify(join(template, 'seotools.db'))})
+     db.pragma('journal_mode = WAL'); db.pragma('wal_autocheckpoint = 0')
+     db.prepare("insert into settings (key, value, encrypted, updated_at) values ('after.backup', 'only in the log', 0, 0)").run()
+     process.kill(process.pid, 'SIGKILL')`,
+  ])
+  expect(killed.signal).toBe('SIGKILL')
+})
+afterAll(() => rmSync(template, { recursive: true, force: true }))
+
+let root: string
+let data: string
+let databaseFile: string
+let backupFile: string
+const running: ChildProcess[] = []
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'seotools-restore-'))
+  data = join(root, 'data')
+  mkdirSync(data)
+  databaseFile = join(data, 'seotools.db')
+  for (const suffix of ['', '-wal', '-shm']) {
+    copyFileSync(join(template, `seotools.db${suffix}`), `${databaseFile}${suffix}`)
+  }
+  backupFile = join(root, 'backup.db')
+  copyFileSync(join(template, 'backup.db'), backupFile)
+})
+afterEach(() => {
+  for (const child of running.splice(0)) child.kill('SIGKILL')
+  chmodSync(data, 0o700)
+  rmSync(root, { recursive: true, force: true })
+})
+
+function sql<T>(file: string, work: (database: BetterSqlite3.Database) => T): T {
+  const database = new BetterSqlite3(file)
+  try {
+    return work(database)
+  } finally {
+    database.close()
+  }
+}
+
+/** Every table of a database as stored, read from a copy so that reading changes nothing. */
+function contents(file: string): Record<string, string[]> {
+  const copy = mkdtempSync(join(root, 'read-'))
+  for (const suffix of ['', ...SIDECARS]) {
+    if (existsSync(`${file}${suffix}`)) copyFileSync(`${file}${suffix}`, join(copy, `db${suffix}`))
+  }
+  return sql(join(copy, 'db'), (database) => {
+    expect(database.pragma('quick_check', { simple: true })).toBe('ok')
+    return Object.fromEntries(
+      tablesInCopyOrder().map(({ name }) => [
+        name,
+        database
+          .prepare(`select * from "${name}"`)
+          .all()
+          .map((row) => JSON.stringify(row))
+          .sort(),
+      ]),
+    )
+  })
+}
+
+const hasLaterWrite = (file: string) =>
+  contents(file).settings!.some((row) => row.includes('after.backup'))
+
+const rollbackFolders = () =>
+  readdirSync(data)
+    .filter((name) => name.startsWith('before-restore-'))
+    .sort()
+/** Anything in the data directory that is not the database, its sidecars or a rollback. */
+const strays = () =>
+  readdirSync(data).filter(
+    (name) =>
+      !name.startsWith('before-restore-') &&
+      name !== 'backups' &&
+      !['', ...SIDECARS].some((suffix) => name === `seotools.db${suffix}`),
+  )
+
+const restore = (overrides: Partial<RestoreOptions> = {}) =>
+  restoreDatabase({
+    databaseFile,
+    source: { path: backupFile },
+    newInstallation: false,
+    replaceDamaged: false,
+    migrationsDir,
+    busyTimeoutMs: 300,
+    ...overrides,
+  })
+
+const modeOf = (path: string) => statSync(path).mode & 0o777
+
+/** The database holds what it held, no rollback was made and nothing was left behind. */
+async function expectUntouched(
+  attempt: Promise<unknown>,
+  message: RegExp,
+  { keeps = 0 }: { keeps?: number } = {},
+) {
+  const before = contents(databaseFile)
+  expect(hasLaterWrite(databaseFile)).toBe(true)
+  await expect(attempt).rejects.toThrow(message)
+  expect(contents(databaseFile)).toEqual(before)
+  expect(rollbackFolders()).toHaveLength(keeps)
+  expect(strays()).toEqual([])
+}
+
+/** Whatever failed, running the command again restores, and keeps what was there. */
+async function expectRetryWorks(folders = 1) {
+  const result = await restore()
+  expect(contents(databaseFile)).toEqual(contents(backupFile))
+  expect(rollbackFolders()).toHaveLength(folders)
+  expect(hasLaterWrite(join(result.rollback!.directory, 'seotools.db'))).toBe(true)
+}
+
+describe('a restore', () => {
+  it('puts exactly the backup in place, and keeps the whole database it replaced', async () => {
+    // The premise: the newest write is in the log only.
+    const mainOnly = join(root, 'main-only.db')
+    copyFileSync(databaseFile, mainOnly)
+    expect(hasLaterWrite(mainOnly)).toBe(false)
+    const replaced = contents(databaseFile)
+    expect(hasLaterWrite(databaseFile)).toBe(true)
+    const sourceBytes = readFileSync(backupFile)
+
+    const result = await restore({ now: () => new Date('2026-03-01T09:05:07.9Z') })
+
+    const folder = join(data, 'before-restore-20260301-090507')
+    expect(result).toEqual({
+      databaseFile,
+      size: statSync(backupFile).size,
+      migrations: expect.any(Number),
+      rollback: { directory: folder, kind: 'verified' },
+    })
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+    expect(hasLaterWrite(databaseFile)).toBe(false)
+    for (const suffix of SIDECARS)
+      expect(existsSync(`${databaseFile}${suffix}`), suffix).toBe(false)
+    // The rollback: one complete file, with what was only in the log.
+    expect(readdirSync(folder)).toEqual(['seotools.db'])
+    expect(contents(join(folder, 'seotools.db'))).toEqual(replaced)
+    // All of it for the app's user alone.
+    expect(modeOf(folder)).toBe(0o700)
+    expect(modeOf(join(folder, 'seotools.db'))).toBe(0o600)
+    expect(modeOf(databaseFile)).toBe(0o600)
+    expect(strays()).toEqual([])
+    // The backup itself is only read.
+    expect(readFileSync(backupFile).equals(sourceBytes)).toBe(true)
+    expect(existsSync(`${backupFile}-wal`)).toBe(false)
+  })
+
+  it('leaves a database the app opens as its own', async () => {
+    await restore()
+    const db = await createDatabase({ url: `file:${databaseFile}` })
+    try {
+      await db.checkMigrations()
+      await db.migrate()
+      expect((await db.companies.list()).map((company) => company.name)).toEqual(['At the backup'])
+      expect(await db.backups.request('manual')).toBe(true)
+    } finally {
+      await db.close()
+    }
+  })
+
+  it('can be run again and again, each time with a folder of its own', async () => {
+    const original = contents(databaseFile)
+    const now = () => new Date('2026-03-01T09:05:07Z')
+    await restore({ now })
+    sql(databaseFile, (database) =>
+      database.exec("insert into settings values ('between', 'x', 0, 0)"),
+    )
+    const between = contents(databaseFile)
+    // Within the same second.
+    await restore({ now })
+
+    expect(rollbackFolders()).toEqual([
+      'before-restore-20260301-090507',
+      'before-restore-20260301-090507-2',
+    ])
+    const [first, second] = rollbackFolders()
+    expect(contents(join(data, first!, 'seotools.db'))).toEqual(original)
+    expect(contents(join(data, second!, 'seotools.db'))).toEqual(between)
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+
+  it('can be undone with the rollback copy it made', async () => {
+    const original = contents(databaseFile)
+    const { rollback } = await restore()
+    await restore({ source: { path: join(rollback!.directory, 'seotools.db') } })
+    expect(contents(databaseFile)).toEqual(original)
+  })
+
+  it('takes the backup from a stream, as standard input gives it', async () => {
+    await restore({ source: { stream: Readable.from([readFileSync(backupFile)]) } })
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+
+  it('takes a backup made by an older version: the app migrates it when it starts', async () => {
+    sql(backupFile, (database) =>
+      database.exec(
+        // By its time: SQLite leaves the `id` of drizzle's table empty.
+        'delete from __drizzle_migrations where created_at = (select max(created_at) from __drizzle_migrations)',
+      ),
+    )
+    const all = sql(join(template, 'backup.db'), (database) =>
+      Number(database.prepare('select count(*) from __drizzle_migrations').pluck().get()),
+    )
+    expect((await restore()).migrations).toBe(all - 1)
+  })
+
+  it('takes a copy made with the commands of earlier versions, which is in WAL mode', async () => {
+    const manual = join(root, 'pre-update.db')
+    const source = new BetterSqlite3(join(template, 'backup.db'), { readonly: true })
+    await source.backup(manual)
+    source.close()
+    sql(manual, (database) => database.pragma('journal_mode = WAL'))
+    await restore({ source: { path: manual } })
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+    expect(sql(databaseFile, (database) => database.pragma('journal_mode', { simple: true }))).toBe(
+      'delete',
+    )
+  })
+
+  it('clears what a killed run left half copied', async () => {
+    writeFileSync(join(data, '.seotools.db.restore-0123456789ab'), 'half')
+    writeFileSync(join(data, '.seotools.db.restore-0123456789ab-wal'), 'half')
+    writeFileSync(join(data, 'notes.txt'), 'mine')
+    await restore()
+    expect(strays()).toEqual(['notes.txt'])
+  })
+})
+
+describe('a backup that cannot be trusted is refused before anything is touched', () => {
+  const damaged: [string, (path: string) => void, RegExp][] = [
+    ['empty', (path) => writeFileSync(path, ''), /not a SQLite database/],
+    [
+      'an error page saved as the download',
+      (path) => writeFileSync(path, 'The file of this backup is not available.'),
+      /not a SQLite database/,
+    ],
+    [
+      'exactly the 15 bytes of the header’s name',
+      (path) => writeFileSync(path, 'SQLite format 3'),
+      /not a SQLite database/,
+    ],
+    [
+      'the 16 bytes of the header’s name',
+      (path) => writeFileSync(path, 'SQLite format 3\0'),
+      /not a SQLite database/,
+    ],
+    ['cut at the header', (path) => truncateSync(path, 100), /cut short or damaged/],
+    ['cut between two pages', (path) => truncateSync(path, 4096 * 20), /cut short or damaged/],
+    [
+      'cut in the middle of a page',
+      (path) => truncateSync(path, statSync(path).size - 100),
+      /cut short or damaged/,
+    ],
+    [
+      'of the right size with a page overwritten',
+      (path) => {
+        const handle = openSync(path, 'r+')
+        writeSync(handle, Buffer.alloc(4096, 0xab), 0, 4096, statSync(path).size - 4096 * 3)
+        closeSync(handle)
+      },
+      /damaged|integrity/,
+    ],
+  ]
+  it.each(damaged)('%s', async (_, damage, message) => {
+    damage(backupFile)
+    await expectUntouched(restore(), message)
+  })
+
+  it('a SQLite database that is not seotools’', async () => {
+    rmSync(backupFile)
+    sql(backupFile, (database) => database.exec('create table notes (text)'))
+    await expectUntouched(restore(), /not a seotools one/)
+  })
+
+  it('a SQLite database with the migrations of something else', async () => {
+    rmSync(backupFile)
+    sql(backupFile, (database) =>
+      database.exec(
+        "create table __drizzle_migrations (id integer primary key, hash text, created_at numeric); insert into __drizzle_migrations values (1, 'another-app', 1)",
+      ),
+    )
+    await expectUntouched(restore(), /migrations this image does not know/)
+  })
+
+  it('an empty migration history', async () => {
+    sql(backupFile, (database) => database.exec('delete from __drizzle_migrations'))
+    await expectUntouched(restore(), /no migration history/)
+  })
+
+  it('a backup made by a newer version', async () => {
+    sql(backupFile, (database) =>
+      database.exec(
+        "insert into __drizzle_migrations (hash, created_at) values ('from-the-future', 9999999999999)",
+      ),
+    )
+    await expectUntouched(restore(), /made by a newer version.*Use an image of that version/)
+  })
+
+  it('a file with a write-ahead log beside it, which is not complete by itself', async () => {
+    writeFileSync(`${backupFile}-wal`, 'newer writes')
+    await expectUntouched(restore(), /has a wal file beside it/)
+  })
+
+  it('no file, a directory, or the database itself', async () => {
+    await expectUntouched(restore({ source: { path: join(root, 'nothing.db') } }), /no file at/)
+    await expectUntouched(restore({ source: { path: root } }), /no file at/)
+    await expectUntouched(restore({ source: { path: databaseFile } }), /the database itself/)
+  })
+
+  it('nothing on standard input', async () => {
+    await expectUntouched(
+      restore({ source: { stream: Readable.from([]) } }),
+      /Nothing arrived on standard input.*-i.*-T/,
+    )
+  })
+
+  it('a stream that breaks off', async () => {
+    const stream = Readable.from(
+      (async function* () {
+        yield readFileSync(backupFile).subarray(0, 8192)
+        throw new Error('connection lost')
+      })(),
+    )
+    await expectUntouched(restore({ source: { stream } }), /connection lost/)
+    await expectRetryWorks()
+  })
+})
+
+describe('a database that is in use', () => {
+  /** Another process with the database open: it read once, and now sits idle like the app. */
+  async function openElsewhere(then = '') {
+    const child = spawn(process.execPath, [
+      '-e',
+      `const D = require(${JSON.stringify(driver)})
+       const db = new D(${JSON.stringify(databaseFile)})
+       db.pragma('journal_mode = WAL')
+       db.prepare('select count(*) from settings').get()
+       ${then}
+       console.log('open')
+       setInterval(() => {}, 1000)`,
+    ])
+    running.push(child)
+    await new Promise((resolve, reject) => {
+      child.stdout!.once('data', resolve)
+      child.once('exit', () => reject(new Error('the other process ended')))
+    })
+    return child
+  }
+  const stop = async (child: ChildProcess) => {
+    const gone = new Promise((resolve) => child.once('exit', resolve))
+    child.kill('SIGKILL')
+    await gone
+  }
+
+  it('is refused even when whoever has it open is doing nothing', async () => {
+    const app = await openElsewhere()
+    await expectUntouched(restore(), /database is in use. Stop seotools first/)
+    await stop(app)
+    await expectRetryWorks()
+  })
+
+  it('is refused while something is writing to it', async () => {
+    const app = await openElsewhere("db.exec('begin immediate')")
+    await expectUntouched(restore(), /database is in use/)
+    await stop(app)
+    await expectRetryWorks()
+  })
+
+  it('is held for as long as the restore runs', async () => {
+    let seen: string | undefined
+    await restore({
+      steps: {
+        beforeReplacing: () => {
+          const other = spawnSync(process.execPath, [
+            '-e',
+            `const D = require(${JSON.stringify(driver)})
+             try { new D(${JSON.stringify(databaseFile)}, { timeout: 100 }).prepare('select count(*) from settings').get(); console.log('got in') }
+             catch (error) { console.log(error.code) }`,
+          ])
+          seen = String(other.stdout).trim()
+        },
+      },
+    })
+    expect(seen).toBe('SQLITE_BUSY')
+  })
+})
+
+describe('a failure on the way', () => {
+  it('while copying the current database leaves it alone, and no half copy', async () => {
+    const copyCurrent = async (_: unknown, destination: string) => {
+      writeFileSync(destination, 'half a copy')
+      throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' })
+    }
+    await expectUntouched(
+      restore({ steps: { copyCurrent } }),
+      /current database could not be copied first: database or disk is full/,
+    )
+    await expectRetryWorks()
+  })
+
+  it('does not go on with a copy of the current database that fails its check', async () => {
+    const copyCurrent = async (_: unknown, destination: string) => {
+      writeFileSync(destination, 'not a database at all, whatever the copy says')
+    }
+    await expectUntouched(restore({ steps: { copyCurrent } }), /could not be copied intact/)
+  })
+
+  it('with the copies made, before replacing, leaves the database alone', async () => {
+    await expectUntouched(
+      restore({
+        steps: {
+          beforeReplacing: () => {
+            throw new Error('interrupted')
+          },
+        },
+      }),
+      /interrupted/,
+      // The rollback copy, whole, stays.
+      { keeps: 1 },
+    )
+    expect(hasLaterWrite(join(data, rollbackFolders()[0]!, 'seotools.db'))).toBe(true)
+    await expectRetryWorks(2)
+  })
+
+  it('while replacing says so, and has lost nothing', async () => {
+    const before = contents(databaseFile)
+    const attempt = restore({
+      steps: {
+        replace: async () => {
+          throw new Error('input/output error')
+        },
+      },
+    })
+    const error = await attempt.then(
+      () => null,
+      (thrown: unknown) => thrown,
+    )
+    expect(error).toBeInstanceOf(RestoreUnfinishedError)
+    const { rollback } = error as RestoreUnfinishedError
+    expect(contents(join(rollback!, 'seotools.db'))).toEqual(before)
+    // The log was folded into the file before it was removed: the file alone has every write.
+    expect(contents(databaseFile)).toEqual(before)
+    expect(strays()).toEqual([])
+    await expectRetryWorks(2)
+  })
+})
+
+describe('where there is no database', () => {
+  const empty = () => {
+    rmSync(data, { recursive: true })
+    mkdirSync(data)
+  }
+
+  it('is refused unless asked for: an empty volume or another DATABASE_URL looks like this', async () => {
+    empty()
+    await expect(restore()).rejects.toThrow(/no database at.*--new-installation.*volume/s)
+    expect(readdirSync(data)).toEqual([])
+    await expect(restore({ databaseFile: join(root, 'no', 'such.db') })).rejects.toThrow(
+      /no directory/,
+    )
+  })
+
+  it('is restored for a new installation', async () => {
+    empty()
+    expect((await restore({ newInstallation: true })).rollback).toBeNull()
+    expect(readdirSync(data)).toEqual(['seotools.db'])
+    expect(modeOf(databaseFile)).toBe(0o600)
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+
+  it('is not what --new-installation is for when there is one', async () => {
+    await expectUntouched(restore({ newInstallation: true }), /not a new installation/)
+  })
+
+  it('keeps the log a deleted database left, and never applies it to the backup', async () => {
+    const log = readFileSync(`${databaseFile}-wal`)
+    rmSync(databaseFile)
+    const result = await restore({ newInstallation: true })
+    expect(result.rollback?.kind).toBe('as-it-was')
+    expect(readFileSync(join(result.rollback!.directory, 'seotools.db-wal')).equals(log)).toBe(true)
+    for (const suffix of SIDECARS) expect(existsSync(`${databaseFile}${suffix}`)).toBe(false)
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+})
+
+describe('a current database that is damaged', () => {
+  const damage: [string, () => void][] = [
+    [
+      'a page overwritten',
+      () => {
+        rmSync(`${databaseFile}-wal`)
+        rmSync(`${databaseFile}-shm`)
+        const handle = openSync(databaseFile, 'r+')
+        writeSync(handle, Buffer.alloc(4096, 0xab), 0, 4096, statSync(databaseFile).size - 4096 * 3)
+        closeSync(handle)
+      },
+    ],
+    [
+      'not a database any more',
+      () => {
+        rmSync(`${databaseFile}-wal`)
+        rmSync(`${databaseFile}-shm`)
+        writeFileSync(databaseFile, Buffer.alloc(8192, 0xcd))
+      },
+    ],
+  ]
+
+  it.each(damage)('with %s is not replaced unless asked to', async (_, apply) => {
+    apply()
+    const bytes = readFileSync(databaseFile)
+    await expect(restore()).rejects.toThrow(/could not be copied intact.*--replace-damaged/s)
+    expect(readFileSync(databaseFile).equals(bytes)).toBe(true)
+    expect(rollbackFolders()).toEqual([])
+    expect(strays()).toEqual([])
+  })
+
+  it.each(damage)('with %s is kept byte for byte when asked to', async (_, apply) => {
+    apply()
+    const bytes = readFileSync(databaseFile)
+    const result = await restore({ replaceDamaged: true })
+    expect(result.rollback?.kind).toBe('as-it-was')
+    expect(readFileSync(join(result.rollback!.directory, 'seotools.db')).equals(bytes)).toBe(true)
+    expect(modeOf(result.rollback!.directory)).toBe(0o700)
+    expect(modeOf(join(result.rollback!.directory, 'seotools.db'))).toBe(0o600)
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+
+  it('does not make --replace-damaged skip the whole copy of one that is fine', async () => {
+    expect((await restore({ replaceDamaged: true })).rollback?.kind).toBe('verified')
+  })
+})
+
+describe('restore.mjs', () => {
+  const cli = fileURLToPath(new URL('../restore.ts', import.meta.url))
+  const worker = fileURLToPath(new URL('../..', import.meta.url))
+
+  /** The command with nothing but a database address, as in a one-off container. */
+  const run = (args: string[], options: { url?: string; input?: Buffer } = {}) => {
+    const result = spawnSync(process.execPath, ['--import', 'tsx', cli, ...args], {
+      cwd: worker,
+      input: options.input ?? Buffer.alloc(0),
+      env: { PATH: process.env.PATH, DATABASE_URL: options.url ?? `file:${databaseFile}` },
+      encoding: 'utf8',
+      timeout: 60_000,
+    })
+    return { code: result.status, out: result.stdout, err: result.stderr }
+  }
+
+  it('restores from a file, and says where the replaced database is', () => {
+    const result = run([backupFile])
+    expect(result.err).toBe('')
+    expect(result.code).toBe(0)
+    const [folder] = rollbackFolders()
+    expect(result.out).toContain(`Restored ${databaseFile} from ${backupFile}`)
+    expect(result.out).toContain(join(data, folder!, 'seotools.db'))
+    expect(result.out).toContain('Start seotools again.')
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+    expect(modeOf(join(data, folder!))).toBe(0o700)
+  })
+
+  it('restores from standard input', () => {
+    const result = run(['-'], { input: readFileSync(backupFile) })
+    expect(result.code).toBe(0)
+    expect(result.out).toContain('from standard input')
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+
+  it('exits 1 on a refusal, saying nothing was replaced', async () => {
+    const before = contents(databaseFile)
+    const result = run(['-'], { input: Buffer.from('SQLite format 3') })
+    expect(result.code).toBe(1)
+    expect(result.err).toContain('This is not a SQLite database.')
+    expect(result.err).toContain('Nothing was replaced: the database is as it was.')
+    expect(contents(databaseFile)).toEqual(before)
+    expect(rollbackFolders()).toEqual([])
+    expect(strays()).toEqual([])
+  })
+
+  it('does nothing for PostgreSQL', () => {
+    const result = run([backupFile], { url: 'postgres://u:secret@db:5432/seotools' })
+    expect(result.code).toBe(1)
+    expect(result.err).toMatch(/PostgreSQL.*pg_restore/)
+    expect(result.err + result.out).not.toContain('secret@')
+    expect(rollbackFolders()).toEqual([])
+  })
+
+  it('explains itself, and refuses what it does not take', () => {
+    expect(run(['--help'])).toMatchObject({ code: 0, out: expect.stringContaining('Usage:') })
+    for (const args of [[], ['a.db', 'b.db'], ['--force', 'a.db']]) {
+      expect(run(args), args.join(' ')).toMatchObject({
+        code: 2,
+        err: expect.stringContaining('Usage:'),
+      })
+    }
+    expect(rollbackFolders()).toEqual([])
+  })
+
+  it('reads its arguments', () => {
+    expect(parseRestoreArgs(['-'])).toEqual({
+      source: '-',
+      newInstallation: false,
+      replaceDamaged: false,
+    })
+    expect(parseRestoreArgs(['--new-installation', '--replace-damaged', '/b.db'])).toEqual({
+      source: '/b.db',
+      newInstallation: true,
+      replaceDamaged: true,
+    })
+    expect(parseRestoreArgs(['--help'])).toBeNull()
+    expect(() => parseRestoreArgs([])).toThrow()
+  })
+})
