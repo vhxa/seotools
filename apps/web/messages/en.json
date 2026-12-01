@@ -4717,6 +4717,7 @@
       "success": "Sync complete",
       "no-data": "Google has no final data yet.",
       "inspection-quota": "Google’s daily inspection quota reached.",
+      "inspections-refused": "Google refused to inspect 10 URLs in a row today; inspections resume tomorrow.",
       "connected": "Google account connected"
     },
     "oauth": {

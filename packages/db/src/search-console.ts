@@ -6,7 +6,12 @@ import {
   type SearchMetrics,
 } from '@seotools/core'
 
-export type SearchConsoleOutcome = SearchConsoleFailure | 'success' | 'no-data' | 'inspection-quota'
+/**
+ * `inspections-refused`: Google refused to inspect `REFUSALS_IN_A_ROW` URLs in a row (each a 4xx
+ * about that URL, with the property still listed for the account), so inspections stop for the day.
+ */
+export type SearchConsoleOutcome =
+  SearchConsoleFailure | 'success' | 'no-data' | 'inspection-quota' | 'inspections-refused'
 /** Outcomes that say nothing about the property: the installation's Google connection failed. */
 export const SEARCH_CONSOLE_CONNECTION_OUTCOMES = [
   'reconnect',

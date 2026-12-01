@@ -347,7 +347,9 @@ export function createSearchConsoleSyncHandler({
           await save({
             inspection: { urlHash, baseHash, url, inspectedAt: now(), result: {}, refusedStatus },
           })
-          if (++refusals >= REFUSALS_IN_A_ROW) return finish(error.category)
+          // Not `forbidden`: Google still lists the property for the account (a lost property
+          // ended the sync above). The performance data of this sync is complete.
+          if (++refusals >= REFUSALS_IN_A_ROW) return finish('inspections-refused', true)
           continue
         }
         refusals = 0

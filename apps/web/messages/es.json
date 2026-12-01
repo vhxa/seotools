@@ -4717,6 +4717,7 @@
       "success": "Sincronización completada",
       "no-data": "Google aún no tiene datos definitivos.",
       "inspection-quota": "Se ha alcanzado la cuota diaria de inspecciones de Google.",
+      "inspections-refused": "Google rechazó inspeccionar 10 URL seguidas hoy; las inspecciones se reanudan mañana.",
       "connected": "Cuenta de Google conectada"
     },
     "oauth": {

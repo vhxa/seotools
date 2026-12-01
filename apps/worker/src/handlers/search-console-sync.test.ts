@@ -397,18 +397,25 @@ it('keeps a 403 for one URL only while Google still lists the property', async (
   ).toBeNull()
 })
 
-it('ends the inspections for the domain when Google refuses ten URLs in a row', async () => {
-  const f = fixture({
-    budget: 20,
-    pages: Array.from({ length: 12 }, (_, i) => `${SITE}/refused-${i}`),
-    hook: (stage) => (stage === 'inspection' ? Response.json({}, { status: 400 }) : undefined),
-  })
-  await f.connect()
-  await runQueued(f)
-  expect(f.inspected).toHaveLength(10)
-  expect((await db.searchConsole.link(domainId))?.outcome).toBe('http')
-  expect(await db.searchConsole.latestSnapshot(domainId)).not.toBeNull()
-})
+it.each([400, 403])(
+  'stops the day’s inspections, not as forbidden, when Google refuses ten URLs in a row (%i)',
+  async (status) => {
+    const f = fixture({
+      budget: 20,
+      pages: Array.from({ length: 12 }, (_, i) => `${SITE}/refused-${i}`),
+      hook: (stage) => (stage === 'inspection' ? Response.json({}, { status }) : undefined),
+    })
+    await f.connect()
+    await runQueued(f)
+    expect(f.inspected).toHaveLength(10)
+    // Each 403 re-listed the properties: Google still grants this one, so access is not the issue.
+    expect(f.calls.filter((stage) => stage === 'sites')).toHaveLength(status === 403 ? 11 : 1)
+    const link = await db.searchConsole.link(domainId)
+    expect(link?.outcome).toBe('inspections-refused')
+    expect(link?.lastSuccess).not.toBeNull()
+    expect(await db.searchConsole.latestSnapshot(domainId)).not.toBeNull()
+  },
+)
 
 it('neither schedules nor requests Google when paused or the domain is archived', async () => {
   const f = fixture()
