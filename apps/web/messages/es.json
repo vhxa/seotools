@@ -4718,9 +4718,10 @@
       "success": "Sincronización completada",
       "no-data": "Google aún no tiene datos definitivos.",
       "inspection-quota": "Se ha alcanzado la cuota diaria de inspecciones de Google.",
-      "inspections-refused": "Google rechazó inspeccionar 10 URL seguidas hoy; las inspecciones se reanudan mañana.",
+      "inspections-refused": "Google rechazó inspeccionar 10 URL seguidas; las inspecciones se reanudan al día siguiente en la zona horaria de Google.",
       "connected": "Cuenta de Google conectada"
     },
+    "inspectionsRefusedOn": "Google rechazó inspeccionar 10 URL seguidas el {date} (zona horaria de Google); las inspecciones se reanudan al día siguiente.",
     "oauth": {
       "connected": "Cuenta de Google conectada.",
       "invalid-state": "Esta solicitud de conexión ha caducado o ya no es válida. Inicia el proceso de nuevo.",

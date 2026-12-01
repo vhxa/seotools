@@ -4718,9 +4718,10 @@
       "success": "Sync complete",
       "no-data": "Google has no final data yet.",
       "inspection-quota": "Google’s daily inspection quota reached.",
-      "inspections-refused": "Google refused to inspect 10 URLs in a row today; inspections resume tomorrow.",
+      "inspections-refused": "Google refused to inspect 10 URLs in a row; inspections resume the following day in Google’s time zone.",
       "connected": "Google account connected"
     },
+    "inspectionsRefusedOn": "Google refused to inspect 10 URLs in a row on {date} (Google’s time zone); inspections resume the following day.",
     "oauth": {
       "connected": "Google account connected.",
       "invalid-state": "This connection request expired or is no longer valid. Start again.",

@@ -37,7 +37,13 @@ export async function SearchConsoleStatus({
     value ? format.dateTime(value, { dateStyle: 'medium', timeStyle: 'short' }) : t('never')
   return (
     <div className="grid gap-1 text-sm text-muted-foreground">
-      <p>{t(`states.${status.state}`)}</p>
+      <p>
+        {/* A stop after refusals names Google's date it happened on: "today" would be false once
+        Google's day has turned (a page read the next morning, a paused worker). */}
+        {status.state === 'inspections-refused' && link.refusedDay
+          ? t('inspectionsRefusedOn', { date: link.refusedDay })
+          : t(`states.${status.state}`)}
+      </p>
       {status.paused && <p>{t('states.paused')}</p>}
       <p>{t('lastSync', { date: date(link.lastSuccess) })}</p>
       <p>{t('lastAttempt', { date: date(link.lastAttempt) })}</p>
