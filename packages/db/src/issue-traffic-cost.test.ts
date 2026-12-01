@@ -52,9 +52,12 @@ describe.skipIf(!run)('Search Console traffic of issues at 100,000 URLs (Postgre
     const started_ = Date.now()
     await sql`
       insert into crawl_urls (crawl_id, url_hash, url, scope, state, kind, source, depth)
-      select ${started.id}, md5('https://${sql.unsafe(HOST)}/p' || lpad(i::text, 6, '0')),
-        'https://${sql.unsafe(HOST)}/p' || lpad(i::text, 6, '0'), 'internal', 'done', 'page', 'link', 1
-      from generate_series(0, ${URLS - 1}) as i`
+      select ${started.id}, left(encode(sha256(convert_to(address, 'UTF8')), 'hex'), 32), address,
+        'internal', 'done', 'page', 'link', 1
+      from (
+        select 'https://' || ${HOST} || '/p' || lpad(i::text, 6, '0') as address
+        from generate_series(0, ${URLS - 1}) as i
+      ) as urls`
     await sql`
       insert into crawl_url_issues (crawl_id, url_hash, issue)
       select ${started.id}, url_hash, issue from crawl_urls,
@@ -69,7 +72,7 @@ describe.skipIf(!run)('Search Console traffic of issues at 100,000 URLs (Postgre
       insert into search_console_pages
         (snapshot_id, url_hash, base_hash, url, clicks, impressions, ctr, position)
       select ${snapshot.id}, md5('g' || i), md5('b' || i),
-        'https://${sql.unsafe(HOST)}/p' || lpad(i::text, 6, '0'), i % 50, i % 500, 0.1, 3
+        'https://' || ${HOST} || '/p' || lpad(i::text, 6, '0'), i % 50, i % 500, 0.1, 3
       from generate_series(1, ${URLS - 1}) as i`
     await sql`analyze`
     console.info(`seeded in ${Date.now() - started_} ms`)
@@ -85,8 +88,6 @@ describe.skipIf(!run)('Search Console traffic of issues at 100,000 URLs (Postgre
   })
 
   it('works it out in bounded batches, and a shared link reads one stored row', async () => {
-    // `crawl_urls.url_hash` here is md5 of the URL, not `crawlUrlHash`: match on the real hash.
-    await sql`update crawl_urls set url_hash = url_hash where false`
     let started = performance.now()
     const traffic = await computeIssueTraffic(db, crawl, snapshot, HOST)
     const compute = performance.now() - started
@@ -100,6 +101,8 @@ describe.skipIf(!run)('Search Console traffic of issues at 100,000 URLs (Postgre
       `compute ${compute.toFixed(0)} ms, compute + store ${store.toFixed(0)} ms, read ${reading.toFixed(1)} ms`,
     )
     expect(traffic.pages.clicks).toBeGreaterThan(0)
+    // Every Google URL is a URL of the crawl here: both issues have traffic.
+    expect(traffic.byIssue.get('h1-missing')?.clicks).toBeGreaterThan(0)
     expect(read?.snapshotId).toBe(snapshot.id)
     expect(reading).toBeLessThan(200)
   }, 300_000)
