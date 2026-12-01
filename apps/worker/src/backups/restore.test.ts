@@ -1263,6 +1263,58 @@ describe('a current database that is damaged', () => {
     expect(contents(databaseFile)).toEqual(contents(backupFile))
   })
 
+  /**
+   * A header SQLite cannot read, with the log a killed app left. Opening such a file, SQLite fails
+   * and, closing, still writes the log into it and deletes the log.
+   */
+  const overwrite = (offset: number, bytes: number[]) => () => {
+    const handle = openSync(databaseFile, 'r+')
+    writeSync(handle, Buffer.from(bytes), 0, bytes.length, offset)
+    closeSync(handle)
+  }
+  const unreadable: [string, () => void][] = [
+    ['a header with another start', overwrite(0, [1, 2, 3, 4])],
+    ['an impossible page size in its header', overwrite(16, [0, 3])],
+    ['a page size too small in its header', overwrite(16, [1, 0])],
+    ['an unknown write version in its header', overwrite(18, [9])],
+    ['an unknown read version in its header', overwrite(19, [9])],
+    ['other payload fractions in its header', overwrite(21, [1, 1, 1])],
+    ['nothing in it at all', () => truncateSync(databaseFile, 0)],
+  ]
+  const asFound = () =>
+    ['', '-wal', '-journal'].map((suffix) =>
+      existsSync(`${databaseFile}${suffix}`) ? readFileSync(`${databaseFile}${suffix}`) : null,
+    )
+
+  it.each(unreadable)('with %s, and a log beside it, is not even opened', async (_, apply) => {
+    apply()
+    const before = asFound()
+    expect(before[1]!.length).toBeGreaterThan(0)
+
+    await expect(restore()).rejects.toThrow(/could not be copied intact.*--replace-damaged/s)
+    // Refused, so everything is as it was, byte for byte.
+    expect(asFound()).toEqual(before)
+
+    const result = await restore({ replaceDamaged: true })
+    expect(result.rollback?.kind).toBe('as-it-was')
+    for (const [i, suffix] of ['', '-wal'].entries()) {
+      const kept = readFileSync(join(result.rollback!.directory, `seotools.db${suffix}`))
+      expect(kept.equals(before[i]!)).toBe(true)
+    }
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+
+  it('with an unreadable header keeps a rollback journal beside it too', async () => {
+    for (const suffix of ['-wal', '-shm']) rmSync(`${databaseFile}${suffix}`)
+    overwrite(0, [1, 2, 3, 4])()
+    writeFileSync(`${databaseFile}-journal`, Buffer.alloc(4096, 0x11))
+    const before = asFound()
+
+    await expect(restore()).rejects.toThrow(/could not be copied intact/)
+
+    expect(asFound()).toEqual(before)
+  })
+
   it('does not make --replace-damaged skip the whole copy of one that is fine', async () => {
     expect((await restore({ replaceDamaged: true })).rollback?.kind).toBe('verified')
   })

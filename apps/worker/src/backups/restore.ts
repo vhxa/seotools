@@ -233,8 +233,8 @@ function sealAndCheck<T>(file: string, read: (database: BetterSqlite3.Database) 
   })
 }
 
-/** What the first 100 bytes say of the whole file: SQLite writes its size in pages there. */
-async function checkHeader(file: string, size: number) {
+/** The first 100 bytes, zeros where the file has fewer. */
+async function readHeader(file: string) {
   const header = Buffer.alloc(100)
   const handle = await open(file, 'r')
   try {
@@ -242,11 +242,43 @@ async function checkHeader(file: string, size: number) {
   } finally {
     await handle.close()
   }
+  return header
+}
+
+const pageSizeOf = (header: Buffer) => {
+  const stored = header.readUInt16BE(16)
+  return stored === 1 ? 65_536 : stored
+}
+
+/**
+ * Why SQLite must not open a database, or `null`. When it cannot read the header and there is a log
+ * beside the file, opening it fails, and closing still writes that log into the file and deletes it
+ * (an emptied file even opens, and the log is gone): all before anything could save them.
+ */
+async function unsafeToOpen(databaseFile: string): Promise<string | null> {
+  const logs = await Promise.all(['-wal', '-journal'].map((s) => find(`${databaseFile}${s}`)))
+  if (!logs.some((log) => log && log.size > 0)) return null
+  const header = await readHeader(databaseFile)
+  const pageSize = pageSizeOf(header)
+  const readable =
+    header.subarray(0, HEADER.length).equals(HEADER) &&
+    pageSize >= 512 &&
+    (pageSize & (pageSize - 1)) === 0 &&
+    // The write and read versions, and three bytes that are always these.
+    [header[18], header[19]].every((version) => version === 1 || version === 2) &&
+    header.subarray(21, 24).equals(Buffer.from([64, 32, 32]))
+  return readable
+    ? null
+    : 'its header is not one SQLite can read, and opening it would change the log beside it'
+}
+
+/** What the first 100 bytes say of the whole file: SQLite writes its size in pages there. */
+async function checkHeader(file: string, size: number) {
+  const header = await readHeader(file)
   if (size < header.length || !header.subarray(0, HEADER.length).equals(HEADER)) {
     throw new RestoreRefusedError('This is not a SQLite database.')
   }
-  const stored = header.readUInt16BE(16)
-  const pageSize = stored === 1 ? 65_536 : stored
+  const pageSize = pageSizeOf(header)
   const pages = header.readUInt32BE(28)
   // The page count only counts when the last writer set it (it matches the change counter).
   const counted = pages > 0 && header.readUInt32BE(24) === header.readUInt32BE(92)
@@ -655,7 +687,8 @@ async function restoreUnderLock(
     let damage: string | null = null
     /** Which file the database is, from before it is locked and copied. */
     const identity = current ? await look(databaseFile) : null
-    if (current) {
+    if (current) damage = await unsafeToOpen(databaseFile)
+    if (current && damage === null) {
       try {
         live = lock(databaseFile, options.busyTimeoutMs ?? BUSY_TIMEOUT_MS)
       } catch (error) {
