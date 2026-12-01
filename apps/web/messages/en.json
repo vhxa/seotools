@@ -3912,10 +3912,12 @@
       "clicksTitle": "By Search Console clicks"
     },
     "traffic": {
-      "source": "Clicks and impressions from Google Search Console, {start} to {end} (final data), of the URLs where each issue is pending.",
+      "source": "Clicks and impressions from Google Search Console, {start} to {end} (final data): the sum over the pages of {host} that Search Console covers, among the URLs where each issue is pending.",
       "truncated": "Google limits the page rows it returns: these figures are at least what is shown.",
       "row": "{clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}",
-      "rowAtLeast": "At least {clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}"
+      "rowAtLeast": "At least {clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}",
+      "notMeasured": "Not measured by Search Console",
+      "rowPartial": "At least {clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}} ({covered, number} of {urls, number} URLs covered)"
     }
   },
   "Capacity": {
@@ -4701,7 +4703,8 @@
       "window": "Final data from {start} to {end}, in Google’s time zone.",
       "pages": "Pages of {host}",
       "atLeast": "At least this much: Google limits the page rows it returns.",
-      "pending": "The Search Console figures for this crawl are not available yet."
+      "pending": "The Search Console figures for this crawl are not available yet.",
+      "coverage": "The clicks of each issue add up the pages of {host} that the linked Search Console property covers. An issue none of whose URLs it covers is not measured; one it covers only in part shows at least what is shown."
     },
     "order": {
       "label": "Order",

@@ -3912,10 +3912,12 @@
       "clicksTitle": "Por clics de Search Console"
     },
     "traffic": {
-      "source": "Clics e impresiones de Google Search Console, del {start} al {end} (datos finales), de las URL donde cada problema está pendiente.",
+      "source": "Clics e impresiones de Google Search Console, del {start} al {end} (datos finales): la suma de las páginas de {host} que cubre Search Console, entre las URL donde cada problema está pendiente.",
       "truncated": "Google limita las filas de páginas que devuelve: estas cifras son como mínimo las que se muestran.",
       "row": "{clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}",
-      "rowAtLeast": "Al menos {clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}"
+      "rowAtLeast": "Al menos {clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}",
+      "notMeasured": "Sin medir en Search Console",
+      "rowPartial": "Al menos {clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}} ({covered, number} de {urls, number} URL cubiertas)"
     }
   },
   "Capacity": {
@@ -4701,7 +4703,8 @@
       "window": "Datos finales del {start} al {end}, en la zona horaria de Google.",
       "pages": "Páginas de {host}",
       "atLeast": "Como mínimo: Google limita las filas de páginas que devuelve.",
-      "pending": "Las cifras de Search Console de este rastreo todavía no están disponibles."
+      "pending": "Las cifras de Search Console de este rastreo todavía no están disponibles.",
+      "coverage": "Los clics de cada problema suman las páginas de {host} que cubre la propiedad de Search Console vinculada. Un problema cuyas URL no cubre no se mide; uno que cubre solo en parte muestra como mínimo lo indicado."
     },
     "order": {
       "label": "Orden",

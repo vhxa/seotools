@@ -96,7 +96,7 @@ describe('the Search Console figures of a report', () => {
           issue: 'noindex',
           pages: 2,
           examples: [],
-          traffic: { clicks: 1234, impressions: 5678 },
+          traffic: { clicks: 1234, impressions: 5678, urls: 2, covered: 2 },
         },
       ],
       searchConsole: {
@@ -141,5 +141,42 @@ describe('the Search Console figures of a report', () => {
     )
     expect(html).toContain('not available yet')
     expect(html).not.toContain('Pages of')
+  })
+})
+
+describe('the Search Console figures of an issue the property covers only in part', () => {
+  const report = (traffic: {
+    clicks: number
+    impressions: number
+    urls: number
+    covered: number
+  }) =>
+    ({
+      ...data([]),
+      changes: null,
+      order: 'clicks',
+      fixFirst: [{ issue: 'noindex', pages: traffic.urls, examples: [], traffic }],
+      searchConsole: {
+        kind: 'ready',
+        start: '2026-11-01',
+        end: '2026-11-28',
+        truncated: false,
+        pages: { clicks: 5, impressions: 50 },
+        property: null,
+      },
+    }) satisfies ReportData
+
+  it('says when none of its URLs is measured, never 0 clicks', async () => {
+    const html = await render(report({ clicks: 0, impressions: 0, urls: 3, covered: 0 }), 'en')
+    expect(html).toContain('Not measured by Search Console')
+    expect(html).not.toContain('0 clicks')
+  })
+
+  it('shows a minimum and how many URLs are covered when some are', async () => {
+    const html = await render(report({ clicks: 5, impressions: 50, urls: 3, covered: 2 }), 'en')
+    expect(html).toContain('At least 5 clicks · 50 impressions (2 of 3 URLs covered)')
+    expect(html).toContain('that the linked Search Console property covers')
+    const es = await render(report({ clicks: 5, impressions: 50, urls: 3, covered: 0 }), 'es')
+    expect(es).toContain('Sin medir en Search Console')
   })
 })

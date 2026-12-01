@@ -12,6 +12,7 @@ import { compareWithPreviousStored } from '@seotools/db'
 import { describeBasisChange } from '@/lib/basis-change-text'
 import { getBuildInfo } from '@/lib/build-info'
 import { issueTrafficFor } from '@/lib/issue-traffic'
+import { trafficLabel } from '@/lib/traffic-label'
 import { SearchIcon } from 'lucide-react'
 import Link from 'next/link'
 import { getFormatter, getTranslations } from 'next-intl/server'
@@ -123,13 +124,14 @@ export default async function IssuesPage({
   const order = parseIssueOrder(first(raw.order), { clicks: traffic !== null })
   const googleDate = (day: string) =>
     format.dateTime(new Date(`${day}T00:00:00Z`), { dateStyle: 'medium', timeZone: 'UTC' })
-  const trafficLabel = traffic
+  const trafficLabelOf = traffic
     ? (issue: PageIssueId) => {
-        const figures = traffic.byIssue.get(issue) ?? { clicks: 0, impressions: 0 }
-        return t(traffic.truncated ? 'traffic.rowAtLeast' : 'traffic.row', {
-          clicks: figures.clicks,
-          impressions: figures.impressions,
-        })
+        const label = trafficLabel(traffic.byIssue.get(issue), traffic.truncated)
+        return label.key === 'notMeasured'
+          ? t('traffic.notMeasured')
+          : label.key === 'rowPartial'
+            ? t('traffic.rowPartial', label.values)
+            : t(`traffic.${label.key}`, label.values)
       }
     : undefined
   const issues = rankIssueCounts(
@@ -207,7 +209,7 @@ export default async function IssuesPage({
       hrefOf={(issue) => detailHref(domain.host, query, { issue })}
       countLabel={(pages) => t('urls', { count: pages })}
       secondaryLabel={(pages, alone) => t(alone ? 'secondaryOnly' : 'secondary', { count: pages })}
-      trafficLabel={trafficLabel}
+      trafficLabel={trafficLabelOf}
     />
   )
 
@@ -377,6 +379,7 @@ export default async function IssuesPage({
                 {t('traffic.source', {
                   start: googleDate(traffic.start),
                   end: googleDate(traffic.end),
+                  host: domain.host,
                 })}
               </p>
               {traffic.truncated && <p>{t('traffic.truncated')}</p>}

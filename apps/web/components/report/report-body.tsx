@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/table'
 import { describeBasisChange } from '@/lib/basis-change-text'
 import { REPORT_FIX_FIRST, type ReportData } from '@/lib/report'
+import { trafficLabel } from '@/lib/traffic-label'
 import { displayUrl } from '@/lib/url-display'
 import { cn } from '@/lib/utils'
 import type { Locale } from '@/i18n/locale'
@@ -278,12 +279,16 @@ export async function ReportBody({
                                 </span>
                                 <span className="ml-auto grid justify-items-end tabular-nums">
                                   <span>{t('fixFirst.pages', { count: item.pages })}</span>
-                                  {item.traffic && (
+                                  {item.traffic !== null && (
                                     <span className="text-xs text-muted-foreground">
-                                      {tIssueList(atLeast ? 'traffic.rowAtLeast' : 'traffic.row', {
-                                        clicks: item.traffic.clicks,
-                                        impressions: item.traffic.impressions,
-                                      })}
+                                      {(() => {
+                                        const label = trafficLabel(item.traffic, atLeast)
+                                        return label.key === 'notMeasured'
+                                          ? tIssueList('traffic.notMeasured')
+                                          : label.key === 'rowPartial'
+                                            ? tIssueList('traffic.rowPartial', label.values)
+                                            : tIssueList(`traffic.${label.key}`, label.values)
+                                      })()}
                                     </span>
                                   )}
                                 </span>
@@ -377,6 +382,9 @@ export async function ReportBody({
                   start: googleDate(searchConsole.start),
                   end: googleDate(searchConsole.end),
                 })}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                {t('searchConsole.coverage', { host: data.host })}
               </p>
               {searchConsole.kind === 'pending' ? (
                 <p className="text-sm text-muted-foreground">{t('searchConsole.pending')}</p>

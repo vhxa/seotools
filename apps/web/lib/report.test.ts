@@ -474,8 +474,8 @@ describe('loadReport with Search Console', () => {
     const report = await loadReport(db, domain(), { build, order: 'clicks' })
     expect(report).toMatchObject({ order: 'clicks', orderFallback: false })
     expect(report.fixFirst?.map((item) => [item.issue, item.traffic])).toEqual([
-      [SEO_ISSUE, { clicks: 42, impressions: 340 }],
-      ['noindex', { clicks: 2, impressions: 10 }],
+      [SEO_ISSUE, { clicks: 42, impressions: 340, urls: 2, covered: 2 }],
+      ['noindex', { clicks: 2, impressions: 10, urls: 1, covered: 1 }],
     ])
     expect(report.searchConsole).toMatchObject({
       kind: 'ready',
@@ -541,7 +541,7 @@ describe('a shared report while its Search Console figures are being worked out 
     const first = await publishSearchConsoleSnapshot(db, domainId, row(40), { id: 'first' })
     await storeIssueTraffic(db, await crawl(), first, 'report.test')
     const before = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
-    expect(before.fixFirst?.[0]?.traffic).toEqual({ clicks: 40, impressions: 40 })
+    expect(before.fixFirst?.[0]?.traffic).toMatchObject({ clicks: 40, impressions: 40 })
 
     // The sync publishes a newer snapshot; the worker has not worked the traffic out yet.
     await publishSearchConsoleSnapshot(db, domainId, row(7), { id: 'second' })
@@ -554,6 +554,61 @@ describe('a shared report while its Search Console figures are being worked out 
     // Worked out again (as the worker does after a sync): the new figures.
     expect(await refreshIssueTraffic(db, domainId)).toBe(true)
     const after = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
-    expect(after.fixFirst?.[0]?.traffic).toEqual({ clicks: 7, impressions: 7 })
+    expect(after.fixFirst?.[0]?.traffic).toMatchObject({ clicks: 7, impressions: 7 })
+  })
+})
+
+describe('a URL-prefix property in the report', () => {
+  it('never shows an issue outside the prefix as 0, in the app or on a shared link', async () => {
+    const crawlId = await analysedCrawl(db, domainId, [
+      { path: '/', issues: [] },
+      { path: '/blog/a', issues: [SEO_ISSUE] },
+      { path: '/shop/b', issues: [SEO_ISSUE, 'noindex'] },
+    ])
+    const snapshot = await publishSearchConsoleSnapshot(
+      db,
+      domainId,
+      [{ url: 'https://report.test/blog/a', clicks: 9, impressions: 90 }],
+      { property: 'https://report.test/blog/' },
+    )
+    const inApp = await loadReport(db, domain(), { build, order: 'clicks' })
+    // Measured first (in part: one of two URLs covered); `noindex` (only /shop/) not measured.
+    expect(inApp.fixFirst?.map((item) => [item.issue, item.traffic])).toEqual([
+      [SEO_ISSUE, { clicks: 9, impressions: 90, urls: 2, covered: 1 }],
+      ['noindex', { clicks: 0, impressions: 0, urls: 1, covered: 0 }],
+    ])
+    const crawl = (await db.crawls.get(crawlId))!
+    await storeIssueTraffic(db, crawl, snapshot, 'report.test')
+    const shared = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(shared.fixFirst?.map((item) => item.traffic)).toEqual(
+      inApp.fixFirst?.map((item) => item.traffic),
+    )
+    expect(JSON.stringify(shared)).not.toContain('/blog/"')
+  })
+
+  it('leaves the property totals out when the link changed while the report was read', async () => {
+    await analysedCrawl(db, domainId, [{ path: '/blog/a', issues: [SEO_ISSUE] }])
+    await publishSearchConsoleSnapshot(
+      db,
+      domainId,
+      [{ url: 'https://report.test/blog/a', clicks: 9, impressions: 90 }],
+      {
+        property: 'https://report.test/',
+        daily: [{ day: '2026-11-28', clicks: 1, impressions: 2 }],
+      },
+    )
+    const read = db.searchConsole.currentDaily.bind(db.searchConsole)
+    // Between the snapshot and the days: relinked to a domain property, and a new sync published.
+    vi.spyOn(db.searchConsole, 'currentDaily').mockImplementationOnce(async (...args) => {
+      await publishSearchConsoleSnapshot(db, domainId, [], {
+        id: 'relinked',
+        property: 'sc-domain:report.test',
+        daily: [{ day: '2026-11-28', clicks: 5555, impressions: 6666 }],
+      })
+      return read(...args)
+    })
+    const report = await loadReport(db, domain(), { build })
+    expect(report.searchConsole).toMatchObject({ kind: 'ready', property: null })
+    expect(JSON.stringify(report)).not.toContain('5555')
   })
 })

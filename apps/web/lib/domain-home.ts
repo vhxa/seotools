@@ -10,7 +10,7 @@ export function homePriorities(
   limit = 5,
   /** The order (`importance` by default) and, for `clicks`, the clicks of each issue. */
   order: IssueOrder = 'importance',
-  clicks?: ReadonlyMap<string, { clicks: number }>,
+  clicks?: ReadonlyMap<string, { clicks: number; covered: number }>,
 ) {
   if (!crawl || crawl.pruned || !crawl.pagesWithType || state.kind !== 'current') return null
   return orderIssueCounts(

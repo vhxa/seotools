@@ -10,6 +10,7 @@ import {
   type CrawlComparison,
   type Database,
   type Domain,
+  type IssueTrafficFigures,
   type TrafficFigures,
 } from '@seotools/db'
 import {
@@ -50,8 +51,8 @@ export interface ReportFixItem {
   pages: number
   /** Up to `REPORT_EXAMPLES` full URLs that have it pending, shallowest first. */
   examples: string[]
-  /** Search Console figures of those URLs; `null` without Search Console data. */
-  traffic: TrafficFigures | null
+  /** Search Console figures of those URLs (`IssueTrafficFigures`); `null` without the data. */
+  traffic: IssueTrafficFigures | null
 }
 
 /** What the report says of Search Console. */
@@ -277,7 +278,10 @@ export async function loadReport(
         issue,
         pages,
         examples: await pendingExamples(db, latest.id, issue),
-        traffic: traffic ? (traffic.byIssue.get(issue) ?? { clicks: 0, impressions: 0 }) : null,
+        // An issue missing from the traffic has no pending URL Search Console measured.
+        traffic: traffic
+          ? (traffic.byIssue.get(issue) ?? { clicks: 0, impressions: 0, urls: pages, covered: 0 })
+          : null,
       })),
     )
   }
@@ -300,11 +304,24 @@ async function searchConsoleSummary(
   }
   let property: Extract<ReportSearchConsole, { kind: 'ready' }>['property'] = null
   if (live) {
-    const daily = await db.searchConsole.daily(
+    // Read with the check that this snapshot is still the linked property's newest: a relink and
+    // a new sync in between give `null`, and the property's figures are left out rather than
+    // shown under another property's name.
+    const daily = await db.searchConsole.currentDaily(
       snapshot.domainId,
-      snapshot.currentStart,
-      snapshot.finalDay,
+      snapshot.id,
+      snapshot.property,
     )
+    if (!daily) {
+      return {
+        kind: 'ready',
+        start: state.traffic.start,
+        end: state.traffic.end,
+        truncated: state.traffic.truncated,
+        pages: state.traffic.pages,
+        property: null,
+      }
+    }
     const totals = summarizeSearchMetrics(daily)
     property = {
       name: snapshot.property,
