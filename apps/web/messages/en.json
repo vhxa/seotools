@@ -4617,11 +4617,16 @@
     },
     "fixFirst": {
       "title": "Fix first",
-      "description": "Up to {count} issue types, the most important first, with the URLs each affects and some examples.",
       "empty": "No findings to fix were recorded in this crawl.",
       "pages": "{count, plural, one {# URL affected} other {# URLs affected}}",
       "examples": "Examples",
-      "accepted": "{count, plural, one {# finding is expected by this site’s audit rules and is} other {# findings are expected by this site’s audit rules and are}} not listed here."
+      "accepted": "{count, plural, one {# finding is expected by this site’s audit rules and is} other {# findings are expected by this site’s audit rules and are}} not listed here.",
+      "byOrder": {
+        "importance": "Up to {count} issue types, the most important first, with the URLs each affects and some examples.",
+        "pages": "Up to {count} issue types, those that affect the most URLs first, with some examples.",
+        "clicks": "Up to {count} issue types, those whose URLs get the most clicks from Google Search first, with some examples."
+      },
+      "orderFallback": "Ordered by importance: the Search Console figures for this crawl are not available yet."
     },
     "vitals": {
       "description": "Field data from Google (Chrome UX Report) for the whole origin, at the 75th percentile, collected with this crawl.",
@@ -4633,7 +4638,7 @@
       "create": "Create link",
       "createTitle": "Share this report",
       "createDescription": "Anyone with the link can read the report until it expires or is revoked.",
-      "reveals": "The link shows what this page shows: the domain, the figures, the changes, what to fix first with example URLs, and Core Web Vitals. It never shows who made it, the company, the audit rules or other domains.",
+      "reveals": "The link shows what this page shows: the domain, the figures, the changes, what to fix first with example URLs, Core Web Vitals and the clicks and impressions of the domain’s own pages in Search Console. It never shows who made it, the company, the audit rules, the Search Console property, other subdomains or other domains.",
       "expiry": "Expires after",
       "days": "{count, plural, one {# day} other {# days}}",
       "language": "Language",
@@ -4673,7 +4678,14 @@
       "revokeConfirm": "Revoke",
       "invalid": "Choose an expiry and a language from the list.",
       "notRevoked": "This link was already revoked or no longer exists.",
-      "archived": "This domain is archived: no new link can be created, and its links show nothing until it is restored. You can still revoke them."
+      "archived": "This domain is archived: no new link can be created, and its links show nothing until it is restored. You can still revoke them.",
+      "order": "Order of “Fix first”",
+      "orders": {
+        "importance": "By importance",
+        "pages": "By pages affected",
+        "clicks": "By Search Console clicks"
+      },
+      "linkDetails": "{language} · {order}"
     },
     "unavailable": {
       "metaTitle": "Report not available",
@@ -4683,6 +4695,17 @@
     "mode": {
       "rendered": "pages rendered with JavaScript",
       "html": "served HTML"
+    },
+    "searchConsole": {
+      "title": "Google Search Console",
+      "window": "Final data from {start} to {end}, in Google’s time zone.",
+      "pages": "Pages of {host}",
+      "atLeast": "At least this much: Google limits the page rows it returns.",
+      "pending": "The Search Console figures for this crawl are not available yet."
+    },
+    "order": {
+      "label": "Order",
+      "apply": "Apply"
     }
   },
   "Backups": {

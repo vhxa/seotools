@@ -15,6 +15,7 @@ const link: ReportLinkRow = {
   id: 'abcdef12-0000-4000-8000-000000000000',
   label: 'abcdef',
   locale: 'en',
+  issueOrder: 'clicks',
   createdBy: 'Ada',
   createdAt: new Date('2026-11-30T10:00:00Z'),
   expiresAt: new Date('2026-12-30T10:00:00Z'),
@@ -36,7 +37,13 @@ const render = (archived: boolean, canEdit = true) =>
       createElement(
         DomainAccessProvider,
         { canEdit } as ComponentProps<typeof DomainAccessProvider>,
-        createElement(ReportLinks, { host: 'example.com', links: [link], archived }),
+        createElement(ReportLinks, {
+          host: 'example.com',
+          links: [link],
+          archived,
+          order: 'importance',
+          clicksAvailable: false,
+        }),
       ),
     ),
   )

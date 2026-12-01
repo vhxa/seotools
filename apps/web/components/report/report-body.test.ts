@@ -42,7 +42,12 @@ function data(changes: BasisChange[]): ReportData {
       baseAt: new Date('2026-11-23T09:00:00Z'),
       changes: reportBasisChanges(changes),
     },
-    fixFirst: [{ issue: 'noindex', pages: 2, examples: ['https://client.example/a?x=1'] }],
+    order: 'importance',
+    orderFallback: false,
+    fixFirst: [
+      { issue: 'noindex', pages: 2, examples: ['https://client.example/a?x=1'], traffic: null },
+    ],
+    searchConsole: null,
     accepted: 0,
     vitals: null,
   }

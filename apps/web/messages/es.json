@@ -4617,11 +4617,16 @@
     },
     "fixFirst": {
       "title": "Corregir primero",
-      "description": "Hasta {count} tipos de problema, los más importantes primero, con las URL a las que afecta cada uno y algunos ejemplos.",
       "empty": "Este rastreo no registró hallazgos que corregir.",
       "pages": "{count, plural, one {# URL afectada} other {# URL afectadas}}",
       "examples": "Ejemplos",
-      "accepted": "{count, plural, one {# hallazgo es lo esperado según las reglas de auditoría de este sitio y no aparece} other {# hallazgos son lo esperado según las reglas de auditoría de este sitio y no aparecen}} aquí."
+      "accepted": "{count, plural, one {# hallazgo es lo esperado según las reglas de auditoría de este sitio y no aparece} other {# hallazgos son lo esperado según las reglas de auditoría de este sitio y no aparecen}} aquí.",
+      "byOrder": {
+        "importance": "Hasta {count} tipos de problema, los más importantes primero, con las URL a las que afecta cada uno y algunos ejemplos.",
+        "pages": "Hasta {count} tipos de problema, primero los que afectan a más URL, con algunos ejemplos.",
+        "clicks": "Hasta {count} tipos de problema, primero aquellos cuyas URL reciben más clics desde la Búsqueda de Google, con algunos ejemplos."
+      },
+      "orderFallback": "Ordenado por importancia: las cifras de Search Console de este rastreo todavía no están disponibles."
     },
     "vitals": {
       "description": "Datos de campo de Google (Chrome UX Report) de todo el origen, en el percentil 75, recogidos con este rastreo.",
@@ -4633,7 +4638,7 @@
       "create": "Crear enlace",
       "createTitle": "Compartir este informe",
       "createDescription": "Cualquiera que tenga el enlace podrá leer el informe hasta que caduque o se revoque.",
-      "reveals": "El enlace muestra lo mismo que esta página: el dominio, las cifras, los cambios, lo que hay que corregir primero con URL de ejemplo y las Core Web Vitals. Nunca muestra quién lo creó, la empresa, las reglas de auditoría ni otros dominios.",
+      "reveals": "El enlace muestra lo mismo que esta página: el dominio, las cifras, los cambios, lo que hay que corregir primero con URL de ejemplo, las Core Web Vitals y los clics e impresiones de las páginas del propio dominio en Search Console. Nunca muestra quién lo creó, la empresa, las reglas de auditoría, la propiedad de Search Console, otros subdominios ni otros dominios.",
       "expiry": "Caduca en",
       "days": "{count, plural, one {# día} other {# días}}",
       "language": "Idioma",
@@ -4673,7 +4678,14 @@
       "revokeConfirm": "Revocar",
       "invalid": "Elige una caducidad y un idioma de la lista.",
       "notRevoked": "Este enlace ya estaba revocado o ya no existe.",
-      "archived": "Este dominio está archivado: no se pueden crear enlaces nuevos y los existentes no muestran nada hasta que se restaure. Aún puedes revocarlos."
+      "archived": "Este dominio está archivado: no se pueden crear enlaces nuevos y los existentes no muestran nada hasta que se restaure. Aún puedes revocarlos.",
+      "order": "Orden de «Corregir primero»",
+      "orders": {
+        "importance": "Por importancia",
+        "pages": "Por páginas afectadas",
+        "clicks": "Por clics de Search Console"
+      },
+      "linkDetails": "{language} · {order}"
     },
     "unavailable": {
       "metaTitle": "Informe no disponible",
@@ -4683,6 +4695,17 @@
     "mode": {
       "rendered": "páginas renderizadas con JavaScript",
       "html": "HTML servido"
+    },
+    "searchConsole": {
+      "title": "Google Search Console",
+      "window": "Datos finales del {start} al {end}, en la zona horaria de Google.",
+      "pages": "Páginas de {host}",
+      "atLeast": "Como mínimo: Google limita las filas de páginas que devuelve.",
+      "pending": "Las cifras de Search Console de este rastreo todavía no están disponibles."
+    },
+    "order": {
+      "label": "Orden",
+      "apply": "Aplicar"
     }
   },
   "Backups": {

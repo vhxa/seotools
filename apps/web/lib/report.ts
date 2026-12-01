@@ -10,6 +10,7 @@ import {
   type CrawlComparison,
   type Database,
   type Domain,
+  type TrafficFigures,
 } from '@seotools/db'
 import {
   dashboardTiles,
@@ -18,7 +19,15 @@ import {
   type DashboardTile,
 } from './dashboard'
 import { homePriorities } from './domain-home'
-import { issueChangeBlock, orderIssueCounts, pairBasisChanges } from './pages-issues'
+import { issueTrafficFor, type IssueTrafficState } from './issue-traffic'
+import { summarizeSearchMetrics } from './search-console-checks'
+import {
+  issueChangeBlock,
+  orderIssueCounts,
+  pairBasisChanges,
+  parseIssueOrder,
+  type IssueOrder,
+} from './pages-issues'
 import { detailHref, parseDetailQuery } from './pages-query'
 import { isRenderedCrawl } from './rendering'
 
@@ -41,7 +50,35 @@ export interface ReportFixItem {
   pages: number
   /** Up to `REPORT_EXAMPLES` full URLs that have it pending, shallowest first. */
   examples: string[]
+  /** Search Console figures of those URLs; `null` without Search Console data. */
+  traffic: TrafficFigures | null
 }
+
+/** What the report says of Search Console. */
+export type ReportSearchConsole =
+  /** A snapshot exists, but its figures for this crawl are not worked out yet (a shared link). */
+  | { kind: 'pending'; start: string; end: string }
+  | {
+      kind: 'ready'
+      /** The snapshot's current window: Google's final data, dates in Google's time zone. */
+      start: string
+      end: string
+      /** Google's row cap was reached: every figure of the domain's pages is a minimum. */
+      truncated: boolean
+      /** The domain's own pages (the sync keeps no other host's rows), added up. */
+      pages: TrafficFigures
+      /**
+       * Google's totals for the whole property, which for a domain property include other
+       * subdomains: only in the app, never on a shared link.
+       */
+      property: {
+        name: string
+        domainProperty: boolean
+        totals: TrafficFigures | null
+        /** Days of the window Google reported totals for (28 when complete). */
+        days: number
+      } | null
+    }
 
 export interface ReportChangeRow {
   issue: PageIssueId
@@ -119,8 +156,14 @@ export interface ReportData {
   tiles: DashboardTile[]
   unknownIndexability: number
   changes: ReportChanges | null
+  /** The order of `fixFirst`: the one asked for, or importance without traffic to order by. */
+  order: IssueOrder
+  /** `clicks` was asked for, but there were no Search Console figures to order by. */
+  orderFallback: boolean
   /** `null` unless `state` is `current`. */
   fixFirst: ReportFixItem[] | null
+  /** `null`: no complete Search Console snapshot of the linked property. */
+  searchConsole: ReportSearchConsole | null
   /** Findings the audit rules accept, which are not listed as something to fix. */
   accepted: number
   /** The origin's Core Web Vitals collected with this crawl; `null` when none were. */
@@ -143,6 +186,8 @@ export async function loadReport(
      * changes are `pending`. The page in the app may work it out.
      */
     live?: boolean
+    /** The order of "Fix first" (`importance` by default). */
+    order?: IssueOrder
   },
 ): Promise<ReportData> {
   const generatedAt = options.now ?? new Date()
@@ -158,7 +203,10 @@ export async function loadReport(
     tiles: dashboardTiles(null),
     unknownIndexability: 0,
     changes: null,
+    order: 'importance',
+    orderFallback: false,
     fixFirst: null,
+    searchConsole: null,
     accepted: 0,
     vitals: null,
   }
@@ -206,17 +254,73 @@ export async function loadReport(
     .reduce((sum, row) => sum + row.pages, 0)
   report.changes = await changesOf(db, latest, history, counts, options)
 
-  const priorities = homePriorities(latest, audit, counts, REPORT_FIX_FIRST)
+  const live = options.live !== false
+  const trafficState = await issueTrafficFor(db, latest, domain.host, { live })
+  const traffic = trafficState.kind === 'ready' ? trafficState.traffic : null
+  report.order = parseIssueOrder(options.order ?? 'importance', { clicks: traffic !== null })
+  report.orderFallback = options.order === 'clicks' && report.order !== 'clicks'
+  if (trafficState.kind !== 'none') {
+    report.searchConsole = await searchConsoleSummary(db, trafficState, live)
+  }
+
+  const priorities = homePriorities(
+    latest,
+    audit,
+    counts,
+    REPORT_FIX_FIRST,
+    report.order,
+    traffic?.byIssue,
+  )
   if (priorities) {
     report.fixFirst = await Promise.all(
       priorities.map(async ({ issue, pages }) => ({
         issue,
         pages,
         examples: await pendingExamples(db, latest.id, issue),
+        traffic: traffic ? (traffic.byIssue.get(issue) ?? { clicks: 0, impressions: 0 }) : null,
       })),
     )
   }
   return report
+}
+
+/**
+ * What the report says of Search Console: the window and the domain's own pages and, only in the
+ * app (`live`), Google's totals for the whole property, which a domain property shares with other
+ * subdomains. A shared link shows nothing of the property or of other subdomains.
+ */
+async function searchConsoleSummary(
+  db: Database,
+  state: Exclude<IssueTrafficState, { kind: 'none' }>,
+  live: boolean,
+): Promise<ReportSearchConsole> {
+  const { snapshot } = state
+  if (state.kind === 'pending') {
+    return { kind: 'pending', start: snapshot.currentStart, end: snapshot.finalDay }
+  }
+  let property: Extract<ReportSearchConsole, { kind: 'ready' }>['property'] = null
+  if (live) {
+    const daily = await db.searchConsole.daily(
+      snapshot.domainId,
+      snapshot.currentStart,
+      snapshot.finalDay,
+    )
+    const totals = summarizeSearchMetrics(daily)
+    property = {
+      name: snapshot.property,
+      domainProperty: snapshot.property.startsWith('sc-domain:'),
+      totals: totals ? { clicks: totals.clicks, impressions: totals.impressions } : null,
+      days: daily.length,
+    }
+  }
+  return {
+    kind: 'ready',
+    start: state.traffic.start,
+    end: state.traffic.end,
+    truncated: state.traffic.truncated,
+    pages: state.traffic.pages,
+    property,
+  }
 }
 
 /** Up to `REPORT_EXAMPLES` URLs that have the issue pending, in the pages table's default order. */

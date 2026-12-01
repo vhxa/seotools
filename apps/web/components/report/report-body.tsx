@@ -47,7 +47,7 @@ export async function ReportBody({
   locale: Locale
   issueHref?: (issue: PageIssueId) => string
 }) {
-  const [t, tDashboard, tIssues, tIssueList, tCatalog, tCompare, tVitals, format] =
+  const [t, tDashboard, tIssues, tIssueList, tCatalog, tCompare, tVitals, tSearch, format] =
     await Promise.all([
       getTranslations({ locale, namespace: 'Report' }),
       getTranslations({ locale, namespace: 'Dashboard' }),
@@ -56,6 +56,7 @@ export async function ReportBody({
       getTranslations({ locale, namespace: 'IssueCatalog' }),
       getTranslations({ locale, namespace: 'CrawlCompare' }),
       getTranslations({ locale, namespace: 'Vitals' }),
+      getTranslations({ locale, namespace: 'SearchConsole' }),
       getFormatter({ locale }),
     ])
   const date = (value: Date) => format.dateTime(value, { dateStyle: 'long' })
@@ -63,7 +64,11 @@ export async function ReportBody({
     format.dateTime(value, { dateStyle: 'long', timeStyle: 'short' })
   const number = (value: number | null) => (value === null ? '—' : format.number(value))
   const list = (items: string[]) => format.list(items)
-  const { crawl, changes } = data
+  const { crawl, changes, searchConsole } = data
+  // Google's dates are calendar days in its own time zone: shown as such, never moved.
+  const googleDate = (day: string) =>
+    format.dateTime(new Date(`${day}T00:00:00Z`), { dateStyle: 'long', timeZone: 'UTC' })
+  const atLeast = searchConsole?.kind === 'ready' && searchConsole.truncated
   // "Missing" means nothing without its category: named as in lists without one around them.
   const qualified = (issue: PageIssueId) =>
     tCatalog('qualified', {
@@ -230,8 +235,11 @@ export async function ReportBody({
               ) : (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    {t('fixFirst.description', { count: REPORT_FIX_FIRST })}
+                    {t(`fixFirst.byOrder.${data.order}`, { count: REPORT_FIX_FIRST })}
                   </p>
+                  {data.orderFallback && (
+                    <p className="text-sm text-muted-foreground">{t('fixFirst.orderFallback')}</p>
+                  )}
                   <ol className="grid gap-3">
                     {data.fixFirst.map((item, index) => {
                       const definition = PAGE_ISSUES[item.issue]
@@ -268,8 +276,16 @@ export async function ReportBody({
                                 <span className="text-xs text-muted-foreground">
                                   {tIssueList(`importance.${definition.importance}`)}
                                 </span>
-                                <span className="ml-auto tabular-nums">
-                                  {t('fixFirst.pages', { count: item.pages })}
+                                <span className="ml-auto grid justify-items-end tabular-nums">
+                                  <span>{t('fixFirst.pages', { count: item.pages })}</span>
+                                  {item.traffic && (
+                                    <span className="text-xs text-muted-foreground">
+                                      {tIssueList(atLeast ? 'traffic.rowAtLeast' : 'traffic.row', {
+                                        clicks: item.traffic.clicks,
+                                        impressions: item.traffic.impressions,
+                                      })}
+                                    </span>
+                                  )}
                                 </span>
                               </div>
                               <p className="text-muted-foreground">
@@ -348,6 +364,69 @@ export async function ReportBody({
                   ))}
                 </TableBody>
               </TableCard>
+            </section>
+          )}
+
+          {searchConsole && (
+            <section aria-labelledby="report-search-console" className="@container grid gap-3">
+              <h2 id="report-search-console" className="text-base font-medium">
+                {t('searchConsole.title')}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {t('searchConsole.window', {
+                  start: googleDate(searchConsole.start),
+                  end: googleDate(searchConsole.end),
+                })}
+              </p>
+              {searchConsole.kind === 'pending' ? (
+                <p className="text-sm text-muted-foreground">{t('searchConsole.pending')}</p>
+              ) : (
+                <>
+                  <h3 className="text-sm font-medium break-all">
+                    {t('searchConsole.pages', { host: data.host })}
+                  </h3>
+                  <div className="grid grid-cols-2 gap-4 @2xl:grid-cols-4 print:grid-cols-4">
+                    {(['clicks', 'impressions'] as const).map((key) => (
+                      <Stat
+                        key={key}
+                        label={tSearch(`metrics.${key}`)}
+                        value={format.number(searchConsole.pages[key])}
+                        hint={searchConsole.truncated ? t('searchConsole.atLeast') : null}
+                      />
+                    ))}
+                  </div>
+                  {searchConsole.property && (
+                    <>
+                      {/* Google's totals for the property: a domain property also counts other
+                          subdomains. Only in the app: a shared link shows nothing of them. */}
+                      <h3 className="text-sm font-medium break-all">
+                        {tSearch(
+                          searchConsole.property.domainProperty
+                            ? 'wholeDomainProperty'
+                            : 'wholeProperty',
+                          { property: searchConsole.property.name },
+                        )}
+                      </h3>
+                      <div className="grid grid-cols-2 gap-4 @2xl:grid-cols-4 print:grid-cols-4">
+                        {(['clicks', 'impressions'] as const).map((key) => (
+                          <Stat
+                            key={key}
+                            label={tSearch(`metrics.${key}`)}
+                            value={
+                              searchConsole.property?.totals
+                                ? format.number(searchConsole.property.totals[key])
+                                : '—'
+                            }
+                            hint={tSearch('propertyTotals', {
+                              count: searchConsole.property!.days,
+                            })}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
             </section>
           )}
         </>
