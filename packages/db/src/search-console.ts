@@ -42,6 +42,8 @@ export interface SearchConsoleLink {
   quotaDay: string | null
   /** Google's date on which inspections stopped after refusals in a row (`inspections-refused`). */
   refusedDay: string | null
+  /** Inspections Google refused in a row, across syncs; reset by an inspection or by a stop. */
+  refusalStreak: number
   lastInspected: number
 }
 
@@ -99,6 +101,7 @@ export interface SearchConsoleWrite {
       | 'progress'
       | 'quotaDay'
       | 'refusedDay'
+      | 'refusalStreak'
       | 'lastInspected'
     >
   >

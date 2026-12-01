@@ -336,7 +336,6 @@ export function createSearchConsoleSyncHandler({
       if (stopped?.refusedDay === day) return finish('inspections-refused', true)
       if (!link.budget) return finish('success', true)
       let lastSent = -Infinity
-      let refusals = 0
       for await (const url of inspectionCandidates(db, domainId, snapshot.id)) {
         await active()
         if (!propertyContains(lease.property, domain.host, url)) continue
@@ -365,23 +364,26 @@ export function createSearchConsoleSyncHandler({
           }
           const refusedStatus = await refusalOf(error)
           if (refusedStatus === null || !(error instanceof SearchConsoleError)) throw error
-          // Kept like an inspection, so the URL waits 7 days instead of blocking every later one.
+          // The streak is stored with each refusal, so an interrupted or later sync continues it.
+          const streak = ((await repo.link(domainId))?.refusalStreak ?? 0) + 1
+          const stop = streak >= REFUSALS_IN_A_ROW
+          // Kept like an inspection, so the URL waits 7 days instead of blocking every later one;
+          // the refusal that ends the streak and the stop for the day are written together.
           await save({
             inspection: { urlHash, baseHash, url, inspectedAt: now(), result: {}, refusedStatus },
+            link: stop
+              ? { refusalStreak: 0, refusedDay: inspectionDay }
+              : { refusalStreak: streak },
           })
           // Not `forbidden`: Google still lists the property for the account (a lost property
           // ended the sync above). The performance data of this sync is complete.
-          if (++refusals >= REFUSALS_IN_A_ROW) {
-            await save({ link: { refusedDay: inspectionDay } })
-            return finish('inspections-refused', true)
-          }
+          if (stop) return finish('inspections-refused', true)
           continue
         }
-        refusals = 0
         progress = { ...progress, inspected: progress.inspected + 1 }
         await save({
           inspection: { urlHash, baseHash, url, inspectedAt: now(), result },
-          link: { progress },
+          link: { progress, refusalStreak: 0 },
         })
       }
       return finish('success', true)

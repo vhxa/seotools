@@ -490,6 +490,42 @@ it('asks to reconnect, never reports forbidden, when Google keeps answering 401'
   expect((await f.settings.status()).state).toBe('reconnect')
 })
 
+it('continues the refusal streak after an interruption and stops at the tenth refusal', async () => {
+  const pages = Array.from({ length: 14 }, (_, i) => `${SITE}/refused-${i}`)
+  let stop = controller()
+  let sent = 0
+  const f = fixture({
+    budget: 30,
+    pages,
+    hook: (stage) => {
+      if (stage !== 'inspection') return undefined
+      // Shut down while the tenth inspection is being sent, after nine stored refusals.
+      if (++sent === 10) {
+        stop.abort()
+        throw new DOMException('interrupted', 'AbortError')
+      }
+      return Response.json({}, { status: 400 })
+    },
+  })
+  await f.connect()
+  const first = await claim()
+  await expect(f.handler()(first, ctx(stop))).rejects.toBeInstanceOf(JobInterruptedError)
+  expect((await db.searchConsole.link(domainId))?.refusalStreak).toBe(9)
+  await db.jobs.release({ id: first.id, workerId: first.lockedBy! })
+  stop = controller()
+  const second = await claim('replacement')
+  await f.handler()(second, ctx(stop))
+  // One more refusal after the restart is the tenth: the stop and its date are stored with it.
+  expect(f.inspected).toHaveLength(11)
+  expect(await db.searchConsole.link(domainId)).toMatchObject({
+    outcome: 'inspections-refused',
+    refusedDay: '2026-03-12',
+    refusalStreak: 0,
+  })
+  const refused = await db.searchConsole.inspections(domainId, 100)
+  expect(refused.filter((row) => row.refusedStatus === 400)).toHaveLength(10)
+})
+
 it('neither schedules nor requests Google when paused or the domain is archived', async () => {
   const f = fixture()
   await f.connect()

@@ -1,5 +1,5 @@
 {
-  "id": "00396150-7786-4d89-9d57-604aa5aa12fc",
+  "id": "82ccd1cb-a65d-490b-84a5-3c818f732538",
   "prevId": "51d0c04e-62ce-435c-b90f-ac6405b727c9",
   "version": "7",
   "dialect": "postgresql",
@@ -4356,6 +4356,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "refusal_streak": {
+          "name": "refusal_streak",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "last_inspected": {
           "name": "last_inspected",

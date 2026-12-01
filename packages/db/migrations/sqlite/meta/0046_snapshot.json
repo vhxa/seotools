@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "12229a98-d5c2-4483-a46c-26039cdcbf14",
+  "id": "fa28963b-6408-4204-a005-26d18e3ee6ab",
   "prevId": "cdb1f680-ad1b-4c31-b3c5-b0cea8da43f1",
   "tables": {
     "account": {
@@ -4248,6 +4248,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "refusal_streak": {
+          "name": "refusal_streak",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "last_inspected": {
           "name": "last_inspected",
