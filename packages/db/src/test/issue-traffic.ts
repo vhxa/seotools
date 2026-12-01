@@ -158,6 +158,57 @@ export function describeIssueTraffic(getDb: () => Database) {
       expect(await refreshIssueTraffic(db, domainId)).toBe(false)
     })
 
+    it('is never read for another snapshot, and goes with its snapshot, property or link', async () => {
+      const { db, domainId, crawl } = await setup()
+      const row = (clicks: number) => [{ url: `https://${HOST}/b`, clicks, impressions: clicks }]
+      const first = await publishSearchConsoleSnapshot(db, domainId, row(10), { id: 'first' })
+      expect((await storeIssueTraffic(db, crawl, first, HOST))?.byIssue.get(SEO_ISSUE)).toEqual({
+        clicks: 10,
+        impressions: 10,
+      })
+      // A newer snapshot: until the traffic is worked out from it, nothing is read (never the
+      // figures of the one before, never zeros).
+      const second = await publishSearchConsoleSnapshot(db, domainId, row(99), { id: 'second' })
+      expect(await trafficSnapshot(db, domainId)).toMatchObject({ id: 'second' })
+      expect(await readIssueTraffic(db, crawl, second)).toBeNull()
+      expect(await refreshIssueTraffic(db, domainId)).toBe(true)
+      expect((await readIssueTraffic(db, crawl, second))?.byIssue.get(SEO_ISSUE)).toEqual({
+        clicks: 99,
+        impressions: 99,
+      })
+      // What was stored goes with the snapshot it was worked out from.
+      await publishSearchConsoleSnapshot(db, domainId, row(1), { id: 'third' })
+      await publishSearchConsoleSnapshot(db, domainId, row(2), { id: 'fourth' })
+      expect(await db.searchConsole.snapshot(domainId, 'second')).toBeNull()
+      expect(await db.issueTraffic.get(crawl.id)).toBeNull()
+      // Another property deletes every snapshot of the old one, and the traffic with them.
+      const fourth = (await db.searchConsole.latestSnapshot(domainId))!
+      await storeIssueTraffic(db, crawl, fourth, HOST)
+      expect(await db.issueTraffic.get(crawl.id)).not.toBeNull()
+      await db.searchConsole.configure(domainId, `sc-domain:${HOST}`, 2)
+      expect(await db.issueTraffic.get(crawl.id)).toBeNull()
+      expect(await trafficSnapshot(db, domainId)).toBeNull()
+      // And so does unlinking the domain.
+      const linked = await publishSearchConsoleSnapshot(db, domainId, row(5), {
+        id: 'linked',
+        property: `sc-domain:${HOST}`,
+      })
+      await storeIssueTraffic(db, crawl, linked, HOST)
+      expect(await db.issueTraffic.get(crawl.id)).not.toBeNull()
+      await db.searchConsole.configure(domainId, null, 2)
+      expect(await db.issueTraffic.get(crawl.id)).toBeNull()
+      expect(await trafficSnapshot(db, domainId)).toBeNull()
+      // A snapshot removed while its traffic was being worked out stores nothing.
+      expect(
+        await db.issueTraffic.save({
+          crawlId: crawl.id,
+          snapshotId: 'gone',
+          key: 'k',
+          summary: '{}',
+        }),
+      ).toBe(false)
+    })
+
     it('has nothing to show without a complete snapshot, and goes with its crawl', async () => {
       const { db, domainId, crawl } = await setup()
       expect(await trafficSnapshot(db, domainId)).toBeNull()

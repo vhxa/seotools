@@ -2008,8 +2008,14 @@ export interface BackupRepository {
 /** What `issueTraffic` stores for a crawl: a key and the summary it was worked out for. */
 export interface IssueTrafficRepository {
   get(crawlId: string): Promise<{ key: string; summary: string } | null>
-  /** `false`: the crawl is gone or pruned, and nothing was stored. */
-  save(input: { crawlId: string; key: string; summary: string; now?: Date }): Promise<boolean>
+  /** `false`: the crawl is gone or pruned, or the snapshot gone, and nothing was stored. */
+  save(input: {
+    crawlId: string
+    snapshotId: string
+    key: string
+    summary: string
+    now?: Date
+  }): Promise<boolean>
 }
 
 export interface Database {

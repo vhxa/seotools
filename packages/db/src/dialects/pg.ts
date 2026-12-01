@@ -5997,16 +5997,24 @@ export function createPgDatabase(options: {
           .where(eq(schema.searchConsoleIssueTraffic.crawlId, crawlId))
         return row ?? null
       },
-      async save({ crawlId, key, summary, now = new Date() }) {
+      async save({ crawlId, snapshotId, key, summary, now = new Date() }) {
         return db.transaction(async (tx) => {
-          // Shared, as the change summaries do: a prune of the crawl waits, or goes first.
+          // Shared, as the change summaries do: a prune of the crawl waits, or goes first, and so
+          // does a newer snapshot or another property, which delete this one.
           const [crawl] = await tx
             .select({ pruned: crawls.pruned })
             .from(crawls)
             .where(eq(crawls.id, crawlId))
             .for('share')
           if (!crawl || crawl.pruned) return false
-          const values = { crawlId, key, summary, computedAt: now }
+          const [snapshot] = await tx
+            .select({ id: schema.searchConsoleSnapshots.id })
+            .from(schema.searchConsoleSnapshots)
+            .where(eq(schema.searchConsoleSnapshots.id, snapshotId))
+            .for('share')
+          // Replaced or removed meanwhile: what was worked out from it is not stored.
+          if (!snapshot) return false
+          const values = { crawlId, snapshotId, key, summary, computedAt: now }
           await tx
             .insert(schema.searchConsoleIssueTraffic)
             .values(values)

@@ -22,10 +22,14 @@ export async function publishSearchConsoleSnapshot(
 ) {
   const now = new Date()
   const property = options.property ?? new URL(rows[0]?.url ?? 'https://example.com/').origin + '/'
-  await db.searchConsole.configure(domainId, property, 2, now)
+  const link = await db.searchConsole.link(domainId)
+  // A new property (or none before) queues a sync; the same one keeps its link and is queued here.
+  if (link?.property !== property) await db.searchConsole.configure(domainId, property, 2, now)
+  else await db.searchConsole.queue(domainId, 0, now)
   const workerId = `traffic-${options.id ?? 'snapshot'}`
-  await db.jobs.claim({ workerId, now, limit: 1, types: ['search-console.sync'] })
-  const lease = { domainId, property, workerId, runKey: searchConsoleRunKey({ createdAt: now }) }
+  const [job] = await db.jobs.claim({ workerId, now, limit: 1, types: ['search-console.sync'] })
+  if (!job) throw new Error('no Search Console sync to claim')
+  const lease = { domainId, property, workerId, runKey: searchConsoleRunKey(job) }
   const snapshot = {
     id: options.id ?? 'traffic-snapshot',
     domainId,
@@ -65,6 +69,7 @@ export async function publishSearchConsoleSnapshot(
     },
   })
   await db.searchConsole.write(lease, { publish: snapshot.id })
+  await db.jobs.complete({ id: job.id, workerId })
   const published = await db.searchConsole.latestSnapshot(domainId)
   if (published?.id !== snapshot.id) throw new Error('snapshot not published')
   return published

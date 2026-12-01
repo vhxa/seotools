@@ -1,5 +1,5 @@
 {
-  "id": "3c684951-1e4d-4500-8ba2-41f9d7c21580",
+  "id": "d9890de0-73d1-4849-aecb-bde9ec58c0f9",
   "prevId": "0a8c28d4-3d34-4ee5-b29a-b053cb16e29a",
   "version": "7",
   "dialect": "postgresql",
@@ -4400,6 +4400,12 @@
           "primaryKey": true,
           "notNull": true
         },
+        "snapshot_id": {
+          "name": "snapshot_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "key": {
           "name": "key",
           "type": "text",
@@ -4427,6 +4433,19 @@
           "tableTo": "crawls",
           "columnsFrom": [
             "crawl_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "search_console_issue_traffic_snapshot_id_search_console_snapshots_id_fk": {
+          "name": "search_console_issue_traffic_snapshot_id_search_console_snapshots_id_fk",
+          "tableFrom": "search_console_issue_traffic",
+          "tableTo": "search_console_snapshots",
+          "columnsFrom": [
+            "snapshot_id"
           ],
           "columnsTo": [
             "id"

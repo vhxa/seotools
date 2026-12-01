@@ -188,6 +188,7 @@ export async function storeIssueTraffic(
   if (!current || current.pruned || current.analysisToken !== crawl.analysisToken) return null
   const saved = await db.issueTraffic.save({
     crawlId: crawl.id,
+    snapshotId: snapshot.id,
     key: trafficKey(crawl, snapshot),
     summary: JSON.stringify(summary),
     now,

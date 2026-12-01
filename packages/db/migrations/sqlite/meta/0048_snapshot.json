@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f076ffe1-ac11-4e51-ae14-0c9546304266",
+  "id": "cbc0825f-e98c-4022-af21-1f1efe7bd1d2",
   "prevId": "c79db8ac-8ecf-4869-b3d6-b5c1ca87f931",
   "tables": {
     "account": {
@@ -4267,6 +4267,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "snapshot_id": {
+          "name": "snapshot_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "key": {
           "name": "key",
           "type": "text",
@@ -4297,6 +4304,19 @@
           "tableTo": "crawls",
           "columnsFrom": [
             "crawl_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "search_console_issue_traffic_snapshot_id_search_console_snapshots_id_fk": {
+          "name": "search_console_issue_traffic_snapshot_id_search_console_snapshots_id_fk",
+          "tableFrom": "search_console_issue_traffic",
+          "tableTo": "search_console_snapshots",
+          "columnsFrom": [
+            "snapshot_id"
           ],
           "columnsTo": [
             "id"

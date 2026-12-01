@@ -1305,6 +1305,13 @@ export const searchConsoleIssueTraffic = pgTable('search_console_issue_traffic',
   crawlId: text('crawl_id')
     .primaryKey()
     .references(() => crawls.id, { onDelete: 'cascade' }),
+  /**
+   * The snapshot it was worked out from: it goes with it (a newer snapshot, another property or
+   * none), so a row never outlives the data it adds up.
+   */
+  snapshotId: text('snapshot_id')
+    .notNull()
+    .references(() => searchConsoleSnapshots.id, { onDelete: 'cascade' }),
   key: text('key').notNull(),
   summary: text('summary').notNull(),
   computedAt: ts('computed_at').notNull(),

@@ -6156,7 +6156,7 @@ export function createSqliteDatabase(options: {
           .all()
         return row ?? null
       },
-      async save({ crawlId, key, summary, now = new Date() }) {
+      async save({ crawlId, snapshotId, key, summary, now = new Date() }) {
         return db.transaction((tx) => {
           const [crawl] = tx
             .select({ pruned: crawls.pruned })
@@ -6164,7 +6164,14 @@ export function createSqliteDatabase(options: {
             .where(eq(crawls.id, crawlId))
             .all()
           if (!crawl || crawl.pruned) return false
-          const values = { crawlId, key, summary, computedAt: now }
+          const [snapshot] = tx
+            .select({ id: schema.searchConsoleSnapshots.id })
+            .from(schema.searchConsoleSnapshots)
+            .where(eq(schema.searchConsoleSnapshots.id, snapshotId))
+            .all()
+          // Replaced or removed meanwhile: what was worked out from it is not stored.
+          if (!snapshot) return false
+          const values = { crawlId, snapshotId, key, summary, computedAt: now }
           tx.insert(schema.searchConsoleIssueTraffic)
             .values(values)
             .onConflictDoUpdate({ target: schema.searchConsoleIssueTraffic.crawlId, set: values })
