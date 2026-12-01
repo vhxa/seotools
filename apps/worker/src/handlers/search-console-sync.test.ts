@@ -451,6 +451,45 @@ it('keeps the ten-refusal stop for the rest of Google’s day, Sync now included
   expect((await db.searchConsole.link(domainId))?.outcome).toBe('success')
 })
 
+it('gets a new access token once when Google answers an inspection with 401', async () => {
+  let refused = false
+  const f = fixture({
+    budget: 1,
+    hook: (stage) => {
+      if (stage !== 'inspection' || refused) return undefined
+      refused = true
+      return Response.json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, { status: 401 })
+    },
+  })
+  await f.connect()
+  const refreshes = () =>
+    f.fetcher.mock.calls.filter(([, init]) =>
+      String(init?.body).includes('grant_type=refresh_token'),
+    ).length
+  const before = refreshes()
+  await runQueued(f)
+  expect(f.inspected).toEqual([`${SITE}/traffic`, `${SITE}/traffic`])
+  expect(refreshes() - before).toBeGreaterThanOrEqual(1)
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('success')
+  expect(
+    (await db.searchConsole.inspection(domainId, crawlUrlHash(`${SITE}/traffic`)))?.result,
+  ).toEqual({ verdict: 'PASS' })
+})
+
+it('asks to reconnect, never reports forbidden, when Google keeps answering 401', async () => {
+  const f = fixture({
+    hook: (stage) =>
+      stage === 'sites'
+        ? Response.json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, { status: 401 })
+        : undefined,
+  })
+  await f.connect()
+  await runQueued(f)
+  expect(f.calls.filter((stage) => stage === 'sites')).toHaveLength(2)
+  expect((await db.searchConsole.link(domainId))?.outcome).toBe('reconnect')
+  expect((await f.settings.status()).state).toBe('reconnect')
+})
+
 it('neither schedules nor requests Google when paused or the domain is archived', async () => {
   const f = fixture()
   await f.connect()

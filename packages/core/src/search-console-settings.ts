@@ -100,6 +100,84 @@ export function createSearchConsoleSettings(
     await update(row, { ...config, clientRejected: true })
   }
 
+  /** An access token for the current connection: kept in memory, refreshed 60 s before expiry. */
+  async function token(signal?: AbortSignal, beforeRequest?: () => Promise<void>) {
+    const { row, config } = await read()
+    const connection = config?.connection
+    if (!config || !connection) throw new SearchConsoleError('not-connected')
+    if (config.clientRejected) throw new SearchConsoleError('client-rejected')
+    if (connection.reconnect) throw new SearchConsoleError('reconnect')
+    if (access?.connectionId === connection.id && Date.now() < access.expiresAt - 60_000) {
+      return access
+    }
+    if (refreshing?.connectionId === connection.id) return refreshing.promise
+    const promise = (async () => {
+      try {
+        const response = await client.refresh(config, connection.refreshToken, signal, async () => {
+          const current = (await read()).config
+          if (current?.id !== config.id) throw new SearchConsoleError('not-connected')
+          if (current.clientRejected) throw new SearchConsoleError('client-rejected')
+          if (current.connection?.reconnect) throw new SearchConsoleError('reconnect')
+          if (beforeRequest) await beforeRequest()
+        })
+        access = {
+          connectionId: connection.id,
+          token: response.access_token,
+          expiresAt: Date.now() + response.expires_in * 1000,
+        }
+        return access
+      } catch (error) {
+        if (error instanceof SearchConsoleError && error.category === 'reconnect') {
+          await update(row, { ...config, connection: { ...connection, reconnect: true } })
+        }
+        if (error instanceof SearchConsoleError && error.category === 'client-rejected') {
+          await rejectClient(row, config)
+        }
+        throw error
+      }
+    })()
+    refreshing = { connectionId: connection.id, promise }
+    try {
+      return await promise
+    } finally {
+      if (refreshing?.promise === promise) refreshing = undefined
+    }
+  }
+
+  /**
+   * Runs one Google API request with an access token. A 401 means Google refused that token
+   * (revoked meanwhile, or expired early): the token is dropped, a new one is requested and the
+   * request is sent once more. A second 401 means the grant no longer works: the connection is
+   * marked to reconnect, never reported as a property's lack of access.
+   */
+  async function withAccess<T>(
+    request: (access: CachedToken) => Promise<T>,
+    signal?: AbortSignal,
+    beforeRequest?: () => Promise<void>,
+  ): Promise<T> {
+    const unauthorized = (error: unknown) =>
+      error instanceof SearchConsoleError && error.category === 'unauthorized'
+    const first = await token(signal, beforeRequest)
+    try {
+      return await request(first)
+    } catch (error) {
+      if (!unauthorized(error)) throw error
+    }
+    if (access?.token === first.token) access = undefined
+    const second = await token(signal, beforeRequest)
+    try {
+      return await request(second)
+    } catch (error) {
+      if (!unauthorized(error)) throw error
+      if (access?.token === second.token) access = undefined
+      const { row, config } = await read()
+      const connection = config?.connection
+      if (config && connection?.id === second.connectionId && !connection.reconnect)
+        await update(row, { ...config, connection: { ...connection, reconnect: true } })
+      throw new SearchConsoleError('reconnect', 401)
+    }
+  }
+
   return {
     async status() {
       const { row, config } = await read()
@@ -259,52 +337,7 @@ export function createSearchConsoleSettings(
       if (config?.clientRejected) throw new SearchConsoleError('client-rejected')
       if (connection.reconnect) throw new SearchConsoleError('reconnect')
     },
-    async token(signal?: AbortSignal, beforeRequest?: () => Promise<void>) {
-      const { row, config } = await read()
-      const connection = config?.connection
-      if (!config || !connection) throw new SearchConsoleError('not-connected')
-      if (config.clientRejected) throw new SearchConsoleError('client-rejected')
-      if (connection.reconnect) throw new SearchConsoleError('reconnect')
-      if (access?.connectionId === connection.id && Date.now() < access.expiresAt - 60_000) {
-        return access
-      }
-      if (refreshing?.connectionId === connection.id) return refreshing.promise
-      const promise = (async () => {
-        try {
-          const response = await client.refresh(
-            config,
-            connection.refreshToken,
-            signal,
-            async () => {
-              const current = (await read()).config
-              if (current?.id !== config.id) throw new SearchConsoleError('not-connected')
-              if (current.clientRejected) throw new SearchConsoleError('client-rejected')
-              if (current.connection?.reconnect) throw new SearchConsoleError('reconnect')
-              if (beforeRequest) await beforeRequest()
-            },
-          )
-          access = {
-            connectionId: connection.id,
-            token: response.access_token,
-            expiresAt: Date.now() + response.expires_in * 1000,
-          }
-          return access
-        } catch (error) {
-          if (error instanceof SearchConsoleError && error.category === 'reconnect') {
-            await update(row, { ...config, connection: { ...connection, reconnect: true } })
-          }
-          if (error instanceof SearchConsoleError && error.category === 'client-rejected') {
-            await rejectClient(row, config)
-          }
-          throw error
-        }
-      })()
-      refreshing = { connectionId: connection.id, promise }
-      try {
-        return await promise
-      } finally {
-        if (refreshing?.promise === promise) refreshing = undefined
-      }
-    },
+    token,
+    withAccess,
   }
 }

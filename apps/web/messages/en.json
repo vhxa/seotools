@@ -4696,6 +4696,7 @@
       "not-connected": "Google account not connected",
       "reconnect": "Reconnect the Google account in Administration → Integrations.",
       "client-rejected": "Google rejected the OAuth client: an administrator must check the client ID and secret in Administration → Integrations.",
+      "unauthorized": "Google refused the access token. Reconnect the Google account in Administration → Integrations.",
       "forbidden": "Google did not grant access to this property.",
       "not-found": "Google could not find the requested resource.",
       "quota": "Google’s API quota was reached.",

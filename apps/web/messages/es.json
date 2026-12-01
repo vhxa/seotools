@@ -4696,6 +4696,7 @@
       "not-connected": "No hay ninguna cuenta de Google conectada",
       "reconnect": "Vuelve a conectar la cuenta de Google en Administración → Integraciones.",
       "client-rejected": "Google rechazó el cliente OAuth: un administrador debe revisar el ID y el secreto del cliente en Administración → Integraciones.",
+      "unauthorized": "Google rechazó el token de acceso. Vuelve a conectar la cuenta de Google en Administración → Integraciones.",
       "forbidden": "Google no ha concedido acceso a esta propiedad.",
       "not-found": "Google no ha encontrado el recurso solicitado.",
       "quota": "Se ha alcanzado la cuota de la API de Google.",

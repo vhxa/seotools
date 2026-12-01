@@ -15,7 +15,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/db', () => ({ getDb: async () => mocks.db }))
 vi.mock('@/lib/workspace', () => ({ requireDomainEditor: async () => ({ domain: mocks.domain }) }))
 vi.mock('@/lib/search-console', () => ({
-  searchConsoleSettings: async () => ({ token: mocks.token }),
+  searchConsoleSettings: async () => ({
+    withAccess: async <T>(request: (access: { token: string }) => Promise<T>) =>
+      request(await mocks.token()),
+  }),
 }))
 vi.mock('@/lib/env', () => ({ getEnv: () => ({ SEOTOOLS_PAUSE_AUTOMATION: false }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))

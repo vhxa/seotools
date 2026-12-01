@@ -13,6 +13,12 @@ export const searchConsoleFailures = [
   'reconnect',
   /** Google's token endpoint refused the OAuth client itself: the installation's, not a property's. */
   'client-rejected',
+  /**
+   * A 401 from an API request: Google refused the access token. `withAccess` gets a new token and
+   * retries once, then marks the connection `reconnect`: it is never a property's state.
+   */
+  'unauthorized',
+  /** A 403: Google refused this property (or URL) to the connected account. */
   'forbidden',
   'not-found',
   'quota',
@@ -186,7 +192,9 @@ function failure(status: number, body: unknown) {
         )))
   )
     return 'quota'
-  if (status === 401 || status === 403) return 'forbidden'
+  // RFC 6749 5.2: at the token endpoint (a string error), a 401 is the client's authentication.
+  if (status === 401) return typeof error === 'string' ? 'client-rejected' : 'unauthorized'
+  if (status === 403) return 'forbidden'
   if (status === 404) return 'not-found'
   return 'http'
 }

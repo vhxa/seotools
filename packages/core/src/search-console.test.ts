@@ -279,6 +279,55 @@ describe('Grants seotools does not keep', () => {
   })
 })
 
+describe('A 401 from Google', () => {
+  it('is a refused token on an API request and the client’s at the token endpoint', async () => {
+    const client = createSearchConsoleClient(async (url) =>
+      String(url).startsWith('https://oauth2.googleapis.com/')
+        ? Response.json({ error: 'invalid_request' }, { status: 401 })
+        : Response.json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, { status: 401 }),
+    )
+    await expect(client.sites('expired')).rejects.toMatchObject({
+      category: 'unauthorized',
+      status: 401,
+    })
+    await expect(
+      client.refresh({ clientId, clientSecret: secret }, 'fixture-refresh'),
+    ).rejects.toMatchObject({ category: 'client-rejected' })
+  })
+
+  it.each([
+    [1, 'recovers with a new access token'],
+    [2, 'asks to reconnect, never as a property’s lack of access, when it persists'],
+  ])('on %i request(s) %s', async (refusals, _title) => {
+    let refused = 0
+    let refreshes = 0
+    const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+      if (String(url).startsWith('https://oauth2.googleapis.com/')) {
+        if ((init?.body as URLSearchParams).get('grant_type') === 'refresh_token') refreshes++
+        return Response.json(tokens())
+      }
+      return refused++ < refusals
+        ? Response.json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, { status: 401 })
+        : Response.json({ siteEntry: [] })
+    })
+    const { settings, store, client, state } = await setup(fetcher)
+    expect(await settings.callback(params(state), redirectUri, 'session', 'admin', now)).toBe(
+      'connected',
+    )
+    const worker = createSearchConsoleSettings(store, settingsSecret, client)
+    const request = worker.withAccess(({ token }) => client.sites(token))
+    if (refusals === 1) {
+      await expect(request).resolves.toEqual([])
+      expect(refreshes).toBe(2)
+      expect((await worker.status()).state).toBe('connected')
+    } else {
+      await expect(request).rejects.toMatchObject({ category: 'reconnect' })
+      expect(refreshes).toBe(2)
+      expect((await worker.status()).state).toBe('reconnect')
+    }
+  })
+})
+
 describe('A rejected OAuth client', () => {
   it.each([
     [401, 'invalid_client'],

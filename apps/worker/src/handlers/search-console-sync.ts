@@ -168,13 +168,22 @@ export function createSearchConsoleSyncHandler({
       if (signal.aborted) throw new JobInterruptedError()
       if (!(await repo.active(lease))) throw NO_WORK
     }
-    const googleToken = async () => {
+    /**
+     * One request to Google with this run's connection. A 401 gets a new access token and one
+     * more try, then the connection is marked to reconnect (`withAccess`): never `forbidden`.
+     */
+    const google = async <T>(request: (token: string) => Promise<T>) => {
       await active()
-      const access = await settings.token(signal, active)
-      if (access.connectionId !== progress?.connectionId)
-        throw new SearchConsoleError('not-connected')
-      await active()
-      return access.token
+      return settings.withAccess(
+        async (access) => {
+          if (access.connectionId !== progress?.connectionId)
+            throw new SearchConsoleError('not-connected')
+          await active()
+          return request(access.token)
+        },
+        signal,
+        active,
+      )
     }
 
     const beforeRequest = async () => {
@@ -187,7 +196,7 @@ export function createSearchConsoleSyncHandler({
     const propertyGranted = async () =>
       eligibleProperties(
         domain.host,
-        await client.sites(await googleToken(), signal, beforeRequest),
+        await google((token) => client.sites(token, signal, beforeRequest)),
       ).includes(lease.property)
 
     /**
@@ -226,15 +235,17 @@ export function createSearchConsoleSyncHandler({
 
       if (progress.step === 'latest') {
         const today = googleDay(now())
-        const { rows } = await client.analytics(
-          await googleToken(),
-          lease.property,
-          googleDayOffset(today, -19),
-          today,
-          'date',
-          0,
-          signal,
-          beforeRequest,
+        const { rows } = await google((token) =>
+          client.analytics(
+            token,
+            lease.property,
+            googleDayOffset(today, -19),
+            today,
+            'date',
+            0,
+            signal,
+            beforeRequest,
+          ),
         )
         const finalDay = rows
           .map(({ keys: [day] }) => day)
@@ -254,15 +265,17 @@ export function createSearchConsoleSyncHandler({
         const start = latest ? googleDayOffset(latest, 1) : earliest
         const { rows } =
           start <= snapshot.finalDay
-            ? await client.analytics(
-                await googleToken(),
-                lease.property,
-                start < earliest ? earliest : start,
-                snapshot.finalDay,
-                'date',
-                0,
-                signal,
-                beforeRequest,
+            ? await google((token) =>
+                client.analytics(
+                  token,
+                  lease.property,
+                  start < earliest ? earliest : start,
+                  snapshot.finalDay,
+                  'date',
+                  0,
+                  signal,
+                  beforeRequest,
+                ),
               )
             : { rows: [] }
         progress = { ...progress, step: 'current' }
@@ -275,15 +288,18 @@ export function createSearchConsoleSyncHandler({
       // Page rows of the current 28 days only: nothing reads the previous window's page rows (the
       // comparison with the previous 28 days uses the daily totals).
       while (progress.step === 'current') {
-        const { rows, next } = await client.analytics(
-          await googleToken(),
-          lease.property,
-          snapshot.currentStart,
-          snapshot.finalDay,
-          'page',
-          progress.startRow,
-          signal,
-          beforeRequest,
+        const startRow: number = progress.startRow
+        const { rows, next } = await google((token) =>
+          client.analytics(
+            token,
+            lease.property,
+            snapshot.currentStart,
+            snapshot.finalDay,
+            'page',
+            startRow,
+            signal,
+            beforeRequest,
+          ),
         )
         const total = progress.startRow + rows.length
         const remaining = next !== null && next < WINDOW_ROW_LIMIT
@@ -331,14 +347,17 @@ export function createSearchConsoleSyncHandler({
         if (prior && now().getTime() - prior.inspectedAt.getTime() < 7 * 24 * HOUR) continue
         const pause = MIN_INSPECTION_INTERVAL - (now().getTime() - lastSent)
         if (pause > 0) await wait(pause, signal)
-        const token = await googleToken()
+        // A token before the reservation, so a failed refresh spends none of the budget.
+        await google(async () => undefined)
         const inspectionDay = googleDay(now())
         if (!(await repo.write(lease, { reserveInspection: { day: inspectionDay } }, now()))) break
         await active()
         lastSent = now().getTime()
         let result
         try {
-          result = await client.inspect(token, lease.property, url, signal, beforeRequest)
+          result = await google((token) =>
+            client.inspect(token, lease.property, url, signal, beforeRequest),
+          )
         } catch (error) {
           if (error instanceof SearchConsoleError && error.category === 'quota') {
             await save({ link: { quotaDay: inspectionDay } })

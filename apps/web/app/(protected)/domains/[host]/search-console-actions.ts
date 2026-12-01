@@ -31,8 +31,11 @@ export interface SearchConsolePropertyState extends SearchConsoleActionState {
 }
 
 async function propertiesOf(host: string) {
-  const { token } = await (await searchConsoleSettings()).token()
-  return eligibleProperties(host, await createSearchConsoleClient().sites(token))
+  // A 401 gets a new access token and one more try, then asks an administrator to reconnect.
+  const sites = await (
+    await searchConsoleSettings()
+  ).withAccess(({ token }) => createSearchConsoleClient().sites(token))
+  return eligibleProperties(host, sites)
 }
 
 function resultOf(error: unknown): SearchConsoleActionState {
