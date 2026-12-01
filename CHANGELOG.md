@@ -69,23 +69,23 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ### Upgrade notes
 
-- Migration `0045_report_links` adds the `report_links` table. Going back to an earlier image needs
-  the backup taken before updating.
+- **Take your usual backup before updating** ([docs/updating.md](docs/updating.md#backups-and-restore)).
+  Four migrations run at startup, adding tables and one column with a default: `0045_report_links`
+  (shared report links), `0046_search_console` (Search Console), `0047_backups` (the record of
+  backups) and `0048_report_traffic` (the stored Search Console traffic of issues and the order of
+  each shared link). Going back to 0.10 requires restoring the backup taken before updating: the
+  automatic backups start after the update, from the updated database, so they cannot take you back.
+- Search Console does nothing until an administrator connects a Google account in
+  **Administration → Integrations** and an editor links a property to a domain
+  ([setup guide](docs/search-console.md)).
 - A shared link is reachable without signing in: if the app is behind a proxy that only lets
   signed-in traffic through, allow `/r/` for the links to work.
-- Migration `0046_search_console` adds the Search Console tables. Going back to an earlier image
-  needs the backup taken before updating.
-- Migration `0048_report_traffic` adds the stored Search Console traffic of issues and the order of
-  each shared link. Going back to an earlier image needs the backup taken before updating.
-- **Take your usual backup before updating** ([docs/updating.md](docs/updating.md#backups-and-restore)).
-  The automatic backups start after the update, from the updated database, so they cannot take you
-  back. Migration `0047_backups` adds the record of backups: going back to 0.10 requires restoring
-  the backup taken before updating.
 - **SQLite:** the first backup is made in `/data/backups` as soon as the updated worker starts, then
   one a day, keeping 3. Make sure the volume has room for about 4 times the size of the database
   besides the database itself. Without enough free space (1.2 times the database plus 100 MB) a
-  backup is refused, nothing is written and Administration → Status says so. Anything that backs up
-  the whole `/data` volume, such as Dokploy's Volume Backups, now includes these copies.
+  backup is refused: no backup file is created, the failed attempt is recorded and Administration →
+  Status says so. Anything that backs up the whole `/data` volume, such as Dokploy's Volume Backups,
+  now includes these copies.
 - To turn scheduled backups off, choose **Off** in **Administration → Backups** after updating, then
   delete the copies you do not want there. `SEOTOOLS_PAUSE_AUTOMATION=true` also stops them, with
   everything else it pauses.
