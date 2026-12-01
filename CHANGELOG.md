@@ -47,8 +47,8 @@ which moves the entries of `[Unreleased]` into the new version.
   the backup taken before updating.
 - A shared link is reachable without signing in: if the app is behind a proxy that only lets
   signed-in traffic through, allow `/r/` for the links to work.
-- The Search Console migration adds tables on SQLite and PostgreSQL. Restoring the pre-upgrade
-  backup is required to go back to an earlier image.
+- Migration `0046_search_console` adds the Search Console tables. Going back to an earlier image
+  needs the backup taken before updating.
 
 ## [0.10.0] - 2026-11-30
 
