@@ -31,8 +31,8 @@ and [Search Console property types](https://support.google.com/webmasters/answer
   failed because the Google connection broke runs again within an hour of reconnecting. When
   `SEOTOOLS_PAUSE_AUTOMATION=true`, the worker makes no Search Console requests. Archived domains
   retain their readings and do not sync.
-- Daily totals use the whole Google property. The 28-day page data and previous window use the
-  page rows returned by Google. Google may omit rows, including when its API reaches the row limit.
+- Daily totals use the whole Google property; the change against the previous 28 days compares
+  those totals. The 28-day page data uses the page rows returned by Google for that window only. Google may omit rows, including when its API reaches the row limit.
   In the URL drawer, “Google reported no impressions” describes the rows returned for the URL.
   A partial crawl, a scope or depth limit, or an audit exclusion can prevent a conclusion about
   whether a URL was found.

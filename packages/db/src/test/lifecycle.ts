@@ -112,7 +112,6 @@ export function describeLifecycle(
         startedAt: fixture.now,
         fetchedAt: null,
         currentRows: 0,
-        previousRows: 0,
         outside: 0,
         truncated: false,
       }
@@ -121,7 +120,6 @@ export function describeLifecycle(
         daily: [{ day: snapshot.finalDay, ...fixture.metrics }],
         page: {
           id: snapshot.id,
-          window: 0,
           rows: [fixture.page],
           outside: 0,
           truncated: false,

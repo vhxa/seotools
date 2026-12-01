@@ -14,7 +14,8 @@ export const SEARCH_CONSOLE_CONNECTION_OUTCOMES = [
   'client-rejected',
 ] as const satisfies readonly SearchConsoleOutcome[]
 export interface SearchConsoleProgress {
-  step: 'latest' | 'daily' | 'current' | 'previous' | 'inspection'
+  /** `current`: the 28-day page rows. The previous 28 days are compared from the daily totals. */
+  step: 'latest' | 'daily' | 'current' | 'inspection'
   snapshotId: string
   connectionId: string
   finalDay?: string
@@ -48,7 +49,6 @@ export interface SearchConsoleSnapshot {
   startedAt: Date
   fetchedAt: Date | null
   currentRows: number
-  previousRows: number
   outside: number
   truncated: boolean
 }
@@ -98,7 +98,6 @@ export interface SearchConsoleWrite {
   snapshot?: SearchConsoleSnapshot
   page?: {
     id: string
-    window: 0 | 1
     rows: SearchConsolePage[]
     outside: number
     truncated: boolean
@@ -134,20 +133,10 @@ export interface SearchConsoleRepository {
   daily(domainId: string, start: string, end: string): Promise<SearchConsoleDaily[]>
   latestSnapshot(domainId: string): Promise<SearchConsoleSnapshot | null>
   snapshot(domainId: string, id: string): Promise<SearchConsoleSnapshot | null>
-  /** A window's rows in URL hash order after `after` (keyset paging: rows written meanwhile never shift a page). */
-  pages(
-    id: string,
-    window: 0 | 1,
-    limit: number,
-    after?: string | null,
-  ): Promise<SearchConsolePage[]>
-  /** A window's rows by clicks, then impressions: the inspection order. Snapshots never change. */
-  pagesByTraffic(
-    id: string,
-    window: 0 | 1,
-    limit: number,
-    offset: number,
-  ): Promise<SearchConsolePage[]>
+  /** A snapshot's page rows in URL hash order after `after` (keyset paging). */
+  pages(id: string, limit: number, after?: string | null): Promise<SearchConsolePage[]>
+  /** A snapshot's page rows by clicks, then impressions: the inspection order. Snapshots never change. */
+  pagesByTraffic(id: string, limit: number, offset: number): Promise<SearchConsolePage[]>
   /** Inspections in URL hash order after `after`, like `pages`: the worker writes while pages read. */
   inspections(
     domainId: string,

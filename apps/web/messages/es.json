@@ -4756,7 +4756,7 @@
     "openSettings": "Abrir los ajustes de Search Console",
     "headerWindow": "28 días hasta el {day} · Datos definitivos · Fechas en la zona horaria de Google",
     "noSnapshot": "Aún no hay datos de rendimiento sincronizados",
-    "noSnapshotHelp": "Los datos de rendimiento aparecen cuando una sincronización recupera los dos periodos.",
+    "noSnapshotHelp": "Los datos de rendimiento aparecen cuando una sincronización ha obtenido las filas de páginas de los últimos 28 días.",
     "propertyTotals": "Totales de la propiedad · Google ha informado de {count, number} de los 28 días",
     "windowSource": "Datos definitivos de la búsqueda web del {start} al {end}",
     "inspectionSource": "Inspecciones del {start} al {end}",

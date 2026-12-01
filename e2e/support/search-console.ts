@@ -91,7 +91,6 @@ export async function seedSearchConsoleData(db: Database, domainId: string) {
     startedAt: now,
     fetchedAt: null,
     currentRows: 0,
-    previousRows: 0,
     outside: 0,
     truncated: false,
   }
@@ -126,20 +125,12 @@ export async function seedSearchConsoleData(db: Database, domainId: string) {
     snapshot,
     page: {
       id: snapshot.id,
-      window: 0,
       rows,
       outside: 2,
       truncated: false,
     },
   })
   await store({
-    page: {
-      id: snapshot.id,
-      window: 1,
-      rows: [page('/about', 5, 151), page('/products', 9, 148)],
-      outside: 0,
-      truncated: false,
-    },
     inspection: {
       ...page('/about', 8, 193),
       inspectedAt: now,

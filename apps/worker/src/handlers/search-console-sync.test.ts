@@ -182,7 +182,7 @@ async function claim(workerId = 'search-worker'): Promise<Job> {
   return job
 }
 
-it.each(['latest', 'daily', 'current:25000', 'previous:0', 'inspection'])(
+it.each(['latest', 'daily', 'current:0', 'current:25000', 'inspection'])(
   'resumes from the last persisted checkpoint after shutdown at %s',
   async (interruptedStage) => {
     let stop = controller()
@@ -219,6 +219,8 @@ it.each(['latest', 'daily', 'current:25000', 'previous:0', 'inspection'])(
     expect((await db.searchConsole.link(domainId))?.outcome).toBe('success')
     const expected = interruptedStage === 'latest' ? 2 : 1
     expect(f.calls.filter((stage) => stage === 'latest')).toHaveLength(expected)
+    // The previous 28 days are compared from daily totals: their page rows are never requested.
+    expect(f.calls.filter((stage) => stage.startsWith('previous'))).toEqual([])
     if (interruptedStage === 'current:25000') {
       expect(f.calls.filter((stage) => stage === 'current:0')).toHaveLength(1)
       expect(f.calls).toContain('current:50000')

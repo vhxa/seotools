@@ -1209,7 +1209,6 @@ export const searchConsoleSnapshots = sqliteTable(
     startedAt: ts('started_at').notNull(),
     fetchedAt: ts('fetched_at'),
     currentRows: integer('current_rows').notNull().default(0),
-    previousRows: integer('previous_rows').notNull().default(0),
     outside: integer('outside').notNull().default(0),
     truncated: integer('truncated', { mode: 'boolean' }).notNull().default(false),
   },
@@ -1222,7 +1221,6 @@ export const searchConsolePages = sqliteTable(
     snapshotId: text('snapshot_id')
       .notNull()
       .references(() => searchConsoleSnapshots.id, { onDelete: 'cascade' }),
-    window: integer('window').$type<0 | 1>().notNull(),
     urlHash: text('url_hash').notNull(),
     baseHash: text('base_hash').notNull(),
     url: text('url').notNull(),
@@ -1232,15 +1230,9 @@ export const searchConsolePages = sqliteTable(
     position: real('position').notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.snapshotId, t.window, t.urlHash] }),
-    index('search_console_pages_base_idx').on(t.snapshotId, t.window, t.baseHash),
-    index('search_console_pages_traffic_idx').on(
-      t.snapshotId,
-      t.window,
-      t.clicks,
-      t.impressions,
-      t.urlHash,
-    ),
+    primaryKey({ columns: [t.snapshotId, t.urlHash] }),
+    index('search_console_pages_base_idx').on(t.snapshotId, t.baseHash),
+    index('search_console_pages_traffic_idx').on(t.snapshotId, t.clicks, t.impressions, t.urlHash),
   ],
 )
 

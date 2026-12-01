@@ -208,7 +208,7 @@ export async function searchConsoleChecks({
     // Keyset paging: a published snapshot never changes, but reading it by offset would cost the
     // whole prefix on every batch.
     for (let after: string | null = null; ;) {
-      const rows = await db.searchConsole.pages(snapshot.id, 0, BATCH, after)
+      const rows = await db.searchConsole.pages(snapshot.id, BATCH, after)
       after = rows.at(-1)?.urlHash ?? null
       const evidence = await crawlEvidence(db, crawl, host, rows)
       const covered = await db.searchConsole.inspectedHashes(

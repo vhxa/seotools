@@ -1214,7 +1214,7 @@ export function createPgDatabase(options: {
           }
         }
         if (change.page) {
-          const { id, rows, window, outside, truncated } = change.page
+          const { id, rows, outside, truncated } = change.page
           const draft = and(eq(searchConsoleSnapshots.id, id), unfinished)
           const header = (await tx.select().from(searchConsoleSnapshots).where(draft))[0]
           if (!header) return false
@@ -1223,7 +1223,7 @@ export function createPgDatabase(options: {
             inserted += (
               await tx
                 .insert(searchConsolePages)
-                .values(batch.map((row) => ({ ...row, snapshotId: id, window })))
+                .values(batch.map((row) => ({ ...row, snapshotId: id })))
                 .onConflictDoNothing()
                 .returning({ id: searchConsolePages.urlHash })
             ).length
@@ -1231,9 +1231,7 @@ export function createPgDatabase(options: {
           await tx
             .update(searchConsoleSnapshots)
             .set({
-              ...(window === 0
-                ? { currentRows: header.currentRows + inserted }
-                : { previousRows: header.previousRows + inserted }),
+              currentRows: header.currentRows + inserted,
               outside: header.outside + outside,
               truncated: header.truncated || truncated || inserted !== rows.length,
             })
@@ -1350,25 +1348,24 @@ export function createPgDatabase(options: {
         )[0] ?? null
       )
     },
-    async pages(id, window, limit, after) {
+    async pages(id, limit, after) {
       return await db
         .select()
         .from(searchConsolePages)
         .where(
           and(
             eq(searchConsolePages.snapshotId, id),
-            eq(searchConsolePages.window, window),
             after ? gt(searchConsolePages.urlHash, after) : undefined,
           ),
         )
         .orderBy(asc(searchConsolePages.urlHash))
         .limit(limit)
     },
-    async pagesByTraffic(id, window, limit, offset) {
+    async pagesByTraffic(id, limit, offset) {
       return await db
         .select()
         .from(searchConsolePages)
-        .where(and(eq(searchConsolePages.snapshotId, id), eq(searchConsolePages.window, window)))
+        .where(eq(searchConsolePages.snapshotId, id))
         .orderBy(
           desc(searchConsolePages.clicks),
           desc(searchConsolePages.impressions),
@@ -1424,11 +1421,7 @@ export function createPgDatabase(options: {
         .select()
         .from(searchConsolePages)
         .where(
-          and(
-            eq(searchConsolePages.snapshotId, id),
-            eq(searchConsolePages.window, 0),
-            eq(searchConsolePages.baseHash, baseHash),
-          ),
+          and(eq(searchConsolePages.snapshotId, id), eq(searchConsolePages.baseHash, baseHash)),
         )
         .orderBy(asc(searchConsolePages.urlHash))
         .limit(limit)

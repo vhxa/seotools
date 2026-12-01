@@ -1217,7 +1217,7 @@ export function createSqliteDatabase(options: {
             }
           }
           if (change.page) {
-            const { id, rows, window, outside, truncated } = change.page
+            const { id, rows, outside, truncated } = change.page
             const draft = and(eq(searchConsoleSnapshots.id, id), unfinished)
             const header = tx.select().from(searchConsoleSnapshots).where(draft).get()
             if (!header) return false
@@ -1225,15 +1225,13 @@ export function createSqliteDatabase(options: {
             for (const batch of chunk(rows)) {
               inserted += tx
                 .insert(searchConsolePages)
-                .values(batch.map((row) => ({ ...row, snapshotId: id, window })))
+                .values(batch.map((row) => ({ ...row, snapshotId: id })))
                 .onConflictDoNothing()
                 .run().changes
             }
             tx.update(searchConsoleSnapshots)
               .set({
-                ...(window === 0
-                  ? { currentRows: header.currentRows + inserted }
-                  : { previousRows: header.previousRows + inserted }),
+                currentRows: header.currentRows + inserted,
                 outside: header.outside + outside,
                 truncated: header.truncated || truncated || inserted !== rows.length,
               })
@@ -1351,14 +1349,13 @@ export function createSqliteDatabase(options: {
           .get() ?? null
       )
     },
-    async pages(id, window, limit, after) {
+    async pages(id, limit, after) {
       return db
         .select()
         .from(searchConsolePages)
         .where(
           and(
             eq(searchConsolePages.snapshotId, id),
-            eq(searchConsolePages.window, window),
             after ? gt(searchConsolePages.urlHash, after) : undefined,
           ),
         )
@@ -1366,11 +1363,11 @@ export function createSqliteDatabase(options: {
         .limit(limit)
         .all()
     },
-    async pagesByTraffic(id, window, limit, offset) {
+    async pagesByTraffic(id, limit, offset) {
       return db
         .select()
         .from(searchConsolePages)
-        .where(and(eq(searchConsolePages.snapshotId, id), eq(searchConsolePages.window, window)))
+        .where(eq(searchConsolePages.snapshotId, id))
         .orderBy(
           desc(searchConsolePages.clicks),
           desc(searchConsolePages.impressions),
@@ -1428,11 +1425,7 @@ export function createSqliteDatabase(options: {
         .select()
         .from(searchConsolePages)
         .where(
-          and(
-            eq(searchConsolePages.snapshotId, id),
-            eq(searchConsolePages.window, 0),
-            eq(searchConsolePages.baseHash, baseHash),
-          ),
+          and(eq(searchConsolePages.snapshotId, id), eq(searchConsolePages.baseHash, baseHash)),
         )
         .orderBy(asc(searchConsolePages.urlHash))
         .limit(limit)

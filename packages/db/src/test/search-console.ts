@@ -46,7 +46,6 @@ export function describeSearchConsole(getDb: () => Database) {
       startedAt: now,
       fetchedAt: null,
       currentRows: 0,
-      previousRows: 0,
       outside: 0,
       truncated: false,
     }
@@ -58,7 +57,6 @@ export function describeSearchConsole(getDb: () => Database) {
     await db.searchConsole.write(lease, {
       page: {
         id: snapshot.id,
-        window: 0,
         rows: [page],
         outside: 0,
         truncated: false,

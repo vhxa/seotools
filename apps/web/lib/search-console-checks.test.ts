@@ -136,7 +136,7 @@ async function publish(truncated = false) {
   const pages = ['/risk', '/nowhere', '/orphan', '/no-response', '/ignored?track=one#heading'].map(
     metricsPage,
   )
-  const metadata = { currentRows: 0, previousRows: 0, outside: 0, truncated: false }
+  const metadata = { currentRows: 0, outside: 0, truncated: false }
   await db.searchConsole.write(lease, {
     snapshot: {
       id,
@@ -150,7 +150,7 @@ async function publish(truncated = false) {
       fetchedAt: null,
       ...metadata,
     },
-    page: { id, window: 0, rows: pages, outside: 0, truncated },
+    page: { id, rows: pages, outside: 0, truncated },
     publish: id,
   })
   await db.searchConsole.write(lease, {

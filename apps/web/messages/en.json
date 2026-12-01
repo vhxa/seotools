@@ -4756,7 +4756,7 @@
     "openSettings": "Open Search Console settings",
     "headerWindow": "28 days to {day} · Final data · Dates in Google’s time zone",
     "noSnapshot": "No completed performance snapshot yet",
-    "noSnapshotHelp": "Performance data appears when a sync retrieves both reporting windows.",
+    "noSnapshotHelp": "Performance data appears once a sync has retrieved the page rows of the latest 28 days.",
     "propertyTotals": "Property-wide totals · {count, number} of 28 days reported by Google",
     "windowSource": "Final web search data from {start} to {end}",
     "inspectionSource": "Inspections from {start} to {end}",

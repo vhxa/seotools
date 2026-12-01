@@ -90,7 +90,6 @@ function snapshotOf(
     startedAt: now,
     fetchedAt: null,
     currentRows: 0,
-    previousRows: 0,
     outside: 0,
     truncated: false,
   }
@@ -99,7 +98,7 @@ function snapshotOf(
 async function* inspectionCandidates(db: Database, domainId: string, snapshotId: string) {
   for (const row of await db.priorityUrls.list(domainId)) yield row.url
   for (let offset = 0; ; offset += BATCH) {
-    const rows = await db.searchConsole.pagesByTraffic(snapshotId, 0, BATCH, offset)
+    const rows = await db.searchConsole.pagesByTraffic(snapshotId, BATCH, offset)
     for (const row of rows) yield row.url
     if (rows.length < BATCH) break
   }
@@ -273,15 +272,14 @@ export function createSearchConsoleSyncHandler({
         })
       }
 
-      while (progress.step === 'current' || progress.step === 'previous') {
-        const window: 0 | 1 = progress.step === 'current' ? 0 : 1
-        const start = window === 0 ? snapshot.currentStart : snapshot.previousStart
-        const end = window === 0 ? snapshot.finalDay : snapshot.previousEnd
+      // Page rows of the current 28 days only: nothing reads the previous window's page rows (the
+      // comparison with the previous 28 days uses the daily totals).
+      while (progress.step === 'current') {
         const { rows, next } = await client.analytics(
           await googleToken(),
           lease.property,
-          start,
-          end,
+          snapshot.currentStart,
+          snapshot.finalDay,
           'page',
           progress.startRow,
           signal,
@@ -301,12 +299,11 @@ export function createSearchConsoleSyncHandler({
         progress = {
           ...progress,
           startRow: remaining ? next : 0,
-          step: remaining ? progress.step : window === 0 ? 'previous' : 'inspection',
+          step: remaining ? progress.step : 'inspection',
         }
         await save({
           page: {
             id: snapshot.id,
-            window,
             rows: pages,
             outside,
             truncated: total >= API_ROW_WARNING,

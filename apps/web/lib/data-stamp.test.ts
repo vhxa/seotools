@@ -61,11 +61,10 @@ it('changes when a Search Console step ends, never for each inspection a sync sa
       startedAt: now,
       fetchedAt: null,
       currentRows: 0,
-      previousRows: 0,
       outside: 0,
       truncated: false,
     },
-    page: { id: 'snapshot', window: 0, rows: [page], outside: 0, truncated: false },
+    page: { id: 'snapshot', rows: [page], outside: 0, truncated: false },
     publish: 'snapshot',
   })
   const published = await dataStamp(db, domainId)
