@@ -7,6 +7,7 @@ import {
   type CrawlComparison,
   type Database,
   readIssueTraffic,
+  refreshIssueTraffic,
   storeIssueTraffic,
 } from '@seotools/db'
 import { createTestDatabase, publishSearchConsoleSnapshot } from '@seotools/db/test'
@@ -529,5 +530,30 @@ describe('loadReport with Search Console', () => {
         days: 1,
       },
     })
+  })
+})
+
+describe('a shared report while its Search Console figures are being worked out again', () => {
+  it('says they are not available yet after a newer snapshot, never the old figures or zeros', async () => {
+    const crawlId = await analysedCrawl(db, domainId, [{ path: '/a', issues: [SEO_ISSUE] }])
+    const crawl = () => db.crawls.get(crawlId).then((row) => row!)
+    const row = (clicks: number) => [{ url: 'https://report.test/a', clicks, impressions: clicks }]
+    const first = await publishSearchConsoleSnapshot(db, domainId, row(40), { id: 'first' })
+    await storeIssueTraffic(db, await crawl(), first, 'report.test')
+    const before = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(before.fixFirst?.[0]?.traffic).toEqual({ clicks: 40, impressions: 40 })
+
+    // The sync publishes a newer snapshot; the worker has not worked the traffic out yet.
+    await publishSearchConsoleSnapshot(db, domainId, row(7), { id: 'second' })
+    const during = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(during.searchConsole).toMatchObject({ kind: 'pending' })
+    expect(during.fixFirst?.[0]?.traffic).toBeNull()
+    expect(during).toMatchObject({ order: 'importance', orderFallback: true })
+    expect(JSON.stringify(during)).not.toContain('"clicks":40')
+
+    // Worked out again (as the worker does after a sync): the new figures.
+    expect(await refreshIssueTraffic(db, domainId)).toBe(true)
+    const after = await loadReport(db, domain(), { build, live: false, order: 'clicks' })
+    expect(after.fixFirst?.[0]?.traffic).toEqual({ clicks: 7, impressions: 7 })
   })
 })
