@@ -68,6 +68,7 @@ import {
   notInArray,
   or,
   sql,
+  sum,
   type SQL,
 } from 'drizzle-orm'
 import { alias, type PgColumn, type PgTable } from 'drizzle-orm/pg-core'
@@ -1446,6 +1447,76 @@ export function createPgDatabase(options: {
           )
       )[0]
       return row ? mapInspection(row) : null
+    },
+    async pagesAtBases(id, baseHashes) {
+      const rows: (typeof searchConsolePages.$inferSelect)[] = []
+      for (const batch of chunk(baseHashes)) {
+        rows.push(
+          ...(await db
+            .select()
+            .from(searchConsolePages)
+            .where(
+              and(
+                eq(searchConsolePages.snapshotId, id),
+                inArray(searchConsolePages.baseHash, batch),
+              ),
+            )),
+        )
+      }
+      return rows
+    },
+    async pageTotals(id) {
+      const [row] = await db
+        .select({
+          clicks: sum(searchConsolePages.clicks),
+          impressions: sum(searchConsolePages.impressions),
+        })
+        .from(searchConsolePages)
+        .where(eq(searchConsolePages.snapshotId, id))
+      return { clicks: Number(row?.clicks ?? 0), impressions: Number(row?.impressions ?? 0) }
+    },
+    async currentDaily(domainId, snapshotId, property) {
+      // Under the domain row, shared, like `issueTraffic.save`: a relink or a sync that publishes
+      // waits for this read, or went first and is seen.
+      return db.transaction(async (tx) => {
+        await tx
+          .select({ id: domains.id })
+          .from(domains)
+          .where(eq(domains.id, domainId))
+          .for('share')
+        const [link] = await tx
+          .select({ property: searchConsoleLinks.property })
+          .from(searchConsoleLinks)
+          .where(eq(searchConsoleLinks.domainId, domainId))
+        const [newest] = await tx
+          .select()
+          .from(searchConsoleSnapshots)
+          .where(
+            and(
+              eq(searchConsoleSnapshots.domainId, domainId),
+              isNotNull(searchConsoleSnapshots.fetchedAt),
+            ),
+          )
+          .orderBy(
+            desc(searchConsoleSnapshots.fetchedAt),
+            desc(searchConsoleSnapshots.startedAt),
+            desc(searchConsoleSnapshots.id),
+          )
+          .limit(1)
+        if (link?.property !== property || newest?.id !== snapshotId) return null
+        if (newest.property !== property) return null
+        return await tx
+          .select()
+          .from(searchConsoleDaily)
+          .where(
+            and(
+              eq(searchConsoleDaily.domainId, domainId),
+              gte(searchConsoleDaily.day, newest.currentStart),
+              lte(searchConsoleDaily.day, newest.finalDay),
+            ),
+          )
+          .orderBy(asc(searchConsoleDaily.day))
+      })
     },
     async pagesAtPath(id, baseHash, limit, offset) {
       return await db
@@ -4320,6 +4391,19 @@ export function createPgDatabase(options: {
         return found
       },
 
+      async urlsByHash(crawlId, after, limit) {
+        return await db
+          .select({ urlHash: crawlUrls.urlHash, url: crawlUrls.url })
+          .from(crawlUrls)
+          .where(
+            and(
+              eq(crawlUrls.crawlId, crawlId),
+              after === null ? undefined : gt(crawlUrls.urlHash, after),
+            ),
+          )
+          .orderBy(asc(crawlUrls.urlHash))
+          .limit(limit)
+      },
       async issuesOf(crawlId, urlHashes) {
         const found: CrawlUrlIssue[] = []
         for (const batch of chunk(urlHashes)) {
@@ -5997,23 +6081,57 @@ export function createPgDatabase(options: {
           .where(eq(schema.searchConsoleIssueTraffic.crawlId, crawlId))
         return row ?? null
       },
-      async save({ crawlId, snapshotId, key, summary, now = new Date() }) {
+      async save({
+        crawlId,
+        domainId,
+        analysisToken,
+        property,
+        snapshotId,
+        key,
+        summary,
+        now = new Date(),
+      }) {
         return db.transaction(async (tx) => {
-          // Shared, as the change summaries do: a prune of the crawl waits, or goes first, and so
-          // does a newer snapshot or another property, which delete this one.
+          // The domain row, shared: `searchConsole.write` (a sync publishing a snapshot) and
+          // `configure` (another property, unlinking) take it to change anything, so they wait
+          // for this, or went first and are seen. The crawl row likewise against a new analysis
+          // and a prune.
+          await tx
+            .select({ id: domains.id })
+            .from(domains)
+            .where(eq(domains.id, domainId))
+            .for('share')
           const [crawl] = await tx
-            .select({ pruned: crawls.pruned })
+            .select({ pruned: crawls.pruned, analysisToken: crawls.analysisToken })
             .from(crawls)
             .where(eq(crawls.id, crawlId))
             .for('share')
-          if (!crawl || crawl.pruned) return false
-          const [snapshot] = await tx
-            .select({ id: schema.searchConsoleSnapshots.id })
-            .from(schema.searchConsoleSnapshots)
-            .where(eq(schema.searchConsoleSnapshots.id, snapshotId))
-            .for('share')
-          // Replaced or removed meanwhile: what was worked out from it is not stored.
-          if (!snapshot) return false
+          if (!crawl || crawl.pruned || (crawl.analysisToken ?? null) !== analysisToken) {
+            return false
+          }
+          const [link] = await tx
+            .select({ property: searchConsoleLinks.property })
+            .from(searchConsoleLinks)
+            .where(eq(searchConsoleLinks.domainId, domainId))
+          const [newest] = await tx
+            .select({ id: searchConsoleSnapshots.id, property: searchConsoleSnapshots.property })
+            .from(searchConsoleSnapshots)
+            .where(
+              and(
+                eq(searchConsoleSnapshots.domainId, domainId),
+                isNotNull(searchConsoleSnapshots.fetchedAt),
+              ),
+            )
+            .orderBy(
+              desc(searchConsoleSnapshots.fetchedAt),
+              desc(searchConsoleSnapshots.startedAt),
+              desc(searchConsoleSnapshots.id),
+            )
+            .limit(1)
+          // Another property, no link, or a newer snapshot: worked out from what is no longer
+          // current, so not stored.
+          if (link?.property !== property || newest?.id !== snapshotId) return false
+          if (newest.property !== property) return false
           const values = { crawlId, snapshotId, key, summary, computedAt: now }
           await tx
             .insert(schema.searchConsoleIssueTraffic)

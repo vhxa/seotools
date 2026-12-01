@@ -190,6 +190,21 @@ export interface SearchConsoleRepository {
   /** Which of these URLs Google inspected (a refusal is not an inspection). */
   inspectedHashes(domainId: string, hashes: string[]): Promise<string[]>
   inspection(domainId: string, hash: string): Promise<SearchConsoleInspection | null>
+  /** A snapshot's page rows at these paths (`baseHash`): every Google address of those URLs. */
+  pagesAtBases(id: string, baseHashes: string[]): Promise<SearchConsolePage[]>
+  /** A snapshot's page rows added up: the domain's own pages (no other host's rows are kept). */
+  pageTotals(id: string): Promise<{ clicks: number; impressions: number }>
+  /**
+   * The property's daily totals of a snapshot's current window, read together with the check
+   * that the domain is still linked to `property` and `snapshotId` is still its newest published
+   * snapshot (one transaction): `null` when either changed, so a figure never carries the name
+   * of another property.
+   */
+  currentDaily(
+    domainId: string,
+    snapshotId: string,
+    property: string,
+  ): Promise<SearchConsoleDaily[] | null>
   pagesAtPath(
     id: string,
     baseHash: string,

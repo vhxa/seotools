@@ -366,6 +366,9 @@ export function describeLifecycle(
       expect(
         await db.issueTraffic.save({
           crawlId: crawl.id,
+          domainId,
+          analysisToken: (await db.crawls.get(crawl.id))!.analysisToken ?? null,
+          property: (await db.searchConsole.latestSnapshot(domainId))!.property,
           snapshotId: (await db.searchConsole.latestSnapshot(domainId))!.id,
           key: 'key',
           summary: '{}',

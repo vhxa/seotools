@@ -1,16 +1,34 @@
-import { crawlUrlHash, searchConsoleCrawlUrl } from '@seotools/core'
+import {
+  crawlUrlHash,
+  propertyContains,
+  searchConsoleBaseHash,
+  searchConsoleCrawlUrl,
+} from '@seotools/core'
 import { isPageIssueId, isSecondaryFinding } from '@seotools/core/crawl/issues'
 import type { SearchConsoleSnapshot } from './search-console'
 import type { Crawl, Database } from './types'
 
 /** Bump when what `computeIssueTraffic` works out, or the shape it stores, changes. */
-const TRAFFIC_FORMAT = 1
-/** Rows read at a time: page rows by keyset, crawl URLs by hash. */
+const TRAFFIC_FORMAT = 2
+/** Crawl URLs read at a time (keyset on their hash), with their issues and Google rows. */
 const BATCH = 1000
 
 export interface TrafficFigures {
   clicks: number
   impressions: number
+}
+
+/**
+ * The Search Console figures of one issue. `urls` are the distinct URLs where it is pending (the
+ * URLs `issueCounts().pages` counts); `covered` the ones the linked property covers
+ * (`propertyContains`: its origin and path prefix, or the domain and `www.` for a domain property).
+ * `clicks` and `impressions` add up what Google reported for the covered ones only: a URL outside
+ * the property is not measured, never 0. So with `covered` 0 the issue is not measured at all, and
+ * with `covered` below `urls` the figures are a minimum.
+ */
+export interface IssueTrafficFigures extends TrafficFigures {
+  urls: number
+  covered: number
 }
 
 /**
@@ -26,12 +44,8 @@ export interface IssueTraffic {
   truncated: boolean
   /** Every page row of the snapshot, added up: the domain's own pages, not the whole property. */
   pages: TrafficFigures
-  /**
-   * Per issue: the clicks and impressions of the distinct URLs that have it pending (the URLs
-   * `issueCounts().pages` counts; a secondary finding is left out), as Google reported them for
-   * the addresses that are those URLs in this crawl. An issue with none is left out (0).
-   */
-  byIssue: Map<string, TrafficFigures>
+  /** Per issue with at least one pending URL (`IssueTrafficFigures`). */
+  byIssue: Map<string, IssueTrafficFigures>
 }
 
 interface StoredTraffic {
@@ -41,7 +55,7 @@ interface StoredTraffic {
   end: string
   truncated: boolean
   pages: TrafficFigures
-  byIssue: [string, TrafficFigures][]
+  byIssue: [string, IssueTrafficFigures][]
 }
 
 /**
@@ -72,10 +86,13 @@ function trafficKey(crawl: Crawl, snapshot: SearchConsoleSnapshot) {
 }
 
 /**
- * Works out the traffic of a crawl's issues from a snapshot, in bounded batches: every page row is
- * matched to the crawl with Search Console's URL identity (`searchConsoleCrawlUrl`, the crawl's own
- * ignored parameters, then the crawl's URL hash: exact equality), so two Google addresses that are
- * one URL in the crawl add up, and a URL counts once per issue.
+ * Works out the traffic of a crawl's issues from a snapshot. It reads the crawl's URLs a bounded
+ * batch at a time (keyset on their hash), their issues and, for the ones the property covers,
+ * only the Google rows at their paths; between batches it keeps only the totals per issue, so
+ * memory does not grow with the crawl or the snapshot. Every Google row is matched with Search
+ * Console's URL identity (`searchConsoleCrawlUrl`, the crawl's own ignored parameters, then the
+ * crawl's URL hash: exact equality): all the Google addresses of one crawl URL share its path, so
+ * they are read with it and add up to it, once per issue.
  */
 export async function computeIssueTraffic(
   db: Pick<Database, 'searchConsole' | 'crawls'>,
@@ -84,52 +101,66 @@ export async function computeIssueTraffic(
   host: string,
 ): Promise<IssueTraffic> {
   const ignored = crawl.ignoredParameters ?? []
-  const byUrl = new Map<string, TrafficFigures>()
-  const pages: TrafficFigures = { clicks: 0, impressions: 0 }
+  const byIssue = new Map<string, IssueTrafficFigures>()
   for (let after: string | null = null; ;) {
-    const rows = await db.searchConsole.pages(snapshot.id, BATCH, after)
-    after = rows.at(-1)?.urlHash ?? null
+    const urls = await db.crawls.urlsByHash(crawl.id, after, BATCH)
+    if (urls.length === 0) break
+    after = urls.at(-1)!.urlHash
+    const covered = new Set<string>()
+    const bases = new Set<string>()
+    for (const { url, urlHash } of urls) {
+      if (!propertyContains(snapshot.property, host, url)) continue
+      covered.add(urlHash)
+      const base = searchConsoleBaseHash(url)
+      if (base) bases.add(base)
+    }
+    const [issues, audits, rows] = await Promise.all([
+      db.crawls.issuesOf(
+        crawl.id,
+        urls.map((row) => row.urlHash),
+      ),
+      db.crawls.auditOf(
+        crawl.id,
+        urls.map((row) => row.urlHash),
+      ),
+      bases.size > 0 ? db.searchConsole.pagesAtBases(snapshot.id, [...bases]) : [],
+    ])
+    // What Google reported for each covered URL of this batch.
+    const byUrl = new Map<string, TrafficFigures>()
     for (const row of rows) {
-      pages.clicks += row.clicks
-      pages.impressions += row.impressions
       const identity = searchConsoleCrawlUrl(row.url, host, ignored)
       if (!identity) continue
       const hash = crawlUrlHash(identity)
+      if (!covered.has(hash)) continue
       const figures = byUrl.get(hash) ?? { clicks: 0, impressions: 0 }
       figures.clicks += row.clicks
       figures.impressions += row.impressions
       byUrl.set(hash, figures)
     }
-    if (rows.length < BATCH) break
-  }
-
-  const byIssue = new Map<string, TrafficFigures>()
-  const hashes = [...byUrl.keys()]
-  for (let offset = 0; offset < hashes.length; offset += BATCH) {
-    const batch = hashes.slice(offset, offset + BATCH)
-    const [issues, audits] = await Promise.all([
-      db.crawls.issuesOf(crawl.id, batch),
-      db.crawls.auditOf(crawl.id, batch),
-    ])
     const indexability = new Map(audits.map((row) => [row.urlHash, row.indexability]))
     for (const { urlHash, issue } of issues) {
       if (!isPageIssueId(issue)) continue
       // Pending only, as the Issues page counts: never on a URL where the finding is secondary.
       if (isSecondaryFinding(issue, indexability.get(urlHash) ?? null)) continue
-      const url = byUrl.get(urlHash)
-      if (!url) continue
-      const figures = byIssue.get(issue) ?? { clicks: 0, impressions: 0 }
-      figures.clicks += url.clicks
-      figures.impressions += url.impressions
+      const figures = byIssue.get(issue) ?? { clicks: 0, impressions: 0, urls: 0, covered: 0 }
+      figures.urls += 1
+      if (covered.has(urlHash)) {
+        figures.covered += 1
+        // Covered with no row: Google reported no impression for it in the window.
+        const url = byUrl.get(urlHash)
+        figures.clicks += url?.clicks ?? 0
+        figures.impressions += url?.impressions ?? 0
+      }
       byIssue.set(issue, figures)
     }
+    if (urls.length < BATCH) break
   }
   return {
     snapshotId: snapshot.id,
     start: snapshot.currentStart,
     end: snapshot.finalDay,
     truncated: snapshot.truncated,
-    pages,
+    pages: await db.searchConsole.pageTotals(snapshot.id),
     byIssue,
   }
 }
@@ -146,9 +177,9 @@ function parse(text: string): IssueTraffic | null {
 }
 
 /**
- * What the worker stored for the crawl, when it was worked out for the crawl's current analysis
- * and the domain's current snapshot; `null` otherwise, and nothing is worked out. For a page that
- * must never compute it itself (a shared report opened by anyone).
+ * What was stored for the crawl, when it was worked out for the crawl's current analysis and the
+ * domain's current snapshot; `null` otherwise, and nothing is worked out. For a page that must
+ * never compute it itself (a shared report opened by anyone).
  */
 export async function readIssueTraffic(
   db: Pick<Database, 'searchConsole' | 'issueTraffic'>,
@@ -161,7 +192,9 @@ export async function readIssueTraffic(
 
 /**
  * Works out the traffic of a crawl's issues and stores it under its key, unless what is stored is
- * already current. Returns what is current, or `null` when the crawl's results are gone.
+ * already current. Returns what was worked out, or `null` when it was not stored because one of
+ * its inputs changed meanwhile (`issueTraffic.save` checks them as it writes): a new analysis, a
+ * newer snapshot, another property, a prune.
  */
 export async function storeIssueTraffic(
   db: Pick<Database, 'searchConsole' | 'crawls' | 'issueTraffic'>,
@@ -183,11 +216,11 @@ export async function storeIssueTraffic(
     pages: traffic.pages,
     byIssue: [...traffic.byIssue],
   }
-  // An analysis saved meanwhile moves the key: what was worked out is then not stored.
-  const current = await db.crawls.get(crawl.id)
-  if (!current || current.pruned || current.analysisToken !== crawl.analysisToken) return null
   const saved = await db.issueTraffic.save({
     crawlId: crawl.id,
+    domainId: crawl.domainId,
+    analysisToken: crawl.analysisToken ?? null,
+    property: snapshot.property,
     snapshotId: snapshot.id,
     key: trafficKey(crawl, snapshot),
     summary: JSON.stringify(summary),

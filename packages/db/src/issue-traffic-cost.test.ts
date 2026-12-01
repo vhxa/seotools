@@ -12,7 +12,7 @@ const url = process.env.TEST_POSTGRES_URL
 /** Opt-in (`TRAFFIC_COST_TEST=1`): it seeds 100,000 crawl URLs and 100,000 Google URLs. */
 const run = Boolean(url && process.env.TRAFFIC_COST_TEST === '1')
 
-const URLS = 100_000
+const URLS = Number(process.env.TRAFFIC_COST_URLS ?? 100_000)
 const HOST = 'cost.example'
 
 /**
@@ -88,9 +88,18 @@ describe.skipIf(!run)('Search Console traffic of issues at 100,000 URLs (Postgre
   })
 
   it('works it out in bounded batches, and a shared link reads one stored row', async () => {
+    // Peak heap while working it out, sampled every 5 ms over what was in use before.
+    const baseline = process.memoryUsage().heapUsed
+    let peak = baseline
+    const sampler = setInterval(() => {
+      peak = Math.max(peak, process.memoryUsage().heapUsed)
+    }, 5)
     let started = performance.now()
     const traffic = await computeIssueTraffic(db, crawl, snapshot, HOST)
     const compute = performance.now() - started
+    clearInterval(sampler)
+    peak = Math.max(peak, process.memoryUsage().heapUsed)
+    console.info(`heap while computing: +${((peak - baseline) / 1048576).toFixed(1)} MB at peak`)
     started = performance.now()
     await storeIssueTraffic(db, crawl, snapshot, HOST)
     const store = performance.now() - started

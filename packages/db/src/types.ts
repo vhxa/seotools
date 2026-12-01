@@ -1086,6 +1086,15 @@ export interface CrawlRepository {
   issueCategoryCounts(crawlId: string): Promise<{ category: string; pages: number }[]>
   /** The issues of these URLs of a crawl. URLs without issues have no entry. */
   issuesOf(crawlId: string, urlHashes: string[]): Promise<CrawlUrlIssue[]>
+  /**
+   * The URLs of a crawl by URL hash after `after`: keyset paging on the primary key (an index
+   * range scan, never a sort), a bounded batch at a time.
+   */
+  urlsByHash(
+    crawlId: string,
+    after: string | null,
+    limit: number,
+  ): Promise<{ urlHash: string; url: string }[]>
   /** For each issue a rule accepts in a crawl, how many URLs it accepts it on. */
   acceptedCounts(crawlId: string): Promise<{ issue: string; pages: number }[]>
   /** The findings rules accept on these URLs of a crawl. */
@@ -2008,9 +2017,17 @@ export interface BackupRepository {
 /** What `issueTraffic` stores for a crawl: a key and the summary it was worked out for. */
 export interface IssueTrafficRepository {
   get(crawlId: string): Promise<{ key: string; summary: string } | null>
-  /** `false`: the crawl is gone or pruned, or the snapshot gone, and nothing was stored. */
+  /**
+   * Stores it only while every input it was worked out from is still current, checked in the
+   * transaction that writes: the crawl not pruned and still at `analysisToken`, the domain still
+   * linked to `property`, and `snapshotId` still its newest published snapshot. `false` otherwise,
+   * and nothing is written: a delayed writer never replaces newer figures.
+   */
   save(input: {
     crawlId: string
+    domainId: string
+    analysisToken: string | null
+    property: string
     snapshotId: string
     key: string
     summary: string

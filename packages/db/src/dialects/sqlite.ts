@@ -69,6 +69,7 @@ import {
   notInArray,
   or,
   sql,
+  sum,
   type SQL,
 } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
@@ -1452,6 +1453,75 @@ export function createSqliteDatabase(options: {
         )
         .get()
       return row ? mapInspection(row) : null
+    },
+    async pagesAtBases(id, baseHashes) {
+      const rows: (typeof searchConsolePages.$inferSelect)[] = []
+      for (const batch of chunk(baseHashes)) {
+        rows.push(
+          ...db
+            .select()
+            .from(searchConsolePages)
+            .where(
+              and(
+                eq(searchConsolePages.snapshotId, id),
+                inArray(searchConsolePages.baseHash, batch),
+              ),
+            )
+            .all(),
+        )
+      }
+      return rows
+    },
+    async pageTotals(id) {
+      const [row] = db
+        .select({
+          clicks: sum(searchConsolePages.clicks),
+          impressions: sum(searchConsolePages.impressions),
+        })
+        .from(searchConsolePages)
+        .where(eq(searchConsolePages.snapshotId, id))
+        .all()
+      return { clicks: Number(row?.clicks ?? 0), impressions: Number(row?.impressions ?? 0) }
+    },
+    async currentDaily(domainId, snapshotId, property) {
+      // One read transaction: the link, the newest snapshot and the days are one state.
+      return db.transaction((tx) => {
+        const [link] = tx
+          .select({ property: searchConsoleLinks.property })
+          .from(searchConsoleLinks)
+          .where(eq(searchConsoleLinks.domainId, domainId))
+          .all()
+        const [newest] = tx
+          .select()
+          .from(searchConsoleSnapshots)
+          .where(
+            and(
+              eq(searchConsoleSnapshots.domainId, domainId),
+              isNotNull(searchConsoleSnapshots.fetchedAt),
+            ),
+          )
+          .orderBy(
+            desc(searchConsoleSnapshots.fetchedAt),
+            desc(searchConsoleSnapshots.startedAt),
+            desc(searchConsoleSnapshots.id),
+          )
+          .limit(1)
+          .all()
+        if (link?.property !== property || newest?.id !== snapshotId) return null
+        if (newest.property !== property) return null
+        return tx
+          .select()
+          .from(searchConsoleDaily)
+          .where(
+            and(
+              eq(searchConsoleDaily.domainId, domainId),
+              gte(searchConsoleDaily.day, newest.currentStart),
+              lte(searchConsoleDaily.day, newest.finalDay),
+            ),
+          )
+          .orderBy(asc(searchConsoleDaily.day))
+          .all()
+      })
     },
     async pagesAtPath(id, baseHash, limit, offset) {
       return db
@@ -4413,6 +4483,20 @@ export function createSqliteDatabase(options: {
         return found
       },
 
+      async urlsByHash(crawlId, after, limit) {
+        return db
+          .select({ urlHash: crawlUrls.urlHash, url: crawlUrls.url })
+          .from(crawlUrls)
+          .where(
+            and(
+              eq(crawlUrls.crawlId, crawlId),
+              after === null ? undefined : gt(crawlUrls.urlHash, after),
+            ),
+          )
+          .orderBy(asc(crawlUrls.urlHash))
+          .limit(limit)
+          .all()
+      },
       async issuesOf(crawlId, urlHashes) {
         const found: CrawlUrlIssue[] = []
         for (const batch of chunk(urlHashes)) {
@@ -6156,28 +6240,62 @@ export function createSqliteDatabase(options: {
           .all()
         return row ?? null
       },
-      async save({ crawlId, snapshotId, key, summary, now = new Date() }) {
-        return db.transaction((tx) => {
-          const [crawl] = tx
-            .select({ pruned: crawls.pruned })
-            .from(crawls)
-            .where(eq(crawls.id, crawlId))
-            .all()
-          if (!crawl || crawl.pruned) return false
-          const [snapshot] = tx
-            .select({ id: schema.searchConsoleSnapshots.id })
-            .from(schema.searchConsoleSnapshots)
-            .where(eq(schema.searchConsoleSnapshots.id, snapshotId))
-            .all()
-          // Replaced or removed meanwhile: what was worked out from it is not stored.
-          if (!snapshot) return false
-          const values = { crawlId, snapshotId, key, summary, computedAt: now }
-          tx.insert(schema.searchConsoleIssueTraffic)
-            .values(values)
-            .onConflictDoUpdate({ target: schema.searchConsoleIssueTraffic.crawlId, set: values })
-            .run()
-          return true
-        })
+      async save({
+        crawlId,
+        domainId,
+        analysisToken,
+        property,
+        snapshotId,
+        key,
+        summary,
+        now = new Date(),
+      }) {
+        // Immediate: the write lock is taken before the checks, so nothing they read can change
+        // before the row is written.
+        return db.transaction(
+          (tx) => {
+            const [crawl] = tx
+              .select({ pruned: crawls.pruned, analysisToken: crawls.analysisToken })
+              .from(crawls)
+              .where(eq(crawls.id, crawlId))
+              .all()
+            if (!crawl || crawl.pruned || (crawl.analysisToken ?? null) !== analysisToken) {
+              return false
+            }
+            const [link] = tx
+              .select({ property: searchConsoleLinks.property })
+              .from(searchConsoleLinks)
+              .where(eq(searchConsoleLinks.domainId, domainId))
+              .all()
+            const [newest] = tx
+              .select({ id: searchConsoleSnapshots.id, property: searchConsoleSnapshots.property })
+              .from(searchConsoleSnapshots)
+              .where(
+                and(
+                  eq(searchConsoleSnapshots.domainId, domainId),
+                  isNotNull(searchConsoleSnapshots.fetchedAt),
+                ),
+              )
+              .orderBy(
+                desc(searchConsoleSnapshots.fetchedAt),
+                desc(searchConsoleSnapshots.startedAt),
+                desc(searchConsoleSnapshots.id),
+              )
+              .limit(1)
+              .all()
+            // Another property, no link, or a newer snapshot: worked out from what is no longer
+            // current, so not stored.
+            if (link?.property !== property || newest?.id !== snapshotId) return false
+            if (newest.property !== property) return false
+            const values = { crawlId, snapshotId, key, summary, computedAt: now }
+            tx.insert(schema.searchConsoleIssueTraffic)
+              .values(values)
+              .onConflictDoUpdate({ target: schema.searchConsoleIssueTraffic.crawlId, set: values })
+              .run()
+            return true
+          },
+          { behavior: 'immediate' },
+        )
       },
     },
 

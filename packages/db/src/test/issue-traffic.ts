@@ -109,12 +109,93 @@ export function describeIssueTraffic(getDb: () => Database) {
         pages: { clicks: 125, impressions: 1199 },
       })
       expect(Object.fromEntries(traffic.byIssue)).toEqual({
-        [SEO_ISSUE]: { clicks: 18, impressions: 129 },
+        // `/c` is not indexable: secondary there, so neither counted nor added up.
+        [SEO_ISSUE]: { clicks: 18, impressions: 129, urls: 2, covered: 2 },
         // Not a search-result finding: counted on the not-indexable page too.
-        'client-error': { clicks: 115, impressions: 1120 },
+        'client-error': { clicks: 115, impressions: 1120, urls: 2, covered: 2 },
+        // Covered by the property and absent from Google's rows: no impression, observed.
+        'h1-missing': { clicks: 0, impressions: 0, urls: 1, covered: 1 },
       })
-      // An issue no URL with traffic has is absent, never a stored zero.
-      expect(traffic.byIssue.has('h1-missing')).toBe(false)
+    })
+
+    it('never turns a URL the property does not cover into a zero', async () => {
+      const db = getDb()
+      const created = await createCompany(db, { name: 'Prefix', domain: HOST })
+      if (!created.ok) throw new Error('setup')
+      const domainId = created.domain.id
+      const crawl = await trafficCrawl(db, domainId, [
+        { path: '/blog/x', issues: [SEO_ISSUE] },
+        { path: '/blog/quiet', issues: [SEO_ISSUE] },
+        { path: '/shop/y', issues: [SEO_ISSUE, 'h1-missing'] },
+        { path: '/shop/z', issues: ['h1-missing'] },
+      ])
+      // A URL-prefix property: only `/blog/` is measured.
+      const snapshot = await publishSearchConsoleSnapshot(
+        db,
+        domainId,
+        [{ url: `https://${HOST}/blog/x`, clicks: 5, impressions: 50 }],
+        { property: `https://${HOST}/blog/` },
+      )
+      const traffic = await computeIssueTraffic(db, crawl, snapshot, HOST)
+      expect(Object.fromEntries(traffic.byIssue)).toEqual({
+        // Two of three URLs covered: `/blog/quiet` had no impression, `/shop/y` is not measured.
+        [SEO_ISSUE]: { clicks: 5, impressions: 50, urls: 3, covered: 2 },
+        // None covered: not measured at all, whatever the zeros say.
+        'h1-missing': { clicks: 0, impressions: 0, urls: 2, covered: 0 },
+      })
+    })
+
+    it('never lets a delayed writer replace newer figures', async () => {
+      const { db, domainId, crawl } = await setup()
+      const row = (clicks: number) => [{ url: `https://${HOST}/b`, clicks, impressions: clicks }]
+      const first = await publishSearchConsoleSnapshot(db, domainId, row(10), { id: 'first' })
+      const second = await publishSearchConsoleSnapshot(db, domainId, row(20), { id: 'second' })
+      // The worker stored the figures of the newest snapshot.
+      expect(await refreshIssueTraffic(db, domainId)).toBe(true)
+      expect((await readIssueTraffic(db, crawl, second))?.byIssue.get(SEO_ISSUE)?.clicks).toBe(20)
+      // A page that started from the snapshot before (WP-G still keeps it) finishes later: it is
+      // not stored, and the newest figures stay.
+      expect(await db.searchConsole.snapshot(domainId, first.id)).not.toBeNull()
+      expect(await storeIssueTraffic(db, crawl, first, HOST)).toBeNull()
+      expect((await readIssueTraffic(db, crawl, second))?.byIssue.get(SEO_ISSUE)?.clicks).toBe(20)
+      // Nor for a crawl that was analysed again meanwhile.
+      await db.crawls.saveAnalysis({
+        crawlId: crawl.id,
+        issues: [{ urlHash: crawlUrlHash(`https://${HOST}/b`), issue: SEO_ISSUE }],
+        pages: { issue: 0, warning: 0, opportunity: 0 },
+        withType: { issue: 0, warning: 0, opportunity: 0 },
+        catalog: 'v1',
+        audit: {
+          snapshot: EMPTY_AUDIT_SNAPSHOT,
+          pages: { audited: 0, excluded: 0, indexable: 0, notIndexable: 0, unknownIndexability: 0 },
+          urls: [],
+        },
+      })
+      const reanalysed = (await db.crawls.get(crawl.id))!
+      expect(reanalysed.analysisToken).not.toBe(crawl.analysisToken)
+      // Worked out from the old analysis: refused as it writes.
+      expect(
+        await db.issueTraffic.save({
+          crawlId: crawl.id,
+          domainId,
+          analysisToken: crawl.analysisToken ?? null,
+          property: second.property,
+          snapshotId: second.id,
+          key: 'stale',
+          summary: '{}',
+        }),
+      ).toBe(false)
+      expect((await db.issueTraffic.get(crawl.id))?.key).not.toBe('stale')
+      expect(await readIssueTraffic(db, reanalysed, second)).toBeNull()
+      expect(await storeIssueTraffic(db, reanalysed, second, HOST)).not.toBeNull()
+      // And not for a property the domain is no longer linked to.
+      const third = await publishSearchConsoleSnapshot(db, domainId, row(30), {
+        id: 'third',
+        property: `sc-domain:${HOST}`,
+      })
+      expect(
+        await storeIssueTraffic(db, reanalysed, { ...third, property: `https://${HOST}/` }, HOST),
+      ).toBeNull()
     })
 
     it('is stored for the crawl’s analysis and snapshot, and read only while both are current', async () => {
@@ -129,8 +210,11 @@ export function describeIssueTraffic(getDb: () => Database) {
       const stored = await storeIssueTraffic(db, crawl, snapshot, HOST)
       expect(stored?.truncated).toBe(true)
       const read = await readIssueTraffic(db, crawl, snapshot)
-      expect(read && Object.fromEntries(read.byIssue)).toEqual({
-        [SEO_ISSUE]: { clicks: 3, impressions: 9 },
+      expect(read?.byIssue.get(SEO_ISSUE)).toEqual({
+        clicks: 3,
+        impressions: 9,
+        urls: 2,
+        covered: 2,
       })
       expect(read?.truncated).toBe(true)
       // A new analysis of the crawl moves the key: nothing stored is read for it.
@@ -162,7 +246,9 @@ export function describeIssueTraffic(getDb: () => Database) {
       const { db, domainId, crawl } = await setup()
       const row = (clicks: number) => [{ url: `https://${HOST}/b`, clicks, impressions: clicks }]
       const first = await publishSearchConsoleSnapshot(db, domainId, row(10), { id: 'first' })
-      expect((await storeIssueTraffic(db, crawl, first, HOST))?.byIssue.get(SEO_ISSUE)).toEqual({
+      expect(
+        (await storeIssueTraffic(db, crawl, first, HOST))?.byIssue.get(SEO_ISSUE),
+      ).toMatchObject({
         clicks: 10,
         impressions: 10,
       })
@@ -172,7 +258,7 @@ export function describeIssueTraffic(getDb: () => Database) {
       expect(await trafficSnapshot(db, domainId)).toMatchObject({ id: 'second' })
       expect(await readIssueTraffic(db, crawl, second)).toBeNull()
       expect(await refreshIssueTraffic(db, domainId)).toBe(true)
-      expect((await readIssueTraffic(db, crawl, second))?.byIssue.get(SEO_ISSUE)).toEqual({
+      expect((await readIssueTraffic(db, crawl, second))?.byIssue.get(SEO_ISSUE)).toMatchObject({
         clicks: 99,
         impressions: 99,
       })
@@ -202,11 +288,51 @@ export function describeIssueTraffic(getDb: () => Database) {
       expect(
         await db.issueTraffic.save({
           crawlId: crawl.id,
+          domainId,
+          analysisToken: crawl.analysisToken ?? null,
+          property: `sc-domain:${HOST}`,
           snapshotId: 'gone',
           key: 'k',
           summary: '{}',
         }),
       ).toBe(false)
+    })
+
+    it('reads a property’s daily totals only with the snapshot and link they belong to', async () => {
+      const { db, domainId } = await setup()
+      const day = (clicks: number) => [{ day: '2026-11-28', clicks, impressions: clicks * 10 }]
+      const prefix = `https://${HOST}/`
+      const first = await publishSearchConsoleSnapshot(db, domainId, [], {
+        id: 'prefix',
+        property: prefix,
+        daily: day(7),
+      })
+      expect(await db.searchConsole.currentDaily(domainId, first.id, prefix)).toMatchObject([
+        { day: '2026-11-28', clicks: 7 },
+      ])
+      // Relinked to another property, which a new sync publishes: the old snapshot's name never
+      // labels the new property's days.
+      const other = await publishSearchConsoleSnapshot(db, domainId, [], {
+        id: 'domain',
+        property: `sc-domain:${HOST}`,
+        daily: day(900),
+      })
+      expect(await db.searchConsole.currentDaily(domainId, first.id, prefix)).toBeNull()
+      expect(await db.searchConsole.currentDaily(domainId, other.id, prefix)).toBeNull()
+      expect(
+        await db.searchConsole.currentDaily(domainId, other.id, `sc-domain:${HOST}`),
+      ).toMatchObject([{ clicks: 900 }])
+      // A newer snapshot of the same property: the older one is no longer what is shown.
+      const newer = await publishSearchConsoleSnapshot(db, domainId, [], {
+        id: 'newer',
+        property: `sc-domain:${HOST}`,
+      })
+      expect(
+        await db.searchConsole.currentDaily(domainId, other.id, `sc-domain:${HOST}`),
+      ).toBeNull()
+      expect(
+        await db.searchConsole.currentDaily(domainId, newer.id, `sc-domain:${HOST}`),
+      ).not.toBeNull()
     })
 
     it('has nothing to show without a complete snapshot, and goes with its crawl', async () => {
