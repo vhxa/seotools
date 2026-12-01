@@ -486,7 +486,10 @@ describe('a database that is in use', () => {
 
   it('is refused even when whoever has it open is doing nothing', async () => {
     const app = await openElsewhere()
-    await expectUntouched(restore(), /database is in use. Stop seotools first/)
+    await expectUntouched(
+      restore(),
+      /database is in use: seotools, or another program that has it open in WAL mode.*every other program/,
+    )
     await stop(app)
     await expectRetryWorks()
   })

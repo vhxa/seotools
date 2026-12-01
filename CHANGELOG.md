@@ -46,8 +46,9 @@ which moves the entries of `[Unreleased]` into the new version.
   them. [Backup and restore guide](docs/backups.md).
 - **`restore.mjs`**, in the image, puts a SQLite backup back with the app stopped: it checks that
   the backup is whole, is a seotools database and is not from a newer version, refuses while
-  anything is using the database, keeps a verified copy of the current database in a
-  `before-restore` folder, and only then replaces it.
+  seotools (or anything in WAL mode) has the database open (stop every program that uses it first),
+  keeps a verified copy of the current database in a `before-restore` folder, and only then
+  replaces it.
 - **Administration → Status** warns, while scheduled backups are on, when the last one failed or
   none has succeeded in twice the interval.
 

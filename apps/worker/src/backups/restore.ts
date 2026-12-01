@@ -28,7 +28,9 @@ import BetterSqlite3 from 'better-sqlite3'
  *
  * 1. The backup is copied beside the database, privately, and that copy is verified: what is
  *    checked is exactly what is installed.
- * 2. The database is locked, which fails while anything else has it open.
+ * 2. The database is locked, which fails while seotools, or anything else in WAL mode, has it open.
+ *    An idle connection in another journal mode holds no lock and cannot be seen; seotools always
+ *    opens the database in WAL mode.
  * 3. The current database is copied, write-ahead log included, into a new folder, and verified.
  * 4. Only then is the database replaced, with one rename.
  *
@@ -47,7 +49,9 @@ export const RESTORE_USAGE = `Usage: restore.mjs [--new-installation] [--replace
   --replace-damaged   restore even though the current database cannot be copied intact: its files
                       are then kept as they are
 
-Stop seotools first. The database that is replaced is kept in a before-restore-<time> folder.`
+Stop seotools, and every other program that uses the database, first: the command refuses while
+seotools (or anything in WAL mode) has it open, and cannot see every other program. The database
+that is replaced is kept in a before-restore-<time> folder.`
 
 export interface RestoreArgs {
   /** A path, or `-` for standard input. */
@@ -327,8 +331,9 @@ function lock(databaseFile: string, busyTimeoutMs: number) {
     database.close()
     if (isInUse(error)) {
       throw new RestoreRefusedError(
-        'The database is in use. Stop seotools first (docker compose stop seotools, or stop the ' +
-          'container or application), then run this again.',
+        'The database is in use: seotools, or another program that has it open in WAL mode. Stop ' +
+          'seotools (docker compose stop seotools, or stop the container or application) and ' +
+          'every other program that uses the database, then run this again.',
       )
     }
     throw error

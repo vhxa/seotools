@@ -117,13 +117,17 @@ In every case the command does the same, in this order:
 1. Copies the backup beside the database and **checks that copy**: it must be a whole SQLite
    database (its size is what its header says, `PRAGMA quick_check` answers `ok`) with a seotools
    migration history that this image knows.
-2. **Refuses while anything has the database open**, an idle app included.
+2. **Refuses while seotools (or anything in WAL mode) has the database open**, an idle app
+   included. It cannot see every program: one that opened the database in another journal mode and
+   sits idle goes unnoticed. **Stop every program that uses the database first.** (seotools always
+   uses WAL mode.)
 3. Copies the **current database**, with what is still only in its write-ahead log, into a new
    `before-restore-<date>-<time>` folder beside it, and checks that copy. The folder is `0700` and
    the file `0600`.
 4. Only then puts the backup in the database's place, in one step.
 
-With separate web and worker containers, stop both. If it says anything failed, it says whether the
+With separate web and worker containers, stop both, and any other tool you have connected to the
+database. If it says anything failed, it says whether the
 database is as it was. **Do not start the app after
 a failure**: read the message, correct it and run the same command again. Run each block as a whole,
 with its `&&`: the app starts only if the restore worked.

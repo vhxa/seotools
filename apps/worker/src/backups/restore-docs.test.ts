@@ -81,6 +81,24 @@ describe('the restore commands of the guide', () => {
     expect(read('Dockerfile')).toContain('WORKDIR /app')
   })
 
+  it('claim to detect no more than it can: seotools, and anything in WAL mode', () => {
+    const flat = (text: string) => text.replaceAll('**', '').replaceAll(/\s+/g, ' ')
+    const unreleased = read('CHANGELOG.md').split('## [Unreleased]')[1]!.split('\n## [')[0]!
+    for (const [where, text] of [
+      ['the guide', read('docs/backups.md')],
+      ['the CHANGELOG', unreleased],
+      ['the usage of the command', RESTORE_USAGE],
+    ] as const) {
+      expect(flat(text), where).toMatch(/refuses while seotools \(or anything in WAL mode\)/i)
+      expect(flat(text), where).not.toMatch(
+        /while (anything|something) (else )?(has the database open|is using)/i,
+      )
+    }
+    for (const text of [read('docs/backups.md'), unreleased, RESTORE_USAGE]) {
+      expect(flat(text)).toMatch(/stop (seotools, and )?every (other )?program that uses/i)
+    }
+  })
+
   it('explain every option the command has', () => {
     const guide = read('docs/backups.md')
     for (const option of RESTORE_USAGE.match(/--[a-z-]+/g)!) expect(guide).toContain(option)
