@@ -1,5 +1,6 @@
 import { inspectionSchema, searchConsoleSyncJobId } from '@seotools/core'
 import {
+  isExpectedLink,
   readSearchConsoleProgress,
   SEARCH_CONSOLE_CONNECTION_OUTCOMES,
   searchConsoleJob,
@@ -1086,7 +1087,7 @@ export function createSqliteDatabase(options: {
             .from(searchConsoleLinks)
             .where(eq(searchConsoleLinks.domainId, domainId))
             .get()
-          if (expected !== undefined && (link?.property ?? null) !== expected) return 'changed'
+          if (expected !== undefined && !isExpectedLink(link, expected)) return 'changed'
           if (link?.property === property) {
             tx.update(searchConsoleLinks)
               .set({ budget, updatedAt: now })
@@ -1109,7 +1110,7 @@ export function createSqliteDatabase(options: {
         { behavior: 'immediate' },
       )
     },
-    async setBudget(domainId, property, budget, now = new Date()) {
+    async setBudget(domainId, property, budget, now = new Date(), expectedBudget) {
       return db.transaction(
         (tx) => {
           const domain = activeSearchConsoleDomain(tx, domainId)
@@ -1122,6 +1123,9 @@ export function createSqliteDatabase(options: {
               and(
                 eq(searchConsoleLinks.domainId, domainId),
                 eq(searchConsoleLinks.property, property),
+                expectedBudget === undefined
+                  ? undefined
+                  : eq(searchConsoleLinks.budget, expectedBudget),
               ),
             )
             .run()

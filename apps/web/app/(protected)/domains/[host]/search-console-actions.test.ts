@@ -44,12 +44,13 @@ afterEach(async () => {
   await db.close()
 })
 
-/** Submits the form as an editor saw it: `expected` is the property it showed. */
-const save = (property: string, budget: string, expected = linked) => {
+/** Submits the form as an editor saw it: the property and budget it showed are expected. */
+const save = (property: string, budget: string, expected = linked, expectedBudget = '200') => {
   const form = new FormData()
   form.set('property', property)
   form.set('expectedProperty', expected)
   form.set('budget', budget)
+  form.set('expectedBudget', expectedBudget)
   return saveSearchConsolePropertyAction(host, {}, form)
 }
 const prefix = `https://${host}/`
@@ -96,6 +97,25 @@ it('never links a new property when the link changed while Google was being aske
   expect(await save(prefix, '200')).toEqual({ result: 'changed' })
   expect(await db.searchConsole.link(domainId)).toBeNull()
   expect(await db.jobs.get(core.searchConsoleSyncJobId(domainId))).toBeNull()
+})
+
+it('never overwrites a budget another editor saved after the form was opened', async () => {
+  await db.searchConsole.setBudget(domainId, linked, 150)
+  // The form still shows 200: saved untouched, or with another budget, it changes nothing.
+  expect(await save(linked, '200')).toEqual({ result: 'changed' })
+  expect(await save(linked, '75')).toEqual({ result: 'changed' })
+  expect((await db.searchConsole.link(domainId))?.budget).toBe(150)
+  // Nor through a change of property.
+  connected(linked, prefix)
+  expect(await save(prefix, '200')).toEqual({ result: 'changed' })
+  expect(await db.searchConsole.link(domainId)).toMatchObject({ property: linked, budget: 150 })
+})
+
+it('never overwrites the budget of a property removed and linked again meanwhile', async () => {
+  await db.searchConsole.configure(domainId, null, 0)
+  await db.searchConsole.configure(domainId, linked, 0)
+  expect(await save(linked, '200')).toEqual({ result: 'changed' })
+  expect(await db.searchConsole.link(domainId)).toMatchObject({ property: linked, budget: 0 })
 })
 
 it('unlinks without asking Google', async () => {

@@ -111,13 +111,20 @@ export function describeSearchConsole(getDb: () => Database) {
     expect(await db.searchConsole.setBudget(id, property, 10)).toBe('changed')
     expect(await db.searchConsole.link(id)).toMatchObject({ property: other, budget: 300 })
     expect(await db.searchConsole.setBudget('missing-domain', other, 10)).toBe('missing')
-    // A change of property applies only while the link is still the one the editor saw.
-    expect(await db.searchConsole.configure(id, null, 0, undefined, property)).toBe('changed')
-    expect(await db.searchConsole.configure(id, property, 5, undefined, null)).toBe('changed')
+    // A change of property applies only while the link is still the one the editor saw, budget
+    // included; a budget only while the property and its budget are unchanged.
+    const saw = (expected: string | null, budget = 300) => ({ property: expected, budget })
+    expect(await db.searchConsole.configure(id, null, 0, undefined, saw(property))).toBe('changed')
+    expect(await db.searchConsole.configure(id, property, 5, undefined, saw(null))).toBe('changed')
+    expect(await db.searchConsole.configure(id, null, 0, undefined, saw(other, 200))).toBe(
+      'changed',
+    )
+    expect(await db.searchConsole.setBudget(id, other, 10, undefined, 200)).toBe('changed')
     expect(await db.searchConsole.link(id)).toMatchObject({ property: other, budget: 300 })
-    expect(await db.searchConsole.configure(id, null, 0, undefined, other)).toBe('saved')
-    expect(await db.searchConsole.configure(id, property, 5, undefined, other)).toBe('changed')
-    expect(await db.searchConsole.configure(id, property, 5, undefined, null)).toBe('saved')
+    expect(await db.searchConsole.setBudget(id, other, 250, undefined, 300)).toBe('saved')
+    expect(await db.searchConsole.configure(id, null, 0, undefined, saw(other, 250))).toBe('saved')
+    expect(await db.searchConsole.configure(id, property, 5, undefined, saw(other))).toBe('changed')
+    expect(await db.searchConsole.configure(id, property, 5, undefined, saw(null))).toBe('saved')
     expect(await db.searchConsole.link(id)).toMatchObject({ property, budget: 5 })
     await db.domains.archive(id)
     await expect(db.searchConsole.setBudget(id, other, 10)).rejects.toThrow()

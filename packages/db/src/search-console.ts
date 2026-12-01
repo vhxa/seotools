@@ -83,6 +83,21 @@ export interface SearchConsoleInspection {
    */
   refusedStatus?: number | null
 }
+/** The link an editor's form showed: its property and budget, or `property: null` for none. */
+export interface SearchConsoleExpectedLink {
+  property: string | null
+  budget: number
+}
+/** Whether `link` is still what the form showed (with no link, its budget is not compared). */
+export function isExpectedLink(
+  link: { property: string; budget: number } | null | undefined,
+  expected: SearchConsoleExpectedLink,
+) {
+  return link
+    ? link.property === expected.property && link.budget === expected.budget
+    : expected.property === null
+}
+
 export interface SearchConsoleLease {
   domainId: string
   workerId: string
@@ -122,25 +137,28 @@ export interface SearchConsoleWrite {
 export interface SearchConsoleRepository {
   link(domainId: string): Promise<SearchConsoleLink | null>
   /**
-   * Links `property` (or none) with this budget. With `expected` (a property, or `null` for none),
-   * only while the domain is still linked to it: a link changed meanwhile is `changed`, untouched.
+   * Links `property` (or none) with this budget. With `expected` (what an editor's form showed: a
+   * property and its budget, or `null` for no link), only while the link is still exactly that:
+   * one changed meanwhile, its budget included, is `changed` and left untouched.
    */
   configure(
     domainId: string,
     property: string | null,
     budget: number,
     now?: Date,
-    expected?: string | null,
+    expected?: SearchConsoleExpectedLink,
   ): Promise<'saved' | 'changed' | 'missing'>
   /**
    * Changes only the daily inspection budget, and only while the domain is still linked to
-   * `property`: a link removed or replaced meanwhile is `changed`, never brought back.
+   * `property` (with `expectedBudget`, when given, as its budget): a link removed, replaced or
+   * given another budget meanwhile is `changed`, never brought back or overwritten.
    */
   setBudget(
     domainId: string,
     property: string,
     budget: number,
     now?: Date,
+    expectedBudget?: number,
   ): Promise<'saved' | 'changed' | 'missing'>
   /**
    * Linked, non-archived domains whose last attempt is older than `before`, or, when given, whose

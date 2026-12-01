@@ -60,8 +60,9 @@ export function SearchConsoleSettingsForm({
         </form>
       )}
       <form className="grid gap-4" onSubmit={submit}>
-        {/* What this form showed: a save applies only while the domain is still linked to it. */}
+        {/* What this form showed: a save applies only while the link is still exactly that. */}
         <input type="hidden" name="expectedProperty" value={property ?? ''} />
+        <input type="hidden" name="expectedBudget" value={budget} />
         <div className="grid gap-2">
           <Label htmlFor="gsc-property">{t('property')}</Label>
           <select

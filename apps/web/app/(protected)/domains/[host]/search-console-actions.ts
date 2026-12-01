@@ -64,27 +64,37 @@ export async function saveSearchConsolePropertyAction(
   const { domain } = await requireDomainEditor(host)
   if (domain.archivedAt) return { result: 'archived' }
   const property = form.get('property')
-  // The property the form showed: every save applies only while the domain is still linked to it.
+  // The link the form showed, property and budget: every save applies only while it is unchanged.
   const expected = form.get('expectedProperty')
   const rawBudget = form.get('budget')
+  const rawExpectedBudget = form.get('expectedBudget')
+  const isBudget = (value: FormDataEntryValue | null): value is string =>
+    typeof value === 'string' && /^\d{1,4}$/.test(value) && Number(value) <= 2000
   if (
     typeof property !== 'string' ||
     property.length > 4096 ||
     typeof expected !== 'string' ||
     expected.length > 4096 ||
-    typeof rawBudget !== 'string' ||
-    !/^\d{1,4}$/.test(rawBudget) ||
-    Number(rawBudget) > 2000
+    !isBudget(rawBudget) ||
+    !isBudget(rawExpectedBudget)
   ) {
     return { result: 'invalid' }
   }
+  const expectedBudget = Number(rawExpectedBudget)
   const { searchConsole } = await getDb()
   try {
     const budget = Number(rawBudget)
     // The same property as the form showed: only its budget changes, with no request to Google
-    // (it works while the account is disconnected), and only while it is still linked.
+    // (it works while the account is disconnected), and only while it is still linked with the
+    // budget the form showed: another editor's newer budget is never overwritten.
     if (property && property === expected) {
-      const result = await searchConsole.setBudget(domain.id, property, budget)
+      const result = await searchConsole.setBudget(
+        domain.id,
+        property,
+        budget,
+        undefined,
+        expectedBudget,
+      )
       revalidatePath(`/domains/${host}`, 'layout')
       return { result: result === 'missing' ? 'invalid' : result }
     }
@@ -94,13 +104,10 @@ export async function saveSearchConsolePropertyAction(
     if (property && !(await propertiesOf(domain.host)).includes(property)) {
       return { result: 'forbidden' }
     }
-    const result = await searchConsole.configure(
-      domain.id,
-      property || null,
-      budget,
-      undefined,
-      expected || null,
-    )
+    const result = await searchConsole.configure(domain.id, property || null, budget, undefined, {
+      property: expected || null,
+      budget: expectedBudget,
+    })
     revalidatePath(`/domains/${host}`, 'layout')
     return { result: result === 'missing' ? 'invalid' : result }
   } catch (error) {

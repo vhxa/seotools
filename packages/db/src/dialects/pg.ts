@@ -1,5 +1,6 @@
 import { inspectionSchema, searchConsoleSyncJobId } from '@seotools/core'
 import {
+  isExpectedLink,
   readSearchConsoleProgress,
   SEARCH_CONSOLE_CONNECTION_OUTCOMES,
   searchConsoleJob,
@@ -1090,7 +1091,7 @@ export function createPgDatabase(options: {
             .from(searchConsoleLinks)
             .where(eq(searchConsoleLinks.domainId, domainId))
         )[0]
-        if (expected !== undefined && (link?.property ?? null) !== expected) return 'changed'
+        if (expected !== undefined && !isExpectedLink(link, expected)) return 'changed'
         if (link?.property === property) {
           await tx
             .update(searchConsoleLinks)
@@ -1109,7 +1110,7 @@ export function createPgDatabase(options: {
         return 'saved'
       })
     },
-    async setBudget(domainId, property, budget, now = new Date()) {
+    async setBudget(domainId, property, budget, now = new Date(), expectedBudget) {
       return db.transaction(async (tx) => {
         // The domain row is the lock `configure` takes too: a link change waits, or is seen.
         const domain = await activeSearchConsoleDomain(tx, domainId)
@@ -1122,6 +1123,9 @@ export function createPgDatabase(options: {
             and(
               eq(searchConsoleLinks.domainId, domainId),
               eq(searchConsoleLinks.property, property),
+              expectedBudget === undefined
+                ? undefined
+                : eq(searchConsoleLinks.budget, expectedBudget),
             ),
           )
           .returning({ domainId: searchConsoleLinks.domainId })
