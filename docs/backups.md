@@ -238,7 +238,9 @@ With plain Docker: `docker exec "$container" rm -r /data/before-restore-20260101
 ### When a restore was killed
 
 A restore that was stopped halfway (the machine restarted, you pressed Ctrl+C) leaves the database
-either as it was or already restored, never half written. It can leave two things:
+either as it was or already restored, never half written. (With `--replace-damaged`, stopping it just
+before the end can leave the damaged database without its `-wal`: the `before-restore` folder has
+both.) It can leave two things:
 
 - **Its lock**, `.seotools-restore.lock` beside the database. The next restore stops and says so,
   since only you can tell whether the other one is still running. Make sure none is, remove the file
