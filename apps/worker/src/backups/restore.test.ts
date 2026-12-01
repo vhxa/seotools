@@ -88,7 +88,8 @@ beforeAll(async () => {
      process.kill(process.pid, 'SIGKILL')`,
   ])
   expect(killed.signal).toBe('SIGKILL')
-})
+  // A migrated database and a real backup of it, through two child processes.
+}, 60_000)
 afterAll(() => rmSync(template, { recursive: true, force: true }))
 
 let root: string
@@ -925,7 +926,14 @@ describe('a current database that is damaged', () => {
   })
 })
 
-describe('restore.mjs', () => {
+/**
+ * Each of these starts the command as a process of its own, which loads Node and compiles its
+ * sources with tsx first: under half a second here, several times that on a loaded CI runner, so
+ * the default 5 s is not a limit they are about. What only needs the arguments runs in-process.
+ */
+const STARTS_A_PROCESS = { timeout: 30_000 }
+
+describe('restore.mjs', STARTS_A_PROCESS, () => {
   const cli = fileURLToPath(new URL('../restore.ts', import.meta.url))
   const worker = fileURLToPath(new URL('../..', import.meta.url))
 
@@ -982,14 +990,15 @@ describe('restore.mjs', () => {
     expect(rollbackFolders()).toEqual([])
   })
 
-  it('explains itself, and refuses what it does not take', () => {
+  it('explains itself', () => {
     expect(run(['--help'])).toMatchObject({ code: 0, out: expect.stringContaining('Usage:') })
-    for (const args of [[], ['a.db', 'b.db'], ['--force', 'a.db']]) {
-      expect(run(args), args.join(' ')).toMatchObject({
-        code: 2,
-        err: expect.stringContaining('Usage:'),
-      })
-    }
+  })
+
+  it('exits 2 on what it does not take, with its usage', () => {
+    expect(run(['--force', backupFile])).toMatchObject({
+      code: 2,
+      err: expect.stringContaining('Usage:'),
+    })
     expect(rollbackFolders()).toEqual([])
   })
 
@@ -1005,6 +1014,8 @@ describe('restore.mjs', () => {
       replaceDamaged: true,
     })
     expect(parseRestoreArgs(['--help'])).toBeNull()
-    expect(() => parseRestoreArgs([])).toThrow()
+    for (const args of [[], ['a.db', 'b.db'], ['--force', 'a.db'], ['--new-installation']]) {
+      expect(() => parseRestoreArgs(args), args.join(' ')).toThrow()
+    }
   })
 })
