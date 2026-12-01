@@ -68,7 +68,6 @@ import {
   notInArray,
   or,
   sql,
-  sum,
   type SQL,
 } from 'drizzle-orm'
 import { alias, type PgColumn, type PgTable } from 'drizzle-orm/pg-core'
@@ -1447,33 +1446,6 @@ export function createPgDatabase(options: {
           )
       )[0]
       return row ? mapInspection(row) : null
-    },
-    async pagesAtBases(id, baseHashes) {
-      const rows: (typeof searchConsolePages.$inferSelect)[] = []
-      for (const batch of chunk(baseHashes)) {
-        rows.push(
-          ...(await db
-            .select()
-            .from(searchConsolePages)
-            .where(
-              and(
-                eq(searchConsolePages.snapshotId, id),
-                inArray(searchConsolePages.baseHash, batch),
-              ),
-            )),
-        )
-      }
-      return rows
-    },
-    async pageTotals(id) {
-      const [row] = await db
-        .select({
-          clicks: sum(searchConsolePages.clicks),
-          impressions: sum(searchConsolePages.impressions),
-        })
-        .from(searchConsolePages)
-        .where(eq(searchConsolePages.snapshotId, id))
-      return { clicks: Number(row?.clicks ?? 0), impressions: Number(row?.impressions ?? 0) }
     },
     async currentDaily(domainId, snapshotId, property) {
       // Under the domain row, shared, like `issueTraffic.save`: a relink or a sync that publishes

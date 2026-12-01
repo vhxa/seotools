@@ -1,16 +1,11 @@
-import {
-  crawlUrlHash,
-  propertyContains,
-  searchConsoleBaseHash,
-  searchConsoleCrawlUrl,
-} from '@seotools/core'
+import { crawlUrlHash, propertyContains, searchConsoleCrawlUrl } from '@seotools/core'
 import { isPageIssueId, isSecondaryFinding } from '@seotools/core/crawl/issues'
 import type { SearchConsoleSnapshot } from './search-console'
 import type { Crawl, Database } from './types'
 
 /** Bump when what `computeIssueTraffic` works out, or the shape it stores, changes. */
 const TRAFFIC_FORMAT = 2
-/** Crawl URLs read at a time (keyset on their hash), with their issues and Google rows. */
+/** Rows read at a time: crawl URLs and Google rows, each by keyset on its hash. */
 const BATCH = 1000
 
 export interface TrafficFigures {
@@ -86,81 +81,103 @@ function trafficKey(crawl: Crawl, snapshot: SearchConsoleSnapshot) {
 }
 
 /**
- * Works out the traffic of a crawl's issues from a snapshot. It reads the crawl's URLs a bounded
- * batch at a time (keyset on their hash), their issues and, for the ones the property covers,
- * only the Google rows at their paths; between batches it keeps only the totals per issue, so
- * memory does not grow with the crawl or the snapshot. Every Google row is matched with Search
- * Console's URL identity (`searchConsoleCrawlUrl`, the crawl's own ignored parameters, then the
- * crawl's URL hash: exact equality): all the Google addresses of one crawl URL share its path, so
- * they are read with it and add up to it, once per issue.
+ * Works out the traffic of a crawl's issues from a snapshot in two passes, each a bounded page at a
+ * time (`batch` rows, keyset on a hash), keeping only the totals per issue between pages: memory
+ * never grows with the crawl, the snapshot or how many Google addresses one path has, and no row is
+ * read twice.
+ *
+ * 1. The crawl's URLs and their issues: per issue, the URLs where it is pending (`urls`) and the
+ *    ones the linked property covers (`covered`, `propertyContains`).
+ * 2. The snapshot's Google rows, each once: matched to the crawl with Search Console's URL identity
+ *    (`searchConsoleCrawlUrl`, the crawl's own ignored parameters, then the crawl's URL hash: exact
+ *    equality), and its clicks and impressions added to every issue pending on that covered URL.
+ *    Clicks add up, so the Google addresses of one crawl URL add up to it whatever page each is
+ *    read in; the URL counts come from the first pass only.
  */
 export async function computeIssueTraffic(
   db: Pick<Database, 'searchConsole' | 'crawls'>,
   crawl: Crawl,
   snapshot: SearchConsoleSnapshot,
   host: string,
+  options: { batch?: number } = {},
 ): Promise<IssueTraffic> {
+  const batch = options.batch ?? BATCH
   const ignored = crawl.ignoredParameters ?? []
   const byIssue = new Map<string, IssueTrafficFigures>()
+  const figuresOf = (issue: string) => {
+    const found = byIssue.get(issue)
+    if (found) return found
+    const created = { clicks: 0, impressions: 0, urls: 0, covered: 0 }
+    byIssue.set(issue, created)
+    return created
+  }
+  /** The issues pending on these URLs of the crawl, as `issueCounts().pages` counts them. */
+  const pendingIssues = async (hashes: string[]) => {
+    const [issues, audits] = await Promise.all([
+      db.crawls.issuesOf(crawl.id, hashes),
+      db.crawls.auditOf(crawl.id, hashes),
+    ])
+    const indexability = new Map(audits.map((row) => [row.urlHash, row.indexability]))
+    // Never on a URL where the finding is secondary (a search-result finding, not indexable).
+    return issues.filter(
+      ({ urlHash, issue }) =>
+        isPageIssueId(issue) && !isSecondaryFinding(issue, indexability.get(urlHash) ?? null),
+    )
+  }
+
+  // 1. Which URLs each issue is pending on, and which of them the property covers.
   for (let after: string | null = null; ;) {
-    const urls = await db.crawls.urlsByHash(crawl.id, after, BATCH)
+    const urls = await db.crawls.urlsByHash(crawl.id, after, batch)
     if (urls.length === 0) break
     after = urls.at(-1)!.urlHash
-    const covered = new Set<string>()
-    const bases = new Set<string>()
-    for (const { url, urlHash } of urls) {
-      if (!propertyContains(snapshot.property, host, url)) continue
-      covered.add(urlHash)
-      const base = searchConsoleBaseHash(url)
-      if (base) bases.add(base)
+    const covered = new Set(
+      urls
+        .filter(({ url }) => propertyContains(snapshot.property, host, url))
+        .map(({ urlHash }) => urlHash),
+    )
+    for (const { urlHash, issue } of await pendingIssues(urls.map((row) => row.urlHash))) {
+      const figures = figuresOf(issue)
+      figures.urls += 1
+      if (covered.has(urlHash)) figures.covered += 1
     }
-    const [issues, audits, rows] = await Promise.all([
-      db.crawls.issuesOf(
-        crawl.id,
-        urls.map((row) => row.urlHash),
-      ),
-      db.crawls.auditOf(
-        crawl.id,
-        urls.map((row) => row.urlHash),
-      ),
-      bases.size > 0 ? db.searchConsole.pagesAtBases(snapshot.id, [...bases]) : [],
-    ])
-    // What Google reported for each covered URL of this batch.
+    if (urls.length < batch) break
+  }
+
+  // 2. What Google reported, each row once, added to the issues pending on the URL it is.
+  const pages: TrafficFigures = { clicks: 0, impressions: 0 }
+  for (let after: string | null = null; ;) {
+    const rows = await db.searchConsole.pages(snapshot.id, batch, after)
+    if (rows.length === 0) break
+    after = rows.at(-1)!.urlHash
     const byUrl = new Map<string, TrafficFigures>()
     for (const row of rows) {
+      pages.clicks += row.clicks
+      pages.impressions += row.impressions
       const identity = searchConsoleCrawlUrl(row.url, host, ignored)
-      if (!identity) continue
+      // Only a URL the property covers is measured (Google's rows are of it: this is a guard).
+      if (!identity || !propertyContains(snapshot.property, host, identity)) continue
       const hash = crawlUrlHash(identity)
-      if (!covered.has(hash)) continue
       const figures = byUrl.get(hash) ?? { clicks: 0, impressions: 0 }
       figures.clicks += row.clicks
       figures.impressions += row.impressions
       byUrl.set(hash, figures)
     }
-    const indexability = new Map(audits.map((row) => [row.urlHash, row.indexability]))
-    for (const { urlHash, issue } of issues) {
-      if (!isPageIssueId(issue)) continue
-      // Pending only, as the Issues page counts: never on a URL where the finding is secondary.
-      if (isSecondaryFinding(issue, indexability.get(urlHash) ?? null)) continue
-      const figures = byIssue.get(issue) ?? { clicks: 0, impressions: 0, urls: 0, covered: 0 }
-      figures.urls += 1
-      if (covered.has(urlHash)) {
-        figures.covered += 1
-        // Covered with no row: Google reported no impression for it in the window.
-        const url = byUrl.get(urlHash)
-        figures.clicks += url?.clicks ?? 0
-        figures.impressions += url?.impressions ?? 0
+    if (byUrl.size > 0) {
+      for (const { urlHash, issue } of await pendingIssues([...byUrl.keys()])) {
+        const url = byUrl.get(urlHash)!
+        const figures = figuresOf(issue)
+        figures.clicks += url.clicks
+        figures.impressions += url.impressions
       }
-      byIssue.set(issue, figures)
     }
-    if (urls.length < BATCH) break
+    if (rows.length < batch) break
   }
   return {
     snapshotId: snapshot.id,
     start: snapshot.currentStart,
     end: snapshot.finalDay,
     truncated: snapshot.truncated,
-    pages: await db.searchConsole.pageTotals(snapshot.id),
+    pages,
     byIssue,
   }
 }

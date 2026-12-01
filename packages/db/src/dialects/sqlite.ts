@@ -69,7 +69,6 @@ import {
   notInArray,
   or,
   sql,
-  sum,
   type SQL,
 } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/better-sqlite3'
@@ -1453,35 +1452,6 @@ export function createSqliteDatabase(options: {
         )
         .get()
       return row ? mapInspection(row) : null
-    },
-    async pagesAtBases(id, baseHashes) {
-      const rows: (typeof searchConsolePages.$inferSelect)[] = []
-      for (const batch of chunk(baseHashes)) {
-        rows.push(
-          ...db
-            .select()
-            .from(searchConsolePages)
-            .where(
-              and(
-                eq(searchConsolePages.snapshotId, id),
-                inArray(searchConsolePages.baseHash, batch),
-              ),
-            )
-            .all(),
-        )
-      }
-      return rows
-    },
-    async pageTotals(id) {
-      const [row] = db
-        .select({
-          clicks: sum(searchConsolePages.clicks),
-          impressions: sum(searchConsolePages.impressions),
-        })
-        .from(searchConsolePages)
-        .where(eq(searchConsolePages.snapshotId, id))
-        .all()
-      return { clicks: Number(row?.clicks ?? 0), impressions: Number(row?.impressions ?? 0) }
     },
     async currentDaily(domainId, snapshotId, property) {
       // One read transaction: the link, the newest snapshot and the days are one state.

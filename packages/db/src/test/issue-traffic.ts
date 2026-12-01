@@ -118,6 +118,57 @@ export function describeIssueTraffic(getDb: () => Database) {
       })
     })
 
+    it('reads a bounded page at a time, however many Google addresses one path has', async () => {
+      const { db, domainId, crawl } = await setup()
+      // `utm_source` is ignored by the crawl: 40 addresses that are all `/b`. 12 more that keep a
+      // parameter the crawl does not ignore: other URLs, none in the crawl.
+      const variants = [
+        ...Array.from({ length: 40 }, (_, i) => ({
+          url: `https://${HOST}/b?utm_source=s${i}`,
+          clicks: i + 1,
+          impressions: 10,
+        })),
+        ...Array.from({ length: 12 }, (_, i) => ({
+          url: `https://${HOST}/b?page=${i}`,
+          clicks: 1000,
+          impressions: 1000,
+        })),
+        { url: `https://${HOST}/a`, clicks: 2, impressions: 3 },
+      ]
+      const snapshot = await publishSearchConsoleSnapshot(db, domainId, variants)
+      // Every read of the computation is watched: none may return more than a page.
+      const PAGE = 7
+      const largest: number[] = []
+      const watch = <T extends object>(repository: T): T =>
+        new Proxy(repository, {
+          get(target, key, receiver) {
+            const value = Reflect.get(target, key, receiver) as unknown
+            if (typeof value !== 'function') return value
+            return async (...args: unknown[]) => {
+              const result = (await (value as (...a: unknown[]) => Promise<unknown>).apply(
+                target,
+                args,
+              )) as unknown
+              if (Array.isArray(result)) largest.push(result.length)
+              return result
+            }
+          },
+        })
+      const watched = { searchConsole: watch(db.searchConsole), crawls: watch(db.crawls) }
+      const paged = await computeIssueTraffic(watched, crawl, snapshot, HOST, { batch: PAGE })
+      expect(Math.max(...largest)).toBeLessThanOrEqual(PAGE)
+      // The same figures as in one page, and exact: `/b` adds up its 40 addresses (1 + … + 40).
+      const whole = await computeIssueTraffic(db, crawl, snapshot, HOST)
+      expect(Object.fromEntries(paged.byIssue)).toEqual(Object.fromEntries(whole.byIssue))
+      expect(paged.byIssue.get(SEO_ISSUE)).toEqual({
+        clicks: 820 + 2,
+        impressions: 400 + 3,
+        urls: 2,
+        covered: 2,
+      })
+      expect(paged.pages).toEqual({ clicks: 820 + 12_000 + 2, impressions: 400 + 12_000 + 3 })
+    })
+
     it('never turns a URL the property does not cover into a zero', async () => {
       const db = getDb()
       const created = await createCompany(db, { name: 'Prefix', domain: HOST })
