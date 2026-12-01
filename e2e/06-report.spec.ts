@@ -49,6 +49,18 @@ test.describe('the report, as an editor', () => {
     await expect(page.getByRole('region', { name: /^High importance/ })).toHaveCount(0)
     await expect(byPages.getByRole('link').first()).toBeVisible()
     await screen(page, 'issues-order')
+
+    // The seed has a complete Search Console snapshot: the clicks order and figures appear.
+    await page.getByLabel('Order').selectOption('clicks')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await expect(page).toHaveURL(/order=clicks/)
+    const byClicks = page.getByRole('region', { name: 'By Search Console clicks' })
+    await expect(byClicks).toBeVisible()
+    await expect(
+      page.getByText('Clicks and impressions from Google Search Console', { exact: false }),
+    ).toBeVisible()
+    await expect(byClicks.getByText(/\d+ clicks? · \d+ impressions?/).first()).toBeVisible()
+    await screen(page, 'issues-clicks')
   })
 
   test('shows the latest full crawl, prints without the app around it', async ({ page }) => {
@@ -62,6 +74,12 @@ test.describe('the report, as an editor', () => {
     await expect(page.getByRole('region', { name: 'Fix first' })).toBeVisible()
     await expect(page.getByRole('region', { name: /^Changes since/ })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Print or save as PDF' })).toBeVisible()
+    // Search Console: the domain's own pages and, in the app, the whole property labelled as such.
+    const google = page.getByRole('region', { name: 'Google Search Console' })
+    await expect(google.getByText(`Pages of ${HOST}`)).toBeVisible()
+    await expect(
+      google.getByText(`Whole property sc-domain:${HOST} · includes other subdomains`),
+    ).toBeVisible()
     await screen(page, 'report')
 
     await page.emulateMedia({ media: 'print', colorScheme: 'dark' })
@@ -135,6 +153,12 @@ test.describe('the report, as an editor', () => {
       shared.getByRole('heading', { name: `Informe SEO: ${HOST}`, level: 1 }),
     ).toBeVisible()
     await expect(shared.getByRole('region', { name: 'Corregir primero' })).toBeVisible()
+    // The domain's own pages in Search Console; never the property or its totals.
+    await expect(
+      shared.getByRole('region', { name: 'Google Search Console' }).getByText(`Páginas de ${HOST}`),
+    ).toBeVisible()
+    expect(await shared.content()).not.toContain('sc-domain')
+    expect(await shared.content()).not.toContain('Toda la propiedad')
     await expect(shared.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
     await expect(shared.locator('meta[name="robots"]')).toHaveAttribute('content', /nofollow/)
     await expect(shared.getByRole('link')).toHaveCount(0)
