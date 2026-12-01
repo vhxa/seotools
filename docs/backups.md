@@ -123,7 +123,8 @@ In every case the command does the same, in this order:
    the file `0600`.
 4. Only then puts the backup in the database's place, in one step.
 
-If it says anything failed, it says whether the database is as it was. **Do not start the app after
+With separate web and worker containers, stop both. If it says anything failed, it says whether the
+database is as it was. **Do not start the app after
 a failure**: read the message, correct it and run the same command again. Run each block as a whole,
 with its `&&`: the app starts only if the restore worked.
 

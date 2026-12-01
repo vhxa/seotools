@@ -458,6 +458,8 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
     }
 
     await steps.beforeReplacing?.()
+    // Read now: nothing that can fail may follow the swap outside the `try` that says it did.
+    const { size } = await stat(staged)
 
     if (live) {
       // As the only connection, closing folds the write-ahead log into the file and removes it.
@@ -479,11 +481,16 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
     } catch (error) {
       throw new RestoreUnfinishedError(rollback?.directory ?? null, error)
     }
-    const { size } = await stat(databaseFile)
     return { databaseFile, size, migrations, rollback }
   } finally {
-    live?.close()
+    // Tidying up never changes what is reported: a failure here must not read as "nothing was
+    // replaced" after the database has been.
+    try {
+      live?.close()
+    } catch {
+      // The process ends and the lock with it.
+    }
     // Gone already when it took the database's name.
-    await removeDatabase(staged)
+    await removeDatabase(staged).catch(() => {})
   }
 }

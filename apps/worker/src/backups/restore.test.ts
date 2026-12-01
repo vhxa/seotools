@@ -9,6 +9,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   truncateSync,
@@ -502,6 +503,25 @@ describe('a failure on the way', () => {
     )
     expect(hasLaterWrite(join(data, rollbackFolders()[0]!, 'seotools.db'))).toBe(true)
     await expectRetryWorks(2)
+  })
+
+  it('after the new database has taken the name is never reported as nothing replaced', async () => {
+    const error = await restore({
+      steps: {
+        replace: async (staged, target) => {
+          renameSync(staged, target)
+          throw new Error('the directory could not be synced')
+        },
+      },
+    }).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    )
+    expect(error).toBeInstanceOf(RestoreUnfinishedError)
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
+    expect(hasLaterWrite(join((error as RestoreUnfinishedError).rollback!, 'seotools.db'))).toBe(
+      true,
+    )
   })
 
   it('while replacing says so, and has lost nothing', async () => {
