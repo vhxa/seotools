@@ -3907,7 +3907,15 @@
       "importance": "Importancia",
       "pages": "Páginas afectadas",
       "pagesTitle": "Por páginas afectadas",
-      "empty": "Nada coincide con estos filtros."
+      "empty": "Nada coincide con estos filtros.",
+      "clicks": "Clics (Search Console)",
+      "clicksTitle": "Por clics de Search Console"
+    },
+    "traffic": {
+      "source": "Clics e impresiones de Google Search Console, del {start} al {end} (datos finales), de las URL donde cada problema está pendiente.",
+      "truncated": "Google limita las filas de páginas que devuelve: estas cifras son como mínimo las que se muestran.",
+      "row": "{clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}",
+      "rowAtLeast": "Al menos {clicks, plural, one {# clic} other {# clics}} · {impressions, plural, one {# impresión} other {# impresiones}}"
     }
   },
   "Capacity": {

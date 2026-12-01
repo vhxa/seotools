@@ -3907,7 +3907,15 @@
       "importance": "Importance",
       "pages": "Pages affected",
       "pagesTitle": "By pages affected",
-      "empty": "Nothing matches these filters."
+      "empty": "Nothing matches these filters.",
+      "clicks": "Clicks (Search Console)",
+      "clicksTitle": "By Search Console clicks"
+    },
+    "traffic": {
+      "source": "Clicks and impressions from Google Search Console, {start} to {end} (final data), of the URLs where each issue is pending.",
+      "truncated": "Google limits the page rows it returns: these figures are at least what is shown.",
+      "row": "{clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}",
+      "rowAtLeast": "At least {clicks, plural, one {# click} other {# clicks}} · {impressions, plural, one {# impression} other {# impressions}}"
     }
   },
   "Capacity": {

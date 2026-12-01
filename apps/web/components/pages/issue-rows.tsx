@@ -17,8 +17,11 @@ export function IssueRows({
   hrefOf,
   countLabel,
   secondaryLabel,
+  trafficLabel,
   extra,
 }: {
+  /** Search Console figures of the issue, under its count: only given when there are some. */
+  trafficLabel?: (issue: PageIssueId) => string
   extra?: (issue: PageIssueId, pages: number) => ReactNode
   rows: IssueCount[]
   hrefOf: (issue: PageIssueId) => string
@@ -53,6 +56,9 @@ export function IssueRows({
                     </span>
                   ) : null}
                 </>
+              )}
+              {trafficLabel && (
+                <span className="text-xs text-muted-foreground">{trafficLabel(issue)}</span>
               )}
             </span>
             <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
