@@ -81,6 +81,19 @@ describe('the restore commands of the guide', () => {
     expect(read('Dockerfile')).toContain('WORKDIR /app')
   })
 
+  it('delete one rollback folder by its name, never every one', () => {
+    const guide = read('docs/backups.md')
+    const deletions = [...guide.matchAll(/rm -r[f]? [^\n`']+/g)].map((match) => match[0])
+    expect(deletions).toHaveLength(2)
+    for (const deletion of deletions) {
+      expect(deletion).toBe('rm -r /data/before-restore-20260101-031500')
+    }
+    expect(guide).not.toMatch(/rm [^\n]*\*/)
+    expect(guide.replaceAll(/\s+/g, ' ')).toMatch(
+      /earlier folder may hold the only copy of your data from before the incident/,
+    )
+  })
+
   it('claim to detect no more than it can: seotools, and anything in WAL mode', () => {
     const flat = (text: string) => text.replaceAll('**', '').replaceAll(/\s+/g, ' ')
     const unreleased = read('CHANGELOG.md').split('\n## [Unreleased]\n')[1]!.split('\n## [')[0]!

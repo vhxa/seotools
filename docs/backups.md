@@ -217,12 +217,19 @@ not on this server. If that is less than a day (or a week) old, no scheduled bac
 then: choose **Back up now** if you want one at once.
 
 **To undo a restore**, restore the copy it kept, whose path it printed
-(`/data/before-restore-<date>-<time>/seotools.db`), with the same commands. Once you are sure,
-delete the folder: it holds a whole database, with its password hashes and secrets.
+(`/data/before-restore-<date>-<time>/seotools.db`), with the same commands.
+
+Each `before-restore-…` folder holds a whole database, with its password hashes and secrets. Once you
+are sure you will not need one, delete **that folder only, by its name**: take the one the command
+printed. **Do not delete the others without looking.** Each restore keeps what it replaced, so an
+earlier folder may hold the only copy of your data from before the incident: after restoring twice,
+the second folder holds what the first restore put there, and the first one what you had before.
 
 ```bash
-docker compose exec seotools sh -c 'rm -r /data/before-restore-*'
+docker compose exec seotools rm -r /data/before-restore-20260101-031500
 ```
+
+With plain Docker: `docker exec "$container" rm -r /data/before-restore-20260101-031500`.
 
 ### When the current database is damaged
 

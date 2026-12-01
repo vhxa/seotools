@@ -77,7 +77,9 @@ try {
   }
   if (result.rollback) {
     console.log(
-      'Delete that folder once you are sure: it holds password hashes and encrypted secrets.',
+      `Once you are sure, delete ${result.rollback.directory} and no other: it holds password ` +
+        'hashes and encrypted secrets, and an earlier before-restore folder may hold the only ' +
+        'copy of your data from before an incident.',
     )
   }
   console.log('Start seotools again.')

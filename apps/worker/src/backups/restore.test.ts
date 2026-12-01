@@ -949,6 +949,9 @@ describe('restore.mjs', () => {
     expect(result.out).toContain(`Restored ${databaseFile} from ${backupFile}`)
     expect(result.out).toContain(join(data, folder!, 'seotools.db'))
     expect(result.out).toContain('Start seotools again.')
+    expect(result.out).toMatch(
+      new RegExp(`delete \\S*${folder} and no other.*earlier before-restore folder may hold`),
+    )
     expect(contents(databaseFile)).toEqual(contents(backupFile))
     expect(modeOf(join(data, folder!))).toBe(0o700)
   })
