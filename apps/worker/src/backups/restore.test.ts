@@ -33,6 +33,7 @@ import BetterSqlite3 from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createBackup } from './create'
 import {
+  RestoreRefusedError,
   RestoreUnfinishedError,
   parseRestoreArgs,
   restoreDatabase,
@@ -582,6 +583,128 @@ describe('where there is no database', () => {
     expect(readFileSync(join(result.rollback!.directory, 'seotools.db-wal')).equals(log)).toBe(true)
     for (const suffix of SIDECARS) expect(existsSync(`${databaseFile}${suffix}`)).toBe(false)
     expect(contents(databaseFile)).toEqual(contents(backupFile))
+  })
+})
+
+describe('something else on the volume while restoring', () => {
+  const emptyVolume = () => {
+    rmSync(data, { recursive: true })
+    mkdirSync(data)
+  }
+  /** A populated database, as a started app would leave: its newest write only in the log. */
+  const appears = () => {
+    for (const suffix of ['', '-wal', '-shm']) {
+      copyFileSync(join(template, `seotools.db${suffix}`), `${databaseFile}${suffix}`)
+    }
+  }
+  const files = () =>
+    Object.fromEntries(
+      ['', ...SIDECARS].map((suffix) => [
+        suffix,
+        existsSync(`${databaseFile}${suffix}`)
+          ? readFileSync(`${databaseFile}${suffix}`).toString('base64')
+          : null,
+      ]),
+    )
+
+  it('a database that appears while the backup streams in is refused, and both are left', async () => {
+    emptyVolume()
+    const bytes = readFileSync(backupFile)
+    let intruder: ReturnType<typeof files> | undefined
+    const slow = Readable.from(
+      (async function* () {
+        yield bytes.subarray(0, 8192)
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        appears()
+        intruder = files()
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        yield bytes.subarray(8192)
+      })(),
+    )
+
+    await expect(restore({ source: { stream: slow }, newInstallation: true })).rejects.toThrow(
+      /A database appeared.*left as it is/,
+    )
+
+    expect(files()).toEqual(intruder)
+    expect(hasLaterWrite(databaseFile)).toBe(true)
+    expect(readFileSync(backupFile).equals(bytes)).toBe(true)
+    expect(readdirSync(data).sort()).toEqual(['seotools.db', 'seotools.db-shm', 'seotools.db-wal'])
+  })
+
+  it('cannot be overwritten even if it appears at the last moment', async () => {
+    emptyVolume()
+    let intruder: ReturnType<typeof files> | undefined
+    await expect(
+      restore({
+        newInstallation: true,
+        steps: {
+          beforeReplacing: () => {
+            appears()
+            intruder = files()
+          },
+        },
+      }),
+    ).rejects.toThrow(RestoreRefusedError)
+    // Neither the database nor the log beside it was touched.
+    expect(files()).toEqual(intruder)
+    expect(rollbackFolders()).toEqual([])
+    expect(strays()).toEqual([])
+  })
+
+  it('a database that disappears while the backup streams in stops the restore', async () => {
+    const bytes = readFileSync(backupFile)
+    const stream = Readable.from(
+      (async function* () {
+        yield bytes.subarray(0, 8192)
+        for (const suffix of ['', '-wal', '-shm']) rmSync(`${databaseFile}${suffix}`)
+        yield bytes.subarray(8192)
+      })(),
+    )
+    await expect(restore({ source: { stream } })).rejects.toThrow(/disappeared while/)
+    expect(readdirSync(data)).toEqual([])
+  })
+
+  it('another restore cannot run at the same time', async () => {
+    let second: unknown
+    await restore({
+      steps: {
+        beforeReplacing: async () => {
+          second = await restore().then(
+            () => 'restored',
+            (error: unknown) => error,
+          )
+        },
+      },
+    })
+    expect(second).toBeInstanceOf(RestoreRefusedError)
+    expect(String(second)).toMatch(/restore lock.*started .* process \d+.*delete that file/)
+    // The one that ran made the only folder, and gave the lock back.
+    expect(rollbackFolders()).toHaveLength(1)
+    expect(strays()).toEqual([])
+  })
+
+  it('the lock of a killed restore stops the next one until a person removes it', async () => {
+    const lockFile = join(data, '.seotools-restore.lock')
+    writeFileSync(lockFile, 'started 2026-03-01T09:00:00.000Z, process 7 on gone\n')
+    const before = contents(databaseFile)
+
+    await expect(restore()).rejects.toThrow(
+      /\.seotools-restore\.lock \(started 2026-03-01.*one was killed.*delete that file/,
+    )
+
+    // Never ignored, never removed for them.
+    expect(readFileSync(lockFile, 'utf8')).toContain('process 7 on gone')
+    expect(contents(databaseFile)).toEqual(before)
+    expect(rollbackFolders()).toEqual([])
+    rmSync(lockFile)
+    await expectRetryWorks()
+  })
+
+  it('gives the lock back after a refusal', async () => {
+    writeFileSync(backupFile, 'nonsense')
+    await expect(restore()).rejects.toThrow(/not a SQLite database/)
+    expect(strays()).toEqual([])
   })
 })
 

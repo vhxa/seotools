@@ -1,6 +1,18 @@
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { chown, mkdir, open, readdir, rename, rm, stat, type FileHandle } from 'node:fs/promises'
+import {
+  chown,
+  link,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  type FileHandle,
+} from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import type { Readable } from 'node:stream'
 import { parseArgs } from 'node:util'
@@ -19,6 +31,9 @@ import BetterSqlite3 from 'better-sqlite3'
  *
  * Until the rename, the database holds what it held: any failure leaves it so, and running the
  * command again starts over. Nothing is ever deleted that the rollback copy does not have.
+ *
+ * Two restores never run at once (`.seotools-restore.lock` beside the database). Where there is no
+ * database, the backup takes its name with an operation that fails if anything has it by then.
  */
 
 export const RESTORE_USAGE = `Usage: restore.mjs [--new-installation] [--replace-damaged] <backup file | ->
@@ -329,6 +344,62 @@ async function createRollbackDirectory(parent: string, now: Date) {
   }
 }
 
+const RESTORE_LOCK = '.seotools-restore.lock'
+
+/**
+ * Takes the one place for a restore in this directory, and returns how to give it back. A lock that
+ * is already there stops the run: it is another restore, or one that was killed, and only a person
+ * can tell which.
+ */
+async function takeRestoreLock(parent: string, now: Date) {
+  const path = join(parent, RESTORE_LOCK)
+  let handle: FileHandle
+  try {
+    handle = await createPrivate(path)
+  } catch (error) {
+    if (codeOf(error) !== 'EEXIST') throw error
+    const holder = (await readFile(path, 'utf8').catch(() => '')).trim()
+    throw new RestoreRefusedError(
+      `There is a restore lock, ${path}${holder ? ` (${holder})` : ''}: another restore is ` +
+        'running, or one was killed before it could remove it. Make sure none is running, delete ' +
+        'that file and run this again.',
+    )
+  }
+  const release = () => rm(path, { force: true })
+  try {
+    await handle.writeFile(
+      `started ${now.toISOString()}, process ${process.pid} on ${hostname()}\n`,
+    )
+  } catch (error) {
+    await release()
+    throw error
+  } finally {
+    await handle.close()
+  }
+  return release
+}
+
+const appeared = (databaseFile: string) =>
+  new RestoreRefusedError(
+    `A database appeared at ${databaseFile} while restoring: something else is using this ` +
+      'volume. It was left as it is. Stop it, then run again without --new-installation.',
+  )
+
+/**
+ * Gives `staged` the name of a database that does not exist. `link` fails if the name is taken, by
+ * whatever took it, where a rename would silently replace it.
+ */
+async function publishNew(staged: string, databaseFile: string) {
+  try {
+    await link(staged, databaseFile)
+  } catch (error) {
+    if (codeOf(error) === 'EEXIST') throw appeared(databaseFile)
+    throw new RestoreRefusedError(
+      `The database could not be put in place without risking another: ${describe(error)}`,
+    )
+  }
+}
+
 /** The database as one verified file, with what is still only in its write-ahead log. */
 async function copyDatabaseWhole(
   database: BetterSqlite3.Database,
@@ -352,8 +423,6 @@ async function copyFilesAsTheyAre(databaseFile: string, directory: string) {
 }
 
 export async function restoreDatabase(options: RestoreOptions): Promise<RestoreResult> {
-  const { newInstallation, replaceDamaged, migrationsDir, steps = {} } = options
-  const now = options.now ?? (() => new Date())
   const databaseFile = resolve(options.databaseFile)
   const parent = dirname(databaseFile)
   if (!(await find(parent))?.isDirectory()) {
@@ -361,6 +430,22 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
       `There is no directory ${parent}. Check the volume and DATABASE_URL.`,
     )
   }
+  const release = await takeRestoreLock(parent, new Date())
+  try {
+    return await restoreUnderLock(options, databaseFile, parent)
+  } finally {
+    // Left behind only by a killed run. Failing to remove it must not change what is reported.
+    await release().catch(() => {})
+  }
+}
+
+async function restoreUnderLock(
+  options: RestoreOptions,
+  databaseFile: string,
+  parent: string,
+): Promise<RestoreResult> {
+  const { newInstallation, replaceDamaged, migrationsDir, steps = {} } = options
+  const now = options.now ?? (() => new Date())
   const current = await find(databaseFile)
   // The commonest way to restore into the wrong place: an empty volume, or another DATABASE_URL.
   if (!current && !newInstallation) {
@@ -391,6 +476,14 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
     const migrations = await verifyBackup(staged, migrationsDir)
     await sync(staged)
     await handOver(staged)
+    // Reading a large backup takes a while: what was true before may not be now.
+    if (Boolean(await find(databaseFile)) !== Boolean(current)) {
+      if (!current) throw appeared(databaseFile)
+      throw new RestoreRefusedError(
+        `The database at ${databaseFile} disappeared while the backup was being read: ` +
+          'something else is using this volume. Stop it and run this again.',
+      )
+    }
 
     /** Why the current database cannot be copied intact. */
     let damage: string | null = null
@@ -473,12 +566,20 @@ export async function restoreDatabase(options: RestoreOptions): Promise<RestoreR
       }
     }
     try {
-      // The old log must be gone before the new database takes the name, or SQLite would apply it.
-      for (const suffix of SIDECARS) await rm(`${databaseFile}${suffix}`, { force: true })
+      // An old log must be gone before the new database takes the name, or SQLite would apply it.
+      // Where there was no database, only the logs found then, and kept, are removed: any other
+      // belongs to a database that has appeared since.
+      const obsolete = current ? SIDECARS : SIDECARS.filter((_, i) => leftovers[i])
+      if (!current && obsolete.length > 0 && (await find(databaseFile))) {
+        throw appeared(databaseFile)
+      }
+      for (const suffix of obsolete) await rm(`${databaseFile}${suffix}`, { force: true })
       if (steps.replace) await steps.replace(staged, databaseFile)
-      else await rename(staged, databaseFile)
+      else if (current) await rename(staged, databaseFile)
+      else await publishNew(staged, databaseFile)
       await sync(parent)
     } catch (error) {
+      if (error instanceof RestoreRefusedError) throw error
       throw new RestoreUnfinishedError(rollback?.directory ?? null, error)
     }
     return { databaseFile, size, migrations, rollback }
