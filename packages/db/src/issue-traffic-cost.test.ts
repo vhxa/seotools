@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDatabase } from './client'
 import { computeIssueTraffic, readIssueTraffic, storeIssueTraffic } from './issue-traffic'
 import { publishSearchConsoleSnapshot } from './test/search-console-snapshot'
-import type { Crawl, Database, SearchConsoleSnapshot } from './types'
+import type { SearchConsoleSnapshot } from './search-console'
+import type { Crawl, Database } from './types'
 import { createCompany } from './workspace'
 
 const url = process.env.TEST_POSTGRES_URL
