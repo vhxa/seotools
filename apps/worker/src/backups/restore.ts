@@ -429,11 +429,35 @@ async function refuseChangedSidecars(
   })
   if (changed.length === 0) return
   const names = changed.map((suffix) => `${basename(databaseFile)}${suffix}`).join(', ')
-  throw new RestoreRefusedError(
-    `${names} appeared or changed beside ${databaseFile} while restoring: something else is ` +
-      'using this folder. Nothing else may touch it while a restore runs. Stop it and run this ' +
-      `again.${kept ? ` The copy of the database made just before is kept in ${kept}.` : ''}`,
+  throw intrusion(`${names} appeared or changed beside ${databaseFile} while restoring`, kept)
+}
+
+const intrusion = (what: string, kept: string | undefined) =>
+  new RestoreRefusedError(
+    `${what}: something else is using this folder. Nothing else may touch it while a restore ` +
+      'runs. Stop it and run this again.' +
+      (kept ? ` The copy of the database made just before is kept in ${kept}.` : ''),
   )
+
+/**
+ * The path must still lead to the file this restore is about: after another has taken its place,
+ * neither what is replaced nor what was saved would be what the operator thinks. While SQLite has it
+ * open, nothing may have written to it either (a copy made over it leaves it the same file); closing
+ * is when SQLite itself writes.
+ */
+async function refuseAnotherDatabase(
+  databaseFile: string,
+  { identity, opened }: { identity: Seen; opened: Seen | null },
+  { closed, kept }: { closed: boolean; kept: string | undefined },
+) {
+  const now = await look(databaseFile)
+  const problem =
+    now?.file !== identity.file
+      ? 'is no longer the file this restore locked and copied'
+      : !closed && now.holds !== opened?.holds
+        ? 'was written to while restoring'
+        : null
+  if (problem) throw intrusion(`${databaseFile} ${problem}`, kept)
 }
 
 const STAGE_BYTES = 6
@@ -629,6 +653,8 @@ async function restoreUnderLock(
 
     /** Why the current database cannot be copied intact. */
     let damage: string | null = null
+    /** Which file the database is, from before it is locked and copied. */
+    const identity = current ? await look(databaseFile) : null
     if (current) {
       try {
         live = lock(databaseFile, options.busyTimeoutMs ?? BUSY_TIMEOUT_MS)
@@ -640,6 +666,7 @@ async function restoreUnderLock(
     // What is beside the database now that SQLite has opened it: it is what gets saved. Where
     // there is no database there was nothing, and nothing may have arrived.
     const held = current ? await lookBeside(databaseFile) : SIDECARS.map(() => null)
+    const opened = current ? await look(databaseFile) : null
     if (live) {
       const folder = await createRollbackFolder(parent, now())
       try {
@@ -698,6 +725,9 @@ async function restoreUnderLock(
     /** Nothing has been replaced yet, and nothing is if this throws. */
     const refuseIntrusion = async (closed: boolean) => {
       await refuseLinkedDatabase(databaseFile)
+      if (identity) {
+        await refuseAnotherDatabase(databaseFile, { identity, opened }, { closed, kept })
+      }
       await refuseChangedSidecars(databaseFile, held, { closed, kept })
     }
 
@@ -708,14 +738,14 @@ async function restoreUnderLock(
       live.close()
       live = null
       await steps.afterClosing?.()
+      // Immediately before publishing.
+      await refuseIntrusion(true)
       if (damage === null && ((await find(`${databaseFile}-wal`))?.size ?? 0) > 0) {
         throw new RestoreRefusedError(
           'SQLite did not fold the write-ahead log into the database: something else has it ' +
             'open, or the disk is full. Stop seotools and run this again.',
         )
       }
-      // Immediately before publishing.
-      await refuseIntrusion(true)
     }
     try {
       // An old log must be gone before the new database takes the name, or SQLite would apply it.

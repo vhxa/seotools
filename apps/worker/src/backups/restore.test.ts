@@ -1140,6 +1140,87 @@ describe('files that change beside the database during the swap', () => {
   })
 })
 
+describe('a database that is swapped for another during the restore', () => {
+  const notTheOne =
+    /seotools\.db is no longer the file this restore locked and copied.*something else/
+  /** The database is moved away, and another one, whole and different, takes its path. */
+  const swap = () => {
+    renameSync(databaseFile, join(root, 'aside.db'))
+    copyFileSync(backupFile, join(root, 'other.db'))
+    sql(join(root, 'other.db'), (database) =>
+      database.exec("delete from settings where key like 'filler.%'; vacuum"),
+    )
+    renameSync(join(root, 'other.db'), databaseFile)
+    return readFileSync(databaseFile)
+  }
+
+  it.each(['while its copy is made', 'once its copy is saved', 'once SQLite has closed it'])(
+    'is not replaced when that happens %s',
+    async (when) => {
+      let other = Buffer.alloc(0)
+      let original = Buffer.alloc(0)
+      const happen = () => {
+        original = readFileSync(databaseFile)
+        other = swap()
+      }
+      const steps: RestoreOptions['steps'] =
+        when === 'while its copy is made'
+          ? {
+              copyCurrent: async (database, destination) => {
+                await database.backup(destination)
+                happen()
+              },
+            }
+          : when === 'once its copy is saved'
+            ? { beforeReplacing: happen }
+            : { afterClosing: happen }
+
+      const attempt = restore({ steps })
+
+      await expect(attempt).rejects.toThrow(notTheOne)
+      await expect(attempt).rejects.toThrow(/copy of the database made just before is kept in /)
+      // Neither the one that arrived nor the one that was moved away is touched.
+      expect(readFileSync(databaseFile).equals(other)).toBe(true)
+      expect(readFileSync(join(root, 'aside.db')).equals(original)).toBe(true)
+      expect(strays()).toEqual([])
+    },
+  )
+
+  it('is not replaced when it is only taken away', async () => {
+    await expect(
+      restore({
+        steps: { beforeReplacing: () => renameSync(databaseFile, join(root, 'aside.db')) },
+      }),
+    ).rejects.toThrow(notTheOne)
+    expect(existsSync(databaseFile)).toBe(false)
+  })
+
+  it('is noticed for a damaged one too, which no connection holds', async () => {
+    for (const suffix of ['-wal', '-shm']) rmSync(`${databaseFile}${suffix}`)
+    writeFileSync(databaseFile, Buffer.alloc(8192, 0xcd))
+    let other = Buffer.alloc(0)
+
+    await expect(
+      restore({ replaceDamaged: true, steps: { beforeReplacing: () => void (other = swap()) } }),
+    ).rejects.toThrow(notTheOne)
+
+    expect(readFileSync(databaseFile).equals(other)).toBe(true)
+  })
+
+  it('is noticed when it is written over, which leaves it the same file', async () => {
+    sql(databaseFile, (database) => database.pragma('journal_mode = DELETE'))
+    const inode = statSync(databaseFile).ino
+    const bytes = readFileSync(backupFile).subarray(0, 8192)
+
+    await expect(
+      restore({ steps: { beforeReplacing: () => writeFileSync(databaseFile, bytes) } }),
+    ).rejects.toThrow(/seotools\.db was written to while restoring.*something else/)
+
+    expect(statSync(databaseFile).ino).toBe(inode)
+    expect(readFileSync(databaseFile).equals(bytes)).toBe(true)
+  })
+})
+
 describe('a current database that is damaged', () => {
   const damage: [string, () => void][] = [
     [
