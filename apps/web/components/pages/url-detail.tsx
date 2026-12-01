@@ -1,3 +1,4 @@
+import { UrlSearchConsole } from './url-search-console'
 import { PairedDetail } from '@/components/crawl/paired-answers'
 import { VitalsValues } from './vitals-values'
 import { urlVitals } from '@/lib/vitals'
@@ -193,6 +194,7 @@ export async function UrlDetail({
           </>
         )}
       </Section>
+      <UrlSearchConsole crawl={crawl} host={host} url={url.url} />
       <Section title={t('sections.summary')}>
         <p className="text-xs text-muted-foreground">
           {t('observedAt', {

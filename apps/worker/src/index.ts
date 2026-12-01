@@ -27,6 +27,11 @@ import { reanalyseOutdatedCrawls } from './crawl/reanalysis'
 import { createFaviconRefresher } from './favicon/refresh'
 import { handlers, createBotTestHandler } from './handlers'
 import { createAccessEmailHandler } from './handlers/access-email'
+import { createSearchConsoleSettings } from '@seotools/core'
+import {
+  createSearchConsoleSyncHandler,
+  queueDueSearchConsole,
+} from './handlers/search-console-sync'
 import { createAuditRecomputeHandler } from './handlers/audit-recompute'
 import { createCrawlAlertsHandler } from './handlers/crawl-alerts'
 import { createCompareExplainHandler } from './handlers/compare-explain'
@@ -38,11 +43,9 @@ import { createMailSendHandler } from './handlers/mail-send'
 import { createUrlVerifyHandler } from './handlers/url-verify'
 import { startRenderRuntime } from './render/runtime'
 import { createRunner } from './runner'
-import { runDueSchedules } from './scheduler'
+import { runDueSchedules, SCHEDULER_INTERVAL_MS } from './scheduler'
 import { createUpdateChecker } from './updates/update-checker'
 
-/** How often due schedules, favicon and crawl file checks are looked for. Nothing is to the second. */
-const SCHEDULER_INTERVAL_MS = 30_000
 /** How often the record of sent email is trimmed. */
 const PRUNE_INTERVAL_MS = 60 * 60_000
 /** Finished jobs are only a trace; completed ones go after 30 days, failed ones (to diagnose) after 90. */
@@ -135,7 +138,7 @@ async function main() {
       [JOB_TYPES.compareExplain]: createCompareExplainHandler({ db }),
     },
     concurrency: env.WORKER_CONCURRENCY,
-    excludeTypes: [...crawlTypes, JOB_TYPES.cwvCollect],
+    excludeTypes: [...crawlTypes, JOB_TYPES.cwvCollect, JOB_TYPES.searchConsoleSync],
   })
   // A crawl can take hours, so crawls get slots of their own: they must not hold up other jobs.
   const crawlRunner = createRunner({
@@ -173,6 +176,32 @@ async function main() {
     concurrency: 1,
     types: [JOB_TYPES.cwvCollect],
   })
+  const searchConsole = createSearchConsoleSettings(db.settings, settingsKeyFrom(env))
+  const searchConsoleRunner = createRunner({
+    ...shared,
+    log: log.child({ lane: 'search-console' }),
+    handlers: {
+      [JOB_TYPES.searchConsoleSync]: createSearchConsoleSyncHandler({
+        db,
+        settings: searchConsole,
+        paused,
+      }),
+    },
+    concurrency: 1,
+    types: [JOB_TYPES.searchConsoleSync],
+  })
+  const tickSearchConsole = ifCurrent(() =>
+    queueDueSearchConsole({ db, settings: searchConsole, paused }).catch((err) =>
+      log.error({ err }, 'could not queue Search Console sync'),
+    ),
+  )
+  if (!paused) {
+    searchConsoleRunner.start()
+    void tickSearchConsole()
+  }
+  const searchConsoleTimer = paused
+    ? undefined
+    : setInterval(tickSearchConsole, SCHEDULER_INTERVAL_MS)
   const capacityTimer = setInterval(() => {
     void refreshCapacity()
       .then(() => {
@@ -310,11 +339,13 @@ async function main() {
     clearInterval(faviconTimer)
     clearInterval(crawlFilesTimer)
     clearInterval(updatesTimer)
+    clearInterval(searchConsoleTimer)
     // Crawls resume from their stored queue, so they don't need the grace period to finish.
     await Promise.all([
       runner.stop(),
       crawlRunner.stop(0),
       vitalsRunner.stop(0),
+      searchConsoleRunner.stop(0),
       favicons.stop(),
       crawlFiles.stop(),
       updates.stop(),

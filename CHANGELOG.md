@@ -31,6 +31,8 @@ which moves the entries of `[Unreleased]` into the new version.
 - **Shared report links**: editors can give a client a link (`/r/<token>`) that shows the report
   without an account, in English or Spanish, for 7, 30 or 90 days, see how often it was opened and
   revoke it. Only a hash of the token is stored; see [docs/reports.md](docs/reports.md).
+- Connect Google Search Console to see final search performance and URL inspections and compare
+  Google's data with the latest full crawl. See the [setup guide](docs/search-console.md).
 
 ### Fixed
 
@@ -45,6 +47,8 @@ which moves the entries of `[Unreleased]` into the new version.
   the backup taken before updating.
 - A shared link is reachable without signing in: if the app is behind a proxy that only lets
   signed-in traffic through, allow `/r/` for the links to work.
+- Migration `0046_search_console` adds the Search Console tables. Going back to an earlier image
+  needs the backup taken before updating.
 
 ## [0.10.0] - 2026-11-30
 

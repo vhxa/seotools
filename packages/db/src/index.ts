@@ -10,6 +10,8 @@ export { isUnknownMigrationError } from './migration-guard'
 export * from './explain'
 export * from './types'
 export * from './report-links'
+export * from './search-console'
+
 export * from './users'
 export * from './workspace'
 

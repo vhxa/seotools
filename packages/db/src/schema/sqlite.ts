@@ -1,3 +1,4 @@
+import type { SearchConsoleOutcome } from '../search-console'
 import {
   real,
   index,
@@ -1157,5 +1158,104 @@ export const reportLinks = sqliteTable(
   (t) => [
     uniqueIndex('report_links_token_idx').on(t.tokenHash),
     index('report_links_domain_idx').on(t.domainId),
+  ],
+)
+
+export const searchConsoleLinks = sqliteTable('search_console_links', {
+  domainId: text('domain_id')
+    .primaryKey()
+    .references(() => domains.id, { onDelete: 'cascade' }),
+  property: text('property').notNull(),
+  budget: integer('budget').notNull().default(200),
+  lastAttempt: ts('last_attempt'),
+  lastSuccess: ts('last_success'),
+  updatedAt: ts('updated_at').notNull(),
+  outcome: text('outcome').$type<SearchConsoleOutcome>(),
+  runKey: text('run_key'),
+  progress: text('progress'),
+  inspectionDay: text('inspection_day'),
+  inspectionAttempts: integer('inspection_attempts').notNull().default(0),
+  quotaDay: text('quota_day'),
+  /** Google's date on which it refused `REFUSALS_IN_A_ROW` inspections in a row: none more that day. */
+  refusedDay: text('refused_day'),
+  /** Inspections Google refused in a row so far, across syncs; reset by an inspection or a stop. */
+  refusalStreak: integer('refusal_streak').notNull().default(0),
+  lastInspected: integer('last_inspected').notNull().default(0),
+})
+
+export const searchConsoleDaily = sqliteTable(
+  'search_console_daily',
+  {
+    domainId: text('domain_id')
+      .notNull()
+      .references(() => searchConsoleLinks.domainId, { onDelete: 'cascade' }),
+    day: text('day').notNull(),
+    clicks: real('clicks').notNull(),
+    impressions: real('impressions').notNull(),
+    ctr: real('ctr').notNull(),
+    position: real('position').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.domainId, t.day] })],
+)
+
+export const searchConsoleSnapshots = sqliteTable(
+  'search_console_snapshots',
+  {
+    id: text('id').primaryKey(),
+    domainId: text('domain_id')
+      .notNull()
+      .references(() => searchConsoleLinks.domainId, { onDelete: 'cascade' }),
+    property: text('property').notNull(),
+    finalDay: text('final_day').notNull(),
+    currentStart: text('current_start').notNull(),
+    previousStart: text('previous_start').notNull(),
+    previousEnd: text('previous_end').notNull(),
+    startedAt: ts('started_at').notNull(),
+    fetchedAt: ts('fetched_at'),
+    currentRows: integer('current_rows').notNull().default(0),
+    outside: integer('outside').notNull().default(0),
+    truncated: integer('truncated', { mode: 'boolean' }).notNull().default(false),
+  },
+  (t) => [index('search_console_snapshots_domain_idx').on(t.domainId, t.fetchedAt)],
+)
+
+export const searchConsolePages = sqliteTable(
+  'search_console_pages',
+  {
+    snapshotId: text('snapshot_id')
+      .notNull()
+      .references(() => searchConsoleSnapshots.id, { onDelete: 'cascade' }),
+    urlHash: text('url_hash').notNull(),
+    baseHash: text('base_hash').notNull(),
+    url: text('url').notNull(),
+    clicks: real('clicks').notNull(),
+    impressions: real('impressions').notNull(),
+    ctr: real('ctr').notNull(),
+    position: real('position').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.snapshotId, t.urlHash] }),
+    index('search_console_pages_base_idx').on(t.snapshotId, t.baseHash),
+    index('search_console_pages_traffic_idx').on(t.snapshotId, t.clicks, t.impressions, t.urlHash),
+  ],
+)
+
+export const searchConsoleInspections = sqliteTable(
+  'search_console_inspections',
+  {
+    domainId: text('domain_id')
+      .notNull()
+      .references(() => searchConsoleLinks.domainId, { onDelete: 'cascade' }),
+    urlHash: text('url_hash').notNull(),
+    baseHash: text('base_hash').notNull(),
+    url: text('url').notNull(),
+    inspectedAt: ts('inspected_at').notNull(),
+    result: text('result').notNull(),
+    /** Google's HTTP status when it refused to inspect this URL (the result is then empty). */
+    refusedStatus: integer('refused_status'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.domainId, t.urlHash] }),
+    index('search_console_inspections_base_idx').on(t.domainId, t.baseHash),
   ],
 )

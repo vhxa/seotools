@@ -41,6 +41,7 @@ export const JOB_TYPES = {
   accessEmail: 'access.email',
   /** Tells the people who asked for it that a full crawl ended, if there is something to act on. */
   crawlAlerts: 'crawl.alerts',
+  searchConsoleSync: 'search-console.sync',
   cwvCollect: 'cwv.collect',
   incidentAlerts: 'incident.alerts',
   vitalsAlerts: 'vitals.alerts',
@@ -117,3 +118,6 @@ export const incidentAlertsPayload = z.object({
 export const vitalsAlertsPayload = z.object({ crawlId: z.string().min(1) })
 
 export const renderCheckPayload = z.object({}).strict()
+
+export const searchConsoleSyncPayload = z.object({ domainId: z.string().min(1) })
+export const searchConsoleSyncJobId = (domainId: string) => `search-console.sync:${domainId}`

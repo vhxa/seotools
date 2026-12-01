@@ -81,6 +81,11 @@ describe('server actions', () => {
 })
 
 describe('pages and routes', () => {
+  it('requires an administrator in the Google OAuth callback', () => {
+    const path = join(APP, 'api', 'integrations', 'google', 'callback', 'route.ts')
+    expect(readFileSync(path, 'utf8')).toContain("requireAdmin('no-access')")
+  })
+
   const all = filesUnder(PROTECTED).filter((path) => /(page\.tsx|route\.ts)$/.test(path))
 
   it('of a domain start from the domain', () => {
@@ -177,7 +182,7 @@ describe('what a viewer is offered', () => {
   )
   /** Imports a value (not only a type) from the actions of a domain. */
   const usesDomainActions = (source: string) =>
-    /import\s+(?!type\b)[^';]*?from\s+'@\/app\/\(protected\)\/domains\/\[host\]\/(actions|audit-actions|verify-actions|link-actions|bot-actions|report-actions)'/s.test(
+    /import\s+(?!type\b)[^';]*?from\s+'@\/app\/\(protected\)\/domains\/\[host\]\/(actions|audit-actions|verify-actions|link-actions|bot-actions|report-actions|search-console-actions)'/s.test(
       source,
     )
   /** Reads nothing but values: it does not change the domain, so a viewer may use it. */

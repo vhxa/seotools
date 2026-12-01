@@ -9,7 +9,7 @@ test('opens the paired answers from a completed crawl', async ({ page }) => {
   await page.goto(`/domains/${HOST}`)
   await expect(
     page.getByText(
-      'This site answered 1 of 5 checked pages differently when requested twice during this crawl.',
+      'This site answered 1 of 6 checked pages differently when requested twice during this crawl.',
     ),
   ).toBeVisible()
   if (screenshots) await page.screenshot({ path: join(screenshots, 'overview.png') })

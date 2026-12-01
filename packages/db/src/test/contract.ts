@@ -1,3 +1,4 @@
+import { describeSearchConsole } from './search-console'
 import { CAPACITY_KEY, CAPACITY_UPGRADE_KEY } from '@seotools/core/capacity'
 import { readCapacitySettings } from '../capacity'
 import {
@@ -996,6 +997,7 @@ export function describeDatabaseContract(
       })
     })
 
+    describeSearchConsole(() => db)
     describeVitals(() => db)
     describeComparisonReasons(
       () => db,
