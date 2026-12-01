@@ -17,12 +17,12 @@ SEO Tools is an open-source application with a set of features for monitoring an
 
 ```
 apps/web/            # Next.js app: UI, auth, /api/health, server actions
-apps/worker/         # Job runner and handlers, crawler, schedulers; bootstrap, `recover` and `migrate-db` CLIs
+apps/worker/         # Job runner and handlers, crawler, schedulers; bootstrap, `recover`, `restore` and `migrate-db` CLIs
 packages/core/       # Shared logic: env, logger, job types, settings encryption, mail, crawl types and rules
 packages/db/         # Drizzle schemas, migrations and repositories for SQLite and PostgreSQL
 deploy/dokploy/      # Compose file for Dokploy (docs/deploy-dokploy.md); its browser must match docker-compose.yml
 docker/              # Container entrypoint and healthcheck
-docs/                # Guides: updating an installation (docs/updating.md), making a release (docs/releases.md)
+docs/                # Guides: updating (docs/updating.md), backups (docs/backups.md), releases (docs/releases.md)
 scripts/             # Release tooling (`node scripts/release.mjs`; its logic is in packages/core/src/release)
 .github/workflows/   # CI and Docker image workflows
 e2e/                 # Playwright smoke suite

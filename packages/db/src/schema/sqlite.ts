@@ -941,6 +941,33 @@ export const mailDeliveries = sqliteTable(
 )
 
 /**
+ * What is known about each backup of a SQLite database (Administration → Backups). Only metadata:
+ * the copies are files in the `backups` directory next to the database. A row is written when a
+ * backup has ended, so a copy never records itself.
+ */
+export const backups = sqliteTable(
+  'backups',
+  {
+    id: text('id').primaryKey(),
+    /** `null` when it failed: no file was left. */
+    fileName: text('file_name'),
+    size: integer('size'),
+    createdAt: ts('created_at').notNull(),
+    finishedAt: ts('finished_at').notNull(),
+    status: text('status', { enum: ['ok', 'failed'] }).notNull(),
+    error: text('error'),
+    trigger: text('trigger', { enum: ['scheduled', 'manual'] }).notNull(),
+    appVersion: text('app_version').notNull(),
+    /** How many migrations the copy has applied, as read from the copy. */
+    migrations: integer('migrations'),
+  },
+  (t) => [
+    uniqueIndex('backups_file_name_idx').on(t.fileName),
+    index('backups_created_idx').on(t.status, t.createdAt),
+  ],
+)
+
+/**
  * The alerts a person asked for about a domain. No row, no alerts: nothing is sent to anyone who did
  * not choose it. Access is checked again when sending, never trusted from here.
  */

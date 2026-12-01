@@ -178,7 +178,7 @@
     },
     "paused": {
       "title": "La automatización está en pausa",
-      "description": "SEOTOOLS_PAUSE_AUTOMATION está activada: los rastreos programados, las actualizaciones periódicas, la búsqueda de versiones y todo el correo están desactivados. Lo que inicias tú sigue funcionando."
+      "description": "SEOTOOLS_PAUSE_AUTOMATION está activada: los rastreos y las copias programadas, las actualizaciones periódicas, la búsqueda de versiones y todo el correo están desactivados. Lo que inicias tú sigue funcionando."
     },
     "columns": {
       "job": "Trabajo",
@@ -3974,7 +3974,8 @@
     "users": "Usuarios",
     "email": "Correo",
     "updates": "Actualizaciones",
-    "integrations": "Integraciones"
+    "integrations": "Integraciones",
+    "backups": "Copias de seguridad"
   },
   "Parameters": {
     "metaTitle": "Parámetros de consulta · {host} · seotools",
@@ -4674,6 +4675,114 @@
     "mode": {
       "rendered": "páginas renderizadas con JavaScript",
       "html": "HTML servido"
+    }
+  },
+  "Backups": {
+    "metaTitle": "Copias de seguridad",
+    "title": "Copias de seguridad",
+    "description": "Copias verificadas de la base de datos SQLite, hechas sin detener la aplicación.",
+    "unavailable": "El archivo de esta copia no está disponible.",
+    "unknown": "Desconocido",
+    "empty": "Todavía no hay copias.",
+    "backUpNow": "Hacer una copia ahora",
+    "directory": "Carpeta en el servidor:",
+    "figures": "Cifras de las copias",
+    "paused": {
+      "title": "La automatización está en pausa",
+      "description": "No se hacen copias programadas mientras SEOTOOLS_PAUSE_AUTOMATION esté activada. «Hacer una copia ahora» sigue funcionando."
+    },
+    "unreadableSchedule": "No se puede leer la programación guardada. Se hace una copia cada día y no se borra ninguna anterior hasta que vuelvas a guardar la programación.",
+    "stats": {
+      "database": "Tamaño de la base de datos",
+      "latest": "Última copia en disco",
+      "none": "Ninguna",
+      "kept": "Copias en disco",
+      "keptSize": "{size} en total",
+      "free": "Espacio libre en disco",
+      "needed": "Una copia nueva necesita {size} libres",
+      "tooLittle": "No basta: una copia nueva necesita {size} libres"
+    },
+    "schedule": {
+      "title": "Programación",
+      "frequency": "Copias programadas",
+      "frequencies": {
+        "off": "Desactivadas",
+        "daily": "Cada día",
+        "weekly": "Cada semana"
+      },
+      "keep": "Copias que se conservan",
+      "keepHint": "Cuentan las programadas y las manuales. Las más antiguas se borran después de la siguiente copia correcta.",
+      "offHint": "No se hace ninguna copia automáticamente. Las copias manuales siguen contando para el número que se conserva.",
+      "space": "{count, plural, one {# copia ocupa unos {size}} other {# copias ocupan unos {size}}} con el tamaño actual de la base de datos. Para hacer una nueva hace falta sitio para otra más.",
+      "save": "Guardar programación",
+      "saving": "Guardando…",
+      "saved": "Programación guardada.",
+      "invalid": "Elige una programación y conserva entre 1 y 30 copias."
+    },
+    "list": {
+      "title": "Copias",
+      "description": "Están en el mismo disco que la base de datos: descarga una de vez en cuando y guárdala en un lugar seguro. Cada una contiene hashes de contraseñas y secretos cifrados.",
+      "guide": "Cómo restaurar una"
+    },
+    "progress": {
+      "pending": "Esperando a que el worker empiece la copia…",
+      "running": "Haciendo la copia…",
+      "workerDown": "El worker no está en marcha; la copia queda a la espera."
+    },
+    "columns": {
+      "date": "Fecha",
+      "size": "Tamaño",
+      "trigger": "Origen",
+      "status": "Estado",
+      "version": "Versión",
+      "actions": "Acciones"
+    },
+    "triggers": {
+      "scheduled": "Programada",
+      "manual": "Manual"
+    },
+    "states": {
+      "ok": "Verificada",
+      "failed": "Fallida",
+      "missing": "Falta el archivo",
+      "changed": "Archivo modificado"
+    },
+    "download": "Descargar la copia del {when}",
+    "delete": {
+      "label": "Borrar la copia del {when}",
+      "title": "¿Borrar esta copia?",
+      "description": "Se borrará del servidor el archivo de la copia del {when}. No se puede deshacer.",
+      "recordOnly": "Se quitará de la lista la entrada del {when}. No tiene ningún archivo que borrar.",
+      "changed": "Solo se quitará de la lista la entrada del {when}. El archivo {name} ha cambiado desde que se hizo la copia, así que se queda en el servidor: bórralo tú si no lo quieres.",
+      "replaced": "Es la última copia programada, así que pronto se hará otra.",
+      "submit": "Borrar copia",
+      "pending": "Borrando…",
+      "failed": "No se ha podido borrar la copia. Revisa los registros del servidor."
+    },
+    "failures": {
+      "noSpace": "No hay suficiente espacio libre en disco",
+      "integrity": "La copia no ha superado la comprobación de integridad",
+      "noHistory": "La copia no tiene historial de migraciones",
+      "interrupted": "El worker se detuvo antes de terminar la copia",
+      "timeout": "La copia ha tardado demasiado"
+    },
+    "warnings": {
+      "lastFailed": "La última copia programada ha fallado ({when})",
+      "overdue": "Ninguna copia programada se ha completado en los últimos {days} días",
+      "lastSuccess": "La última correcta es del {when}. Comprueba que el worker está en marcha.",
+      "never": "No consta ninguna copia programada correcta. Comprueba que el worker está en marcha.",
+      "open": "Ir a Copias de seguridad"
+    },
+    "postgres": {
+      "description": "Esta instalación usa PostgreSQL, así que seotools no hace ni programa copias: la base de datos está fuera de la aplicación y sus copias se hacen donde se ejecuta.",
+      "dumpTitle": "Con pg_dump",
+      "dumpDescription": "Ejecútalo donde estén las herramientas cliente de PostgreSQL, con la misma versión principal que el servidor o una posterior. DATABASE_URL es tu dirección de conexión.",
+      "restore": "Para restaurar, carga el archivo en una base de datos nueva y vacía:",
+      "platformTitle": "Con tu plataforma de alojamiento",
+      "platformDescription": "Plataformas como Dokploy pueden programar copias de las bases de datos que ejecutan, en el almacenamiento que configures.",
+      "keyTitle": "Guarda también la clave de cifrado",
+      "keyDescription": "Los secretos guardados solo se pueden leer con la misma SETTINGS_ENCRYPTION_KEY, o con BETTER_AUTH_SECRET si no la has definido. Un volcado contiene hashes de contraseñas: guárdalo en un lugar seguro.",
+      "guide": "Guía de copias y restauración"
     }
   },
   "SearchConsole": {

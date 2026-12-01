@@ -330,6 +330,13 @@
       "when": 1796099507929,
       "tag": "0046_search_console",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796117524929,
+      "tag": "0047_backups",
+      "breakpoints": true
     }
   ]
 }

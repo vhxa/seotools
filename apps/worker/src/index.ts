@@ -17,7 +17,8 @@ import {
   settingsKeyFrom,
 } from '@seotools/core'
 import { minimumCapacity, recommendedCapacity } from '@seotools/core/capacity'
-import { createDatabase, publishCapacityHardware, readCapacity } from '@seotools/db'
+import { backupLocation, createDatabase, publishCapacityHardware, readCapacity } from '@seotools/db'
+import { runBackupSchedule } from './backups/schedule'
 import { detectCapacity, warnLegacyCapacity } from './capacity'
 import { getWorkerBuildInfo } from './build-info'
 import { createMigrationCheck } from './migration-check'
@@ -33,6 +34,7 @@ import {
   queueDueSearchConsole,
 } from './handlers/search-console-sync'
 import { createAuditRecomputeHandler } from './handlers/audit-recompute'
+import { createBackupHandler } from './handlers/backup-create'
 import { createCrawlAlertsHandler } from './handlers/crawl-alerts'
 import { createCompareExplainHandler } from './handlers/compare-explain'
 import { refreshChangeSummaries } from './crawl/change-summary'
@@ -66,7 +68,7 @@ async function main() {
   const paused = env.SEOTOOLS_PAUSE_AUTOMATION
   if (paused) {
     log.warn(
-      'SEOTOOLS_PAUSE_AUTOMATION is set: no scheduled crawls, refreshers, update checks or email will run',
+      'SEOTOOLS_PAUSE_AUTOMATION is set: no scheduled crawls or backups, refreshers, update checks or email will run',
     )
   }
 
@@ -138,7 +140,12 @@ async function main() {
       [JOB_TYPES.compareExplain]: createCompareExplainHandler({ db }),
     },
     concurrency: env.WORKER_CONCURRENCY,
-    excludeTypes: [...crawlTypes, JOB_TYPES.cwvCollect, JOB_TYPES.searchConsoleSync],
+    excludeTypes: [
+      ...crawlTypes,
+      JOB_TYPES.cwvCollect,
+      JOB_TYPES.searchConsoleSync,
+      JOB_TYPES.backupCreate,
+    ],
   })
   // A crawl can take hours, so crawls get slots of their own: they must not hold up other jobs.
   const crawlRunner = createRunner({
@@ -202,6 +209,23 @@ async function main() {
   const searchConsoleTimer = paused
     ? undefined
     : setInterval(tickSearchConsole, SCHEDULER_INTERVAL_MS)
+  // Backups of a SQLite database, in a lane of their own so that no long job holds them up, one at
+  // a time. `null` on PostgreSQL: nothing is scheduled there.
+  const backups = backupLocation(env.DATABASE_URL, env.DATABASE_DIALECT)
+  const backupRunner = createRunner({
+    ...shared,
+    log: log.child({ lane: 'backup' }),
+    handlers: {
+      [JOB_TYPES.backupCreate]: createBackupHandler({
+        db,
+        location: backups,
+        appVersion: build.version,
+        paused,
+      }),
+    },
+    concurrency: 1,
+    types: [JOB_TYPES.backupCreate],
+  })
   const capacityTimer = setInterval(() => {
     void refreshCapacity()
       .then(() => {
@@ -211,6 +235,7 @@ async function main() {
       .catch((err) => log.error({ err }, 'could not refresh capacity'))
   }, 15_000)
   vitalsRunner.start()
+  backupRunner.start()
   runner.start()
   crawlRunner.start()
 
@@ -264,6 +289,17 @@ async function main() {
   const deliveriesTimer = setInterval(() => void pruneDeliveries(), PRUNE_INTERVAL_MS)
   void tickScheduler()
   const scheduler = setInterval(tickScheduler, SCHEDULER_INTERVAL_MS)
+
+  const tickBackups = ifCurrent(() =>
+    runBackupSchedule({
+      db,
+      location: backups,
+      paused,
+      log: log.child({ lane: 'backup' }),
+    }).catch((err) => log.error({ err }, 'backup scheduler failed')),
+  )
+  void tickBackups()
+  const backupsTimer = setInterval(tickBackups, SCHEDULER_INTERVAL_MS)
 
   // Icons are looked for on the same beat as schedules: cheap when nothing is due.
   const createFetcher: Parameters<typeof createFaviconRefresher>[0]['createFetcher'] = (config) =>
@@ -340,12 +376,15 @@ async function main() {
     clearInterval(crawlFilesTimer)
     clearInterval(updatesTimer)
     clearInterval(searchConsoleTimer)
+    clearInterval(backupsTimer)
     // Crawls resume from their stored queue, so they don't need the grace period to finish.
     await Promise.all([
       runner.stop(),
       crawlRunner.stop(0),
       vitalsRunner.stop(0),
       searchConsoleRunner.stop(0),
+      // A copy cannot continue later: it is killed, its file removed, and its job queued again.
+      backupRunner.stop(0),
       favicons.stop(),
       crawlFiles.stop(),
       updates.stop(),

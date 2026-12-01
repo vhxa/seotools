@@ -20,6 +20,12 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ## [Unreleased]
 
+### Breaking
+
+- SQLite installations now back up their database **every day by default**, into a new `backups`
+  directory next to it (`/data/backups` in the image), keeping the 3 newest copies. They take about
+  3 times the size of the database, plus room for one more while a copy is made.
+
 ### Added
 
 - An **Order** control on the Issues page: by importance (the default, as before) or by pages
@@ -33,6 +39,19 @@ which moves the entries of `[Unreleased]` into the new version.
   revoke it. Only a hash of the token is stored; see [docs/reports.md](docs/reports.md).
 - Connect Google Search Console to see final search performance and URL inspections and compare
   Google's data with the latest full crawl. See the [setup guide](docs/search-console.md).
+- **Administration → Backups**, for SQLite: verified copies of the database made while the app keeps
+  running, every day, every week or never, keeping 1 to 30. Back up now, download or delete a copy,
+  and see why one failed. A backup is refused when the disk has too little free space for it.
+  PostgreSQL installations get instructions instead: seotools makes and schedules no backups of
+  them. [Backup and restore guide](docs/backups.md).
+- **`restore.mjs`**, in the image, puts a SQLite backup back with the app stopped: it checks that
+  the backup is whole, is a seotools database and is not from a newer version, keeps a verified
+  copy of the current database in a `before-restore` folder, and only then replaces it. It refuses
+  when it cannot get SQLite's exclusive lock on the database: a running seotools holds a lock that
+  stops it, but stop every other program that uses the file too. Nothing else may touch the database
+  folder while the restore runs.
+- **Administration → Status** warns, while scheduled backups are on, when the last one failed or
+  none has succeeded in twice the interval.
 
 ### Fixed
 
@@ -49,6 +68,20 @@ which moves the entries of `[Unreleased]` into the new version.
   signed-in traffic through, allow `/r/` for the links to work.
 - Migration `0046_search_console` adds the Search Console tables. Going back to an earlier image
   needs the backup taken before updating.
+- **Take your usual backup before updating** ([docs/updating.md](docs/updating.md#backups-and-restore)).
+  The automatic backups start after the update, from the updated database, so they cannot take you
+  back. Migration `0047_backups` adds the record of backups: going back to 0.10 requires restoring
+  the backup taken before updating.
+- **SQLite:** the first backup is made in `/data/backups` as soon as the updated worker starts, then
+  one a day, keeping 3. Make sure the volume has room for about 4 times the size of the database
+  besides the database itself. Without enough free space (1.2 times the database plus 100 MB) a
+  backup is refused, nothing is written and Administration → Status says so. Anything that backs up
+  the whole `/data` volume, such as Dokploy's Volume Backups, now includes these copies.
+- To turn scheduled backups off, choose **Off** in **Administration → Backups** after updating, then
+  delete the copies you do not want there. `SEOTOOLS_PAUSE_AUTOMATION=true` also stops them, with
+  everything else it pauses.
+- The copies are on the same disk as the database: copy them elsewhere to survive losing it.
+- **PostgreSQL:** nothing is scheduled or written; keep backing the database up as you do.
 
 ## [0.10.0] - 2026-11-30
 

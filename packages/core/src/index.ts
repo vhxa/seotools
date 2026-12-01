@@ -1,5 +1,6 @@
 export * from './access'
 export * from './alerts'
+export * from './backups'
 export * from './crawl'
 export * from './crypto'
 export * from './domain'

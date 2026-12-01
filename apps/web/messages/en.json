@@ -178,7 +178,7 @@
     },
     "paused": {
       "title": "Automation is paused",
-      "description": "SEOTOOLS_PAUSE_AUTOMATION is set: scheduled crawls, periodic refreshes, update checks and all email are off. What you start yourself still runs."
+      "description": "SEOTOOLS_PAUSE_AUTOMATION is set: scheduled crawls and backups, periodic refreshes, update checks and all email are off. What you start yourself still runs."
     },
     "columns": {
       "job": "Job",
@@ -3974,7 +3974,8 @@
     "users": "Users",
     "email": "Email",
     "updates": "Updates",
-    "integrations": "Integrations"
+    "integrations": "Integrations",
+    "backups": "Backups"
   },
   "Parameters": {
     "metaTitle": "Query parameters · {host} · seotools",
@@ -4674,6 +4675,114 @@
     "mode": {
       "rendered": "pages rendered with JavaScript",
       "html": "served HTML"
+    }
+  },
+  "Backups": {
+    "metaTitle": "Backups",
+    "title": "Backups",
+    "description": "Verified copies of the SQLite database, made while the app keeps running.",
+    "unavailable": "The file of this backup is not available.",
+    "unknown": "Unknown",
+    "empty": "No backups yet.",
+    "backUpNow": "Back up now",
+    "directory": "Folder on the server:",
+    "figures": "Backup figures",
+    "paused": {
+      "title": "Automation is paused",
+      "description": "No scheduled backups run while SEOTOOLS_PAUSE_AUTOMATION is set. “Back up now” still works."
+    },
+    "unreadableSchedule": "The saved schedule cannot be read. Backups are made every day and no older copy is deleted until you save the schedule again.",
+    "stats": {
+      "database": "Database size",
+      "latest": "Latest backup on disk",
+      "none": "None",
+      "kept": "Backups on disk",
+      "keptSize": "{size} in total",
+      "free": "Free disk space",
+      "needed": "A new backup needs {size} free",
+      "tooLittle": "Too little: a new backup needs {size} free"
+    },
+    "schedule": {
+      "title": "Schedule",
+      "frequency": "Scheduled backups",
+      "frequencies": {
+        "off": "Off",
+        "daily": "Every day",
+        "weekly": "Every week"
+      },
+      "keep": "Backups to keep",
+      "keepHint": "Scheduled and manual backups both count. Older ones are deleted after the next successful backup.",
+      "offHint": "No backups are made on their own. Manual backups still count towards the number kept.",
+      "space": "{count, plural, one {# backup takes about {size}} other {# backups take about {size}}} at the current database size. Making a new one needs room for one more.",
+      "save": "Save schedule",
+      "saving": "Saving…",
+      "saved": "Schedule saved.",
+      "invalid": "Choose a schedule and keep 1 to 30 backups."
+    },
+    "list": {
+      "title": "Copies",
+      "description": "They are on the same disk as the database: download one from time to time and keep it somewhere safe. Each holds password hashes and encrypted secrets.",
+      "guide": "How to restore one"
+    },
+    "progress": {
+      "pending": "Waiting for the worker to start the backup…",
+      "running": "Backing up…",
+      "workerDown": "The worker is not running, so the backup is waiting for it."
+    },
+    "columns": {
+      "date": "Date",
+      "size": "Size",
+      "trigger": "Made",
+      "status": "Status",
+      "version": "Version",
+      "actions": "Actions"
+    },
+    "triggers": {
+      "scheduled": "Scheduled",
+      "manual": "Manually"
+    },
+    "states": {
+      "ok": "Verified",
+      "failed": "Failed",
+      "missing": "File missing",
+      "changed": "File changed"
+    },
+    "download": "Download the backup of {when}",
+    "delete": {
+      "label": "Delete the backup of {when}",
+      "title": "Delete this backup?",
+      "description": "The file of the backup of {when} is deleted from the server. This cannot be undone.",
+      "recordOnly": "The entry of {when} is removed from the list. It has no file to delete.",
+      "changed": "Only the entry of {when} is removed from the list. The file {name} has changed since the backup was made, so it stays on the server: remove it yourself if you do not want it.",
+      "replaced": "It is the latest scheduled backup, so a new one will be made soon.",
+      "submit": "Delete backup",
+      "pending": "Deleting…",
+      "failed": "The backup could not be deleted. Check the server logs."
+    },
+    "failures": {
+      "noSpace": "Not enough free disk space",
+      "integrity": "The copy failed the integrity check",
+      "noHistory": "The copy has no migration history",
+      "interrupted": "The worker stopped before the backup finished",
+      "timeout": "The backup took too long"
+    },
+    "warnings": {
+      "lastFailed": "The last scheduled backup failed ({when})",
+      "overdue": "No scheduled backup has succeeded in the last {days} days",
+      "lastSuccess": "The last one that worked was made on {when}. Check that the worker is running.",
+      "never": "There is no successful scheduled backup on record. Check that the worker is running.",
+      "open": "Open Backups"
+    },
+    "postgres": {
+      "description": "This installation uses PostgreSQL, so seotools makes no backups of it and schedules none: the database lives outside the app and is backed up where it runs.",
+      "dumpTitle": "With pg_dump",
+      "dumpDescription": "Run it where the PostgreSQL client tools are, in the server’s major version or a newer one. DATABASE_URL is your connection address.",
+      "restore": "To restore, load the file into a new, empty database:",
+      "platformTitle": "With your hosting platform",
+      "platformDescription": "Platforms such as Dokploy can back up the databases they run on a schedule, to storage you set up.",
+      "keyTitle": "Keep the encryption key too",
+      "keyDescription": "Saved secrets can only be read with the same SETTINGS_ENCRYPTION_KEY, or BETTER_AUTH_SECRET when that is not set. A dump holds password hashes: store it somewhere safe.",
+      "guide": "Backup and restore guide"
     }
   },
   "SearchConsole": {

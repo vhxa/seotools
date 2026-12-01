@@ -16,6 +16,8 @@ import type {
   BuildInfo,
   AlertKind,
   AlertLocale,
+  BackupStatus,
+  BackupTrigger,
   MailKind,
   MailStatus,
   UserRole,
@@ -1948,8 +1950,58 @@ export interface ReportLinkRepository {
   open(input: { tokenHash: string; now: Date }): Promise<ReportLink | null>
 }
 
+/** One attempt to back up a SQLite database that has ended. The copy itself is a file. */
+export interface Backup {
+  id: string
+  /** `null` when it failed: no file was left. */
+  fileName: string | null
+  /** Bytes of the verified copy, `null` when it failed. */
+  size: number | null
+  createdAt: Date
+  finishedAt: Date
+  status: BackupStatus
+  /** Bounded, one line; `null` when it succeeded. */
+  error: string | null
+  trigger: BackupTrigger
+  /** The version of seotools that made it. */
+  appVersion: string
+  /** Migrations applied in the copy, `null` when it failed. */
+  migrations: number | null
+}
+
+export type NewBackup = Omit<Backup, 'id'>
+
+/** A backup that is waiting for the worker or being made. */
+export interface ActiveBackup {
+  status: 'pending' | 'running'
+  trigger: BackupTrigger
+}
+
+export interface BackupRepository {
+  /** Queues a backup. `false`, and nothing changes, when one is already queued or running. */
+  request(trigger: BackupTrigger): Promise<boolean>
+  active(): Promise<ActiveBackup | null>
+  add(backup: NewBackup): Promise<Backup>
+  get(id: string): Promise<Backup | null>
+  /** Every backup recorded as successful, newest first. */
+  successful(): Promise<Backup[]>
+  /** The newest failed attempts, newest first. */
+  failed(limit: number): Promise<Backup[]>
+  /** The newest with this status (and trigger), leaving out any dated after `notAfter`. */
+  latest(filter: {
+    status: BackupStatus
+    trigger?: BackupTrigger
+    notAfter?: Date
+  }): Promise<Backup | null>
+  /** Forgets a backup. Its file, if any, is the caller's to delete. `false` when unknown. */
+  remove(id: string): Promise<boolean>
+  /** Forgets the failed attempts made before `before`. Returns how many. */
+  pruneFailed(before: Date): Promise<number>
+}
+
 export interface Database {
   readonly reportLinks: ReportLinkRepository
+  readonly backups: BackupRepository
   readonly incidents: IncidentRepository
   readonly userPreferences: UserPreferencesRepository
   readonly searchConsole: SearchConsoleRepository

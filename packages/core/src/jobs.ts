@@ -1,3 +1,4 @@
+import { BACKUP_TRIGGERS } from './backups'
 import { z } from './zod'
 
 export const JOB_STATUSES = ['pending', 'running', 'completed', 'failed'] as const
@@ -50,7 +51,18 @@ export const JOB_TYPES = {
    * two crawls stored. Requests nothing. One per pair (`compareExplainJobId`).
    */
   compareExplain: 'compare.explain',
+  /** Makes a verified copy of a SQLite database (`BACKUP_JOB_ID`: one at a time). */
+  backupCreate: 'backup.create',
 } as const
+
+/**
+ * The id of every backup job. A single row means one backup queued or running at a time, whoever
+ * asks: `db.backups.request` replaces it only once it has finished.
+ */
+export const BACKUP_JOB_ID = 'backup.create'
+
+export const backupCreatePayload = z.object({ trigger: z.enum(BACKUP_TRIGGERS) })
+export type BackupCreatePayload = z.infer<typeof backupCreatePayload>
 
 export const exampleEchoPayload = z.object({
   message: z.string().max(500).default('hello from seotools'),
@@ -74,6 +86,12 @@ export type AuditRecomputePayload = z.infer<typeof auditRecomputePayload>
 
 export const urlVerifyPayload = z.object({ verificationId: z.string().min(1) })
 export type UrlVerifyPayload = z.infer<typeof urlVerifyPayload>
+
+/**
+ * What `requeueStale` writes as the error of a job whose worker stopped answering. It is how a
+ * handler tells a lost attempt from one that failed and is tried again.
+ */
+export const JOB_LOCK_EXPIRED_ERROR = 'Worker lock expired'
 
 /** Delay before retrying a job that failed `attempts` times: 5s, 10s, 20s… capped at 15 min. */
 export function retryDelayMs(attempts: number, baseMs = 5_000, maxMs = 15 * 60_000): number {

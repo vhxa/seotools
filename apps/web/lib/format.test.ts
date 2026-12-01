@@ -15,6 +15,7 @@ describe('formatBytes', () => {
     [1536, '1.5kB'],
     [1024 * 1024, '1MB'],
     [2.4 * 1024 * 1024, '2.4MB'],
+    [3.25 * 1024 * 1024 * 1024, '3.3GB'],
   ])('%s → %s', (bytes, expected) => {
     expect(formatBytes(format, bytes).replace(/\s/g, '')).toBe(expected)
   })

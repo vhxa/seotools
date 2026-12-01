@@ -61,13 +61,14 @@ repository's file, which a test checks.
 
 Moving from a Dokploy Application: the new service does not see the old one's data volume. With
 PostgreSQL, set the same `DATABASE_URL` and stop the old Application before the first deployment
-(two instances must never run on one database). With SQLite, take a backup and restore it
-([updating.md](updating.md#backups-and-restore)).
+(two instances must never run on one database). With SQLite, take a backup and restore it into the
+new volume ([backups.md](backups.md#restore-a-backup-sqlite)).
 
 ## Updating
 
-Take a backup first ([updating.md](updating.md#backups-and-restore)); Dokploy can schedule backups
-of its PostgreSQL services.
+Take a backup first ([updating.md](updating.md#before-updating)). With SQLite, seotools makes daily
+backups in the `/data` volume ([backups.md](backups.md)): download the one you rely on, so that it
+also survives the volume. Dokploy can schedule backups of its PostgreSQL services.
 
 - **By hand**: set `SEOTOOLS_IMAGE` to the new version and press **Deploy**. With a line of
   patches such as `0.6`, pressing Deploy is enough to get its latest patch: the compose file pulls

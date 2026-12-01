@@ -35,6 +35,8 @@ apps/web/            # Next.js app: UI, login + first-run setup + onboarding, /a
 
 Client components may only import pure subpath exports of `@seotools/core`: see `packages/core/AGENTS.md`. The version and channel come only from `getBuildInfo()`: see Builds in the root `AGENTS.md`.
 
+- Next removes `Content-Length` from what an app route handler answers and sends the body in chunks. A download whose size matters checks it inside the stream and errors it on a mismatch, which breaks the connection (`lib/backup-download.ts`); a stream that merely ends early reads as a whole file.
+
 ## Security
 
 - Admin credentials never come from environment variables. The first admin is registered on `/setup` through `createFirstAdmin`, which refuses to run once any user exists. Never re-enable better-auth sign-up.
