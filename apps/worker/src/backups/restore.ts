@@ -37,7 +37,9 @@ import BetterSqlite3 from 'better-sqlite3'
  *    interference, and not what comes between the last look and the rename.
  *
  * Until the rename, the restore changes nothing the database holds: after any failure, running the
- * command again starts over. Nothing is ever deleted that the rollback copy does not have.
+ * command again starts over. The restore itself removes no log the rollback copy does not have. With
+ * something else at work in the folder that does not hold: SQLite, closing the restore's own
+ * connection to refuse, can still remove a `-wal` that was written to or replaced during the run.
  *
  * The copy of the current database is made in a hidden `.partial` folder, and gets its
  * `before-restore-…` name only once it is whole, checked and on the disk: a folder with that name is
