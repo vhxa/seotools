@@ -11,7 +11,8 @@ import {
 
 /**
  * Puts a backup in the place of the SQLite database of a stopped installation, from its command
- * line (docs/backups.md). It needs only the volume and `DATABASE_URL`:
+ * line (docs/backups.md). It needs only the volume and `DATABASE_URL` (with `DATABASE_DIALECT`
+ * where the address alone does not say):
  *
  *   node worker/dist/restore.mjs /data/backups/seotools-20260101-031500.db
  *   node worker/dist/restore.mjs - < downloaded.db

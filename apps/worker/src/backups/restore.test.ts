@@ -1020,11 +1020,18 @@ describe('restore.mjs', STARTS_A_PROCESS, () => {
   const worker = fileURLToPath(new URL('../..', import.meta.url))
 
   /** The command with nothing but a database address, as in a one-off container. */
-  const run = (args: string[], options: { url?: string; input?: Buffer } = {}) => {
+  const run = (
+    args: string[],
+    options: { url?: string; dialect?: string; input?: Buffer } = {},
+  ) => {
     const result = spawnSync(process.execPath, ['--import', 'tsx', cli, ...args], {
       cwd: worker,
       input: options.input ?? Buffer.alloc(0),
-      env: { PATH: process.env.PATH, DATABASE_URL: options.url ?? `file:${databaseFile}` },
+      env: {
+        PATH: process.env.PATH,
+        DATABASE_URL: options.url ?? `file:${databaseFile}`,
+        DATABASE_DIALECT: options.dialect,
+      },
       encoding: 'utf8',
       timeout: 60_000,
     })
@@ -1048,8 +1055,13 @@ describe('restore.mjs', STARTS_A_PROCESS, () => {
     expect(modeOf(join(data, folder!))).toBe(0o700)
   })
 
-  it('restores from standard input', () => {
-    const result = run(['-'], { input: readFileSync(backupFile) })
+  it('restores from standard input, where only DATABASE_DIALECT says what the address is', () => {
+    // A bare path, which the app takes with its dialect: both must reach the command.
+    const result = run(['-'], {
+      input: readFileSync(backupFile),
+      url: databaseFile,
+      dialect: 'sqlite',
+    })
     expect(result.code).toBe(0)
     expect(result.out).toContain('from standard input')
     expect(contents(databaseFile)).toEqual(contents(backupFile))

@@ -169,7 +169,9 @@ be applied to it.
 ### With plain Docker, or Dokploy
 
 Do not type the name of a volume: Docker creates an empty one for a name it does not know. These
-commands take **the volume, the image and `DATABASE_URL` from the application's own container**. Set
+commands take **the volume, the image, `DATABASE_URL` and `DATABASE_DIALECT` (when it is set) from
+the application's own container**. The line with `sed` adds nothing when it is not set: leave it
+without quotes. Set
 `container` to its name or id (`docker ps -a` lists it, stopped or not). On a new server, create or
 start the application once first, so that its container exists.
 
@@ -180,6 +182,7 @@ container=NAME-OF-THE-CONTAINER &&
 docker stop "$container" &&
 docker run --rm --volumes-from "$container" \
   -e "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" | grep '^DATABASE_URL=')" \
+  $(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" | sed -n 's/^DATABASE_DIALECT=/-e DATABASE_DIALECT=/p') \
   --entrypoint node "$(docker inspect --format '{{.Image}}' "$container")" \
   /app/worker/dist/restore.mjs /data/backups/seotools-20260101-031500.db &&
 docker start "$container"
@@ -192,6 +195,7 @@ container=NAME-OF-THE-CONTAINER &&
 docker stop "$container" &&
 docker run --rm -i --volumes-from "$container" \
   -e "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" | grep '^DATABASE_URL=')" \
+  $(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" | sed -n 's/^DATABASE_DIALECT=/-e DATABASE_DIALECT=/p') \
   --entrypoint node "$(docker inspect --format '{{.Image}}' "$container")" \
   /app/worker/dist/restore.mjs - < seotools-20260101-031500.db &&
 docker start "$container"

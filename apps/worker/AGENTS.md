@@ -67,7 +67,7 @@ apps/worker/         # Background job runner + handlers (example.echo, mail.send
 ## Recovery
 
 - Recovery without email is a link an administrator generates, or `node worker/dist/recover.mjs <email>` on the installation's command line.
-- A SQLite backup is restored with `node worker/dist/restore.mjs <file | ->` (`backups/restore.ts`), never with shell commands in the docs. It runs in a one-off container with only the volume, so it reads nothing but `DATABASE_URL`. Keep its order: verify a private copy of the backup; lock with `locking_mode = EXCLUSIVE` (a plain `BEGIN EXCLUSIVE` succeeds beside an idle app; this sees WAL connections only, so never claim it detects any program); a verified copy of the current database; then one rename. The commands of `docs/backups.md` are asserted by `backups/restore-docs.test.ts`.
+- A SQLite backup is restored with `node worker/dist/restore.mjs <file | ->` (`backups/restore.ts`), never with shell commands in the docs. It runs in a one-off container with only the volume, so it reads nothing but `DATABASE_URL` and `DATABASE_DIALECT`, which the plain-Docker commands take from the app's own container. Keep its order: verify a private copy of the backup; lock with `locking_mode = EXCLUSIVE` (a plain `BEGIN EXCLUSIVE` succeeds beside an idle app; this sees WAL connections only, so never claim it detects any program); a verified copy of the current database; then one rename. The commands of `docs/backups.md` are asserted by `backups/restore-docs.test.ts`.
 
 ## Periodic loops
 

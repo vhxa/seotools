@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import config from '../../tsdown.config'
@@ -15,6 +18,7 @@ const BLOCKS = [...read('docs/backups.md').matchAll(/```bash\n(.*?)```/gs)]
 const BACKUP = 'seotools-20260101-031500.db'
 const FROM_CONTAINER = [
   `  -e "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" | grep '^DATABASE_URL=')" \\`,
+  `  $(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" | sed -n 's/^DATABASE_DIALECT=/-e DATABASE_DIALECT=/p') \\`,
   `  --entrypoint node "$(docker inspect --format '{{.Image}}' "$container")" \\`,
 ]
 const compose = (options: string, args: string, stop = true) =>
@@ -66,6 +70,55 @@ describe('the restore commands of the guide', () => {
       expect(block).not.toMatch(/(^|\s)(-v|--volume|--mount)[\s=]/)
     }
   })
+
+  /** The shells an operator may paste the commands into, of those installed. */
+  const shells = ['/bin/sh', '/bin/dash', '/bin/bash', '/bin/zsh'].filter(existsSync)
+
+  it.each(shells)(
+    'give the one-off container the database settings of the application’s, in %s',
+    (shell) => {
+      const bin = mkdtempSync(join(tmpdir(), 'seotools-docker-stub-'))
+      // A `docker` that answers `inspect` and writes down what `run` was given.
+      writeFileSync(
+        join(bin, 'docker'),
+        `#!/bin/sh
+case "$1 $3" in
+  inspect\\ *Config.Env*) cat "$STUB/env" ;;
+  inspect\\ *Image*) echo sha256:abc ;;
+  run*) printf '%s\\n' "$@" > "$STUB/run" ;;
+esac
+`,
+      )
+      chmodSync(join(bin, 'docker'), 0o755)
+      writeFileSync(join(bin, BACKUP), '')
+      /** What `docker run` receives from each plain-Docker block, for a container's environment. */
+      const given = (environment: string[]) =>
+        BLOCKS.filter((block) => block.includes('--volumes-from')).map((block) => {
+          writeFileSync(join(bin, 'env'), `${environment.join('\n')}\n`)
+          const result = spawnSync(shell, ['-c', block], {
+            cwd: bin,
+            env: { PATH: `${bin}:${process.env.PATH}`, STUB: bin },
+            encoding: 'utf8',
+          })
+          expect(result.stderr).toBe('')
+          const words = readFileSync(join(bin, 'run'), 'utf8').split('\n')
+          return words.filter((_, i) => words[i - 1] === '-e')
+        })
+      try {
+        const url = 'DATABASE_URL=/data/custom/app.db'
+        const secret = 'BETTER_AUTH_SECRET=not-for-the-restore'
+        for (const settings of given(['PATH=/usr/bin', secret, url, 'DATABASE_DIALECT=sqlite'])) {
+          expect(settings).toEqual([url, 'DATABASE_DIALECT=sqlite'])
+        }
+        // Not set: nothing is added, not even an empty `-e`, which docker refuses.
+        for (const settings of given(['PATH=/usr/bin', secret, url])) {
+          expect(settings).toEqual([url])
+        }
+      } finally {
+        rmSync(bin, { recursive: true, force: true })
+      }
+    },
+  )
 
   it('start the app only when what came before worked', () => {
     for (const block of BLOCKS) {
