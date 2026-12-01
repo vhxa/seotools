@@ -12,6 +12,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   truncateSync,
   writeFileSync,
   writeSync,
@@ -383,6 +384,52 @@ describe('a backup that cannot be trusted is refused before anything is touched'
   it('a file with a write-ahead log beside it, which is not complete by itself', async () => {
     writeFileSync(`${backupFile}-wal`, 'newer writes')
     await expectUntouched(restore(), /has a wal file beside it/)
+  })
+
+  /** The backup with one more row that is committed, and only in its write-ahead log. */
+  const withRowOnlyInItsLog = () => {
+    const written = spawnSync(process.execPath, [
+      '-e',
+      `const D = require(${JSON.stringify(driver)})
+       const db = new D(${JSON.stringify(backupFile)})
+       db.pragma('journal_mode = WAL'); db.pragma('wal_autocheckpoint = 0')
+       db.prepare("insert into settings (key, value, encrypted, updated_at) values ('only.in.its.log', 'x', 0, 0)").run()
+       process.kill(process.pid, 'SIGKILL')`,
+    ])
+    expect(written.signal).toBe('SIGKILL')
+    expect(statSync(`${backupFile}-wal`).size).toBeGreaterThan(0)
+  }
+
+  it.each([
+    ['a link to it', (alias: string) => symlinkSync(backupFile, alias)],
+    [
+      'a link to a link, through a linked directory',
+      (alias: string) => {
+        symlinkSync(root, join(root, 'elsewhere'))
+        symlinkSync(join(root, 'elsewhere', 'backup.db'), `${alias}.first`)
+        symlinkSync(`${alias}.first`, alias)
+      },
+    ],
+  ])('a file with a log beside it, reached through %s', async (_, link) => {
+    withRowOnlyInItsLog()
+    const aliases = join(root, 'aliases')
+    mkdirSync(aliases)
+    const alias = join(aliases, 'alias.db')
+    link(alias)
+    // The premise: nothing beside the alias says there is a log.
+    expect(existsSync(`${alias}-wal`)).toBe(false)
+
+    await expectUntouched(
+      restore({ source: { path: alias } }),
+      /backup\.db has a wal file beside it/,
+    )
+  })
+
+  it('takes a link to a complete backup', async () => {
+    const alias = join(root, 'alias.db')
+    symlinkSync(backupFile, alias)
+    await restore({ source: { path: alias } })
+    expect(contents(databaseFile)).toEqual(contents(backupFile))
   })
 
   it('no file, a directory, or the database itself', async () => {

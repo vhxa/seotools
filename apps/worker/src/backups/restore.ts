@@ -7,6 +7,7 @@ import {
   open,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   stat,
@@ -264,14 +265,16 @@ async function verifyBackup(file: string, migrationsDir: string): Promise<number
 /** Copies the backup into `staged`, a file of ours beside the database, and onto the disk. */
 async function stage(source: RestoreOptions['source'], staged: string, databaseFile: string) {
   if ('path' in source) {
-    const path = resolve(source.path)
-    const found = await find(path)
+    const named = resolve(source.path)
+    const found = await find(named)
     if (!found?.isFile()) {
       throw new RestoreRefusedError(
-        `There is no file at ${path}. A file on your machine goes in through standard input: ` +
+        `There is no file at ${named}. A file on your machine goes in through standard input: ` +
           'restore.mjs - < file.db',
       )
     }
+    // Through a link, the write-ahead log is beside the file it points to, not beside the link.
+    const path = await realpath(named)
     const database = await find(databaseFile)
     if (database && database.dev === found.dev && database.ino === found.ino) {
       throw new RestoreRefusedError('That is the database itself, not a backup.')
