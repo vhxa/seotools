@@ -44,6 +44,10 @@ which moves the entries of `[Unreleased]` into the new version.
   and see why one failed. A backup is refused when the disk has too little free space for it.
   PostgreSQL installations get instructions instead: seotools makes and schedules no backups of
   them. [Backup and restore guide](docs/backups.md).
+- **`restore.mjs`**, in the image, puts a SQLite backup back with the app stopped: it checks that
+  the backup is whole, is a seotools database and is not from a newer version, refuses while
+  anything is using the database, keeps a verified copy of the current database in a
+  `before-restore` folder, and only then replaces it.
 - **Administration → Status** warns, while scheduled backups are on, when the last one failed or
   none has succeeded in twice the interval.
 

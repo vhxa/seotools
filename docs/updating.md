@@ -318,8 +318,9 @@ only when no incompatible database change committed (for example a connection fa
 migration), and the target supports the stored data. A successful startup of an old image is
 not evidence of compatibility.
 
-Stop every app/worker instance, restore the pre-update database and original keys, select the
-previous image, then start and verify login, settings and a known crawl. Writes since the backup
+Stop every app/worker instance, restore the pre-update database
+([Backups and restore](#backups-and-restore)) and original keys, select the previous image, then
+start and verify login, settings and a known crawl. Writes since the backup
 are lost. Dokploy's image rollback does not restore the database.
 
 ## If nobody can sign in
@@ -388,8 +389,15 @@ then `docker cp <container>:/data/pre-update.db ./pre-update.db`. Its Volume Bac
 copy the stopped application's entire volume; verify the stop occurred and rehearse a restore.
 Also back up the application's Environment values securely.
 
-Restore into a fresh volume, with all writers stopped. Replace the volume name below with your
-Compose project's or Dokploy application's actual volume. Never overlay an old WAL:
+**Restoring:** if you have an image of 0.11 or later, use its `restore.mjs`
+([backups.md](backups.md#restore-a-backup-sqlite)). It also takes the file made by the command
+above. That includes **going back to an earlier version**: restore the backup you took before
+updating with the newer image's command, **without its last line, which would start the newer image
+and migrate the restored database again**; then select the earlier image and start it.
+
+Without such an image (going back from 0.10 to 0.9, say), restore into a fresh volume, with all
+writers stopped. Replace the volume name below with your Compose project's or Dokploy application's
+actual volume. Never overlay an old WAL:
 
 ```bash
 docker compose stop seotools

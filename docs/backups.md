@@ -100,110 +100,104 @@ have no Backups page: see [updating.md](updating.md#backups-and-restore).)
 
 ## Restore a backup (SQLite)
 
-Restoring is done outside the app, with it stopped. Everything written after the backup was made
-is lost.
+Restoring is done outside the app, with it stopped, by `restore.mjs`, which ships in the image.
+Everything written after the backup was made is lost.
 
 Before you start:
 
-- Use an image of **the same version as the one that made the backup, or a newer one**. The table
-  of backups shows the version. An older image refuses to start on migrations it does not know.
+- Use an image of **the same version as the one that made the backup, or a newer one** (versions
+  0.11 or later have `restore.mjs`). The table of backups shows the version. An older image refuses
+  a backup from a newer one, and changes nothing.
 - Set **the same `SETTINGS_ENCRYPTION_KEY`** (or `BETTER_AUTH_SECRET` when that is unset) as when
   the backup was made.
+- Leave room on the volume for two more copies of the database while it runs.
 
-The commands below move the current database aside, into a new `before-restore-<date>-<time>`
-folder, instead of deleting it. **Its `-wal`, `-shm` and `-journal` files must leave with it**: left
-beside a restored database, SQLite would apply the old log to it. The commands refuse to go on while
-one is still there. Run each block as a whole, with its `&&`: the app is started only if the restore
-worked. **If a command fails, do not start the app**; read the error, correct it and run the whole
-block again. Nothing is ever deleted: the previous database stays in its folder. The volume needs
-room for one more copy of the database. The commands run as the user of the app, so the restored file
-has the right owner.
+In every case the command does the same, in this order:
 
-### A backup that is on the volume
+1. Copies the backup beside the database and **checks that copy**: it must be a whole SQLite
+   database (its size is what its header says, `PRAGMA quick_check` answers `ok`) with a seotools
+   migration history that this image knows.
+2. **Refuses while anything has the database open**, an idle app included.
+3. Copies the **current database**, with what is still only in its write-ahead log, into a new
+   `before-restore-<date>-<time>` folder beside it, and checks that copy. The folder is `0700` and
+   the file `0600`.
+4. Only then puts the backup in the database's place, in one step.
 
-With Docker Compose. Replace the file name with the one you want:
+If it says anything failed, it says whether the database is as it was. **Do not start the app after
+a failure**: read the message, correct it and run the same command again. Run each block as a whole,
+with its `&&`: the app starts only if the restore worked.
 
-```bash
-docker compose stop seotools &&
-docker compose run --rm --no-deps --entrypoint sh seotools -c '
-  set -e
-  cd /data
-  backup=backups/seotools-20260101-031500.db
-  cp "$backup" restoring.db
-  [ "$(head -c 15 restoring.db)" = "SQLite format 3" ] ||
-    { echo "not a SQLite database: nothing was changed"; exit 1; }
-  old=before-restore-$(date -u +%Y%m%d-%H%M%S)
-  mkdir "$old"
-  for f in seotools.db seotools.db-wal seotools.db-shm seotools.db-journal; do
-    if [ -e "$f" ]; then mv "$f" "$old"/; fi
-  done
-  for f in seotools.db-wal seotools.db-shm seotools.db-journal; do
-    [ ! -e "$f" ] || { echo "$f is still here: do not start the app"; exit 1; }
-  done
-  mv restoring.db seotools.db
-' &&
-docker compose up -d seotools
-```
+### With Docker Compose
 
-Then look at `docker compose logs -f seotools` for `started in "all" mode`.
-
-### A file you downloaded
-
-The file is read by your shell and written by the app's user, whoever owns it on your machine. This
-also restores onto a new server with an empty volume.
+A backup that is on the volume. Replace the file name with the one you want:
 
 ```bash
 docker compose stop seotools &&
-docker compose run --rm --no-deps -T --entrypoint sh seotools -c '
-  set -e
-  cd /data
-  cat > restoring.db
-  [ "$(head -c 15 restoring.db)" = "SQLite format 3" ] ||
-    { echo "not a SQLite database: nothing was changed"; exit 1; }
-  old=before-restore-$(date -u +%Y%m%d-%H%M%S)
-  mkdir "$old"
-  for f in seotools.db seotools.db-wal seotools.db-shm seotools.db-journal; do
-    if [ -e "$f" ]; then mv "$f" "$old"/; fi
-  done
-  for f in seotools.db-wal seotools.db-shm seotools.db-journal; do
-    [ ! -e "$f" ] || { echo "$f is still here: do not start the app"; exit 1; }
-  done
-  mv restoring.db seotools.db
-' < seotools-20260101-031500.db &&
+docker compose run --rm --no-deps --entrypoint node seotools \
+  /app/worker/dist/restore.mjs /data/backups/seotools-20260101-031500.db &&
 docker compose up -d seotools
 ```
 
-Do not use `docker cp` to put the database back: the file would belong to another user and the app
-could not write it.
-
-### Plain Docker and Dokploy
-
-Stop the application (in Dokploy, **Stop**), so that nothing uses the volume, and run the same
-commands in a one-off container with the same image and the volume of the installation
-(`docker volume ls` shows its name):
+A file you downloaded. Your shell reads it, so it does not matter who owns it on your machine
+(`-T` lets it through):
 
 ```bash
-docker run --rm -i --entrypoint sh -v <volume>:/data <image> -c '
-  set -e
-  cd /data
-  cat > restoring.db
-  [ "$(head -c 15 restoring.db)" = "SQLite format 3" ] ||
-    { echo "not a SQLite database: nothing was changed"; exit 1; }
-  old=before-restore-$(date -u +%Y%m%d-%H%M%S)
-  mkdir "$old"
-  for f in seotools.db seotools.db-wal seotools.db-shm seotools.db-journal; do
-    if [ -e "$f" ]; then mv "$f" "$old"/; fi
-  done
-  for f in seotools.db-wal seotools.db-shm seotools.db-journal; do
-    [ ! -e "$f" ] || { echo "$f is still here: do not start the app"; exit 1; }
-  done
-  mv restoring.db seotools.db
-' < seotools-20260101-031500.db
+docker compose stop seotools &&
+docker compose run --rm --no-deps -T --entrypoint node seotools \
+  /app/worker/dist/restore.mjs - < seotools-20260101-031500.db &&
+docker compose up -d seotools
 ```
 
-Start the application again **only if the command ended without an error** (`echo $?` right after it
-prints `0`). With a custom `DATABASE_URL`, use the directory and the file name of your database
-instead of `/data/seotools.db`.
+A new server, where seotools has never started. The command refuses to restore where there is no
+database unless you say this is such a case, so that a wrong volume or `DATABASE_URL` cannot pass
+for a successful restore:
+
+```bash
+docker compose run --rm --no-deps -T --entrypoint node seotools \
+  /app/worker/dist/restore.mjs --new-installation - < seotools-20260101-031500.db &&
+docker compose up -d seotools
+```
+
+Do not use `docker cp` or `cp` to put a database in place: the old `-wal` file left beside it would
+be applied to it.
+
+### With plain Docker, or Dokploy
+
+Do not type the name of a volume: Docker creates an empty one for a name it does not know. These
+commands take **the volume, the image and `DATABASE_URL` from the application's own container**. Set
+`container` to its name or id (`docker ps -a` lists it, stopped or not). On a new server, create or
+start the application once first, so that its container exists.
+
+A backup that is on the volume:
+
+```bash
+container=NAME-OF-THE-CONTAINER &&
+docker stop "$container" &&
+docker run --rm --volumes-from "$container" \
+  -e "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" | grep '^DATABASE_URL=')" \
+  --entrypoint node "$(docker inspect --format '{{.Image}}' "$container")" \
+  /app/worker/dist/restore.mjs /data/backups/seotools-20260101-031500.db &&
+docker start "$container"
+```
+
+A file you downloaded (`-i` lets it through):
+
+```bash
+container=NAME-OF-THE-CONTAINER &&
+docker stop "$container" &&
+docker run --rm -i --volumes-from "$container" \
+  -e "$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container" | grep '^DATABASE_URL=')" \
+  --entrypoint node "$(docker inspect --format '{{.Image}}' "$container")" \
+  /app/worker/dist/restore.mjs - < seotools-20260101-031500.db &&
+docker start "$container"
+```
+
+To restore with a different image from the container's (going back to an earlier version, for
+instance), put that image in place of `"$(docker inspect … '{{.Image}}' …)"`.
+
+In **Dokploy**, stop and start the application in Dokploy instead of the `docker stop` and
+`docker start` lines, and take `container` from `docker ps -a` on the server while it is stopped.
+These commands have not been tried on Dokploy.
 
 ### After restoring
 
@@ -217,12 +211,22 @@ The schedule counts from the last scheduled backup the restored database records
 not on this server. If that is less than a day (or a week) old, no scheduled backup is made until
 then: choose **Back up now** if you want one at once.
 
-Once you are sure, delete the `before-restore-…` folders. Each holds a whole database, with its
-password hashes and secrets:
+**To undo a restore**, restore the copy it kept, whose path it printed
+(`/data/before-restore-<date>-<time>/seotools.db`), with the same commands. Once you are sure,
+delete the folder: it holds a whole database, with its password hashes and secrets.
 
 ```bash
 docker compose exec seotools sh -c 'rm -r /data/before-restore-*'
 ```
+
+### When the current database is damaged
+
+If the current database cannot be copied intact, the command stops and changes nothing. To restore
+all the same, with the app stopped, add `--replace-damaged` before the file: the current files are
+then kept byte for byte in the `before-restore` folder.
+
+With a custom `DATABASE_URL`, the command restores the database it names, and keeps the
+`before-restore` folder beside it. With PostgreSQL it does nothing: see below.
 
 ## PostgreSQL
 
