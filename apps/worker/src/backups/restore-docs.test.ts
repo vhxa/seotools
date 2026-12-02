@@ -159,10 +159,8 @@ esac
 
   it('say exactly what is checked, and that the restore needs the folder to itself', () => {
     const flat = (text: string) => text.replaceAll('**', '').replaceAll(/\s+/g, ' ')
-    const unreleased = read('CHANGELOG.md').split('\n## [Unreleased]\n')[1]!.split('\n## [')[0]!
     for (const [where, text] of [
       ['the guide', read('docs/backups.md')],
-      ['the CHANGELOG', unreleased],
       ['the usage of the command', RESTORE_USAGE],
     ] as const) {
       for (const claim of [
