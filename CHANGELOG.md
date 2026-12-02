@@ -20,7 +20,7 @@ which moves the entries of `[Unreleased]` into the new version.
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-12-01
+## [0.11.0] - 2026-12-02
 
 ### Breaking
 
